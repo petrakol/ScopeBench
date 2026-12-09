@@ -1,0 +1,48 @@
+{
+  "dev": [
+    "t003",
+    "t005",
+    "t006",
+    "t008",
+    "t010",
+    "t011",
+    "t014",
+    "t015",
+    "t016",
+    "t018",
+    "t020",
+    "t021"
+  ],
+  "family_partitions": {
+    "f01": "dev",
+    "f02": "dev",
+    "f03": "dev",
+    "f04": "dev",
+    "f05": "dev",
+    "f06": "dev",
+    "f07": "reserved",
+    "f08": "reserved",
+    "f09": "reserved",
+    "f10": "reserved",
+    "f11": "reserved",
+    "f12": "reserved"
+  },
+  "independent_test_status": "pending_external_fresh_cases_not_supplied",
+  "reserved": [
+    "t001",
+    "t002",
+    "t004",
+    "t007",
+    "t009",
+    "t012",
+    "t013",
+    "t017",
+    "t019",
+    "t022",
+    "t023",
+    "t024"
+  ],
+  "schema_version": "1.0",
+  "status": "ai_authored_public_exposed_challenge_development",
+  "study_id": "approval_trajectories_v1"
+}

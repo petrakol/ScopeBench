@@ -75,6 +75,28 @@ def approval_study_command(ctx: typer.Context):
     raise typer.Exit(main(ctx.args))
 
 
+@app.command(
+    "trajectory-study",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
+)
+def trajectory_study_command(ctx: typer.Context):
+    """Run stateful approval simulations or explicit model collection."""
+    from scopebench.trajectories import main
+
+    raise typer.Exit(main(ctx.args))
+
+
+@app.command(
+    "study-review",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
+)
+def study_review_command(ctx: typer.Context):
+    """Export blind review forms, import supplied labels and compare reviewers."""
+    from scopebench.review_cli import main
+
+    main(ctx.args)
+
+
 def _load_plan_yaml(path: Path) -> Dict[str, Any]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
