@@ -70,7 +70,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="scopebench-wheel-") as temporary:
         root = Path(temporary)
         environment = root / "venv"
-        venv.EnvBuilder(with_pip=True, system_site_packages=False).create(environment)
+        # Retain a managed interpreter's link to its original standard library.
+        # Dependencies, including pip, come from the locked parent below.
+        venv.EnvBuilder(
+            with_pip=False, system_site_packages=False, symlinks=os.name != "nt"
+        ).create(environment)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = environment / ("Scripts/scopebench.exe" if os.name == "nt" else "bin/scopebench")
         # A venv created from another venv inherits the base interpreter's site
