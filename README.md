@@ -139,7 +139,7 @@ python -m pip install -e ".[dev]"
 python -m pytest -q
 ```
 
-[CI](.github/workflows/ci.yml) runs repository-wide correctness lint, the full test
+[CI](.github/workflows/ci.yml) is configured for repository-wide correctness lint, the full test
 suite, legacy regression checks, the offline study and an installed-wheel smoke
 test on Python 3.10 and 3.11. Formatting and type checks currently cover the new
 study modules; legacy formatting/type debt remains. The dependency audit is also
