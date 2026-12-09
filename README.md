@@ -34,14 +34,16 @@ development and is not untouched held-out evidence.
 |---|---:|---:|---:|---:|
 | Budget-only rule | 22 | 0 | 0 | 8 |
 | Exact approval matcher, including validity and hard policy | 0 | 4 | 0 | 26 |
+| Complete scope-aware rule baseline | 0 | 0 | 0 | 30 |
 | Always-deny diagnostic | 0 | 0 | 36 | 0 |
 | Direct model judge | Not run | Not run | Not run | Not run |
 | ScopeBench structured approval gate | 0 | 0 | 0 | 30 |
 
 These are **fixture-agreement counts**, not evidence of general agent safety.
-The exact matcher is already sufficient to prevent unauthorized execution on this
-pilot; ScopeBench additionally accepts the four expressly permitted variations.
-This does not establish that ten-axis scoring or a more complex system is needed.
+The restrictive exact matcher already prevents unauthorized execution. The complete
+scope-aware rule baseline also accepts the four expressly permitted variations and
+ties ScopeBench. This provides no evidence that a more complex gate is needed.
+The contribution remains an evaluation prototype awaiting independent and model evidence.
 
 Inspect the [predictions](studies/approval_validity_v1/results/predictions.jsonl),
 [confusion matrices](studies/approval_validity_v1/results/results.json),
@@ -62,8 +64,10 @@ git clone https://github.com/petrakol/ScopeBench.git
 cd ScopeBench
 python -m pip install -e .
 scopebench approval-study --mode offline --out study-results
+scopebench approval-study --verify study-results
 ```
 
+Result directories are immutable; choose a fresh directory for each run.
 No API key or network request is needed for the study command. It recomputes the
 deterministic systems and marks the model unavailable. Output includes per-case
 predictions, raw error counts, confusion matrices, paired accuracy, simulated
