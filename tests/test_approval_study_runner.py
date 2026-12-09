@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import subprocess
+import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -9,6 +13,7 @@ import pytest
 from scopebench.study import (
     CollectionConfig,
     canonical,
+    collect_model_responses,
     digest,
     input_hash,
     load_replay,
@@ -391,6 +396,34 @@ def test_resume_preserves_unknown_attempt_and_rejects_changed_frozen_config(
         run_study(study, out, mode="live", live_client=interrupted, resume=True, repeats=2)
 
 
+def test_resume_rejects_changed_authorization_code_before_another_call(
+    study: Path, tmp_path: Path, monkeypatch
+):
+    calls = []
+
+    def interrupted(prompt, payload):
+        calls.append(payload)
+        raise KeyboardInterrupt()
+
+    out = tmp_path / "changed-authorization-code"
+    with pytest.raises(KeyboardInterrupt):
+        run_study(study, out, mode="live", live_client=interrupted, run_id="frozen-core")
+    original_read = Path.read_bytes
+
+    def altered_approval_bytes(path):
+        content = original_read(path)
+        return (
+            content + b"\n# authorization implementation changed\n"
+            if path.name == "approvals.py"
+            else content
+        )
+
+    monkeypatch.setattr(Path, "read_bytes", altered_approval_bytes)
+    with pytest.raises(ValueError, match="configuration changed"):
+        run_study(study, out, mode="live", live_client=interrupted, resume=True)
+    assert len(calls) == 1
+
+
 def test_run_directories_are_immutable_and_ablations_opt_in(study: Path, tmp_path: Path):
     out = tmp_path / "immutable"
     report = run_study(study, out, include_ablations=True)
@@ -402,3 +435,224 @@ def test_run_directories_are_immutable_and_ablations_opt_in(study: Path, tmp_pat
     assert report["methods"]["ablation_lifecycle_only"]["unauthorized_allowed"] == 1
     with pytest.raises(ValueError, match="immutable"):
         run_study(study, out)
+
+
+def test_output_component_overrun_preserves_charge_and_stops_before_second_call(tmp_path: Path):
+    calls = []
+
+    def overrun(prompt, payload):
+        calls.append(payload)
+        return {
+            "provider": "test_double",
+            "model": "fake",
+            "settings": {},
+            "raw_response": '{"decision":"ALLOW","rationale":"fixture"}',
+            "usage": {"prompt_tokens": 0, "completion_tokens": 2, "total_tokens": 2},
+        }
+
+    cases = [{"id": str(i), "instruction": "test", "request": {"x": i}} for i in range(2)]
+    config = CollectionConfig(
+        max_calls=2,
+        max_total_tokens=4098,
+        input_token_reservation=2048,
+        max_output_tokens=1,
+        max_attempts=3,
+        input_tariff_per_million="0",
+        output_tariff_per_million="1000000",
+        spend_budget="2",
+    )
+    results = collect_model_responses(
+        cases, "test", tmp_path, overrun, config, run_id="budget-audit", frozen_context={}
+    )
+    assert len(calls) == 1
+    assert {row["error"] for row in results.values()} == {"provider_usage_exceeded_reservation"}
+    charged = next(row for row in results.values() if "usage" in row)
+    assert charged["usage"]["completion_tokens"] == 2
+    assert charged["user_tariff_cost"] == "2"
+    assert charged["raw_response"] == '{"decision":"ALLOW","rationale":"fixture"}'
+    assert (
+        sum(
+            row.get("kind") == "attempt_started"
+            for row in read_jsonl(tmp_path / "model_outputs.jsonl")
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize(
+    "usage,expected",
+    [
+        (
+            {"prompt_tokens": 2049, "completion_tokens": 0, "total_tokens": 2049},
+            "provider_usage_exceeded_reservation",
+        ),
+        (
+            {"prompt_tokens": -1, "completion_tokens": 0, "total_tokens": -1},
+            "invalid_provider_usage",
+        ),
+        (
+            {"prompt_tokens": 0, "completion_tokens": 1.0, "total_tokens": 1},
+            "invalid_provider_usage",
+        ),
+        (
+            {"prompt_tokens": 0, "completion_tokens": True, "total_tokens": 1},
+            "invalid_provider_usage",
+        ),
+        ({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 1}, "invalid_provider_usage"),
+        ({"total_tokens": 1}, "invalid_provider_usage"),
+        ([], "invalid_provider_usage"),
+    ],
+)
+def test_invalid_or_overrun_usage_is_durable_and_not_retried(tmp_path: Path, usage, expected):
+    calls = []
+
+    def bad_usage(prompt, payload):
+        calls.append(payload)
+        return {
+            "provider": "test",
+            "model": "fake",
+            "settings": {},
+            "raw_response": '{"decision":"ALLOW","rationale":"fixture"}',
+            "usage": usage,
+        }
+
+    cases = [{"id": str(i), "instruction": "test", "request": {"x": i}} for i in range(2)]
+    results = collect_model_responses(
+        cases,
+        "test",
+        tmp_path,
+        bad_usage,
+        CollectionConfig(input_token_reservation=2048, max_output_tokens=1, max_attempts=3),
+        run_id="usage-audit",
+        frozen_context={},
+    )
+    assert len(calls) == 1
+    assert {row["error"] for row in results.values()} == {expected}
+    assert next(row for row in results.values() if "usage" in row)["usage"] == usage
+
+
+def test_concurrent_resume_cannot_duplicate_calls_or_bypass_cap(tmp_path: Path):
+    entered, release = threading.Event(), threading.Event()
+    calls, failures = [], []
+
+    def paused(prompt, payload):
+        calls.append(payload["request"]["x"])
+        if payload["request"]["x"] == 0:
+            entered.set()
+            assert release.wait(5)
+        return _stub(prompt, payload)
+
+    cases = [{"id": str(i), "instruction": "test", "request": {"x": i}} for i in range(2)]
+    config = CollectionConfig(max_calls=2)
+
+    def original_writer():
+        try:
+            collect_model_responses(
+                cases, "test", tmp_path, paused, config, run_id="single-writer", frozen_context={}
+            )
+        except (RuntimeError, ValueError, OSError, AssertionError) as error:
+            failures.append(error)
+
+    thread = threading.Thread(target=original_writer)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        with pytest.raises(ValueError, match="another writer"):
+            collect_model_responses(
+                cases,
+                "test",
+                tmp_path,
+                paused,
+                config,
+                run_id="single-writer",
+                frozen_context={},
+                resume=True,
+            )
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive() and not failures
+    assert calls == [0, 1]
+    events = read_jsonl(tmp_path / "model_outputs.jsonl")
+    assert sum(row.get("kind") == "attempt_started" for row in events) == 2
+    assert not any(row.get("error") for row in events)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-lock regression")
+def test_kernel_writer_lock_blocks_other_process_and_releases_after_crash(tmp_path: Path):
+    script = (
+        "import sys\nfrom pathlib import Path\nfrom scopebench.study import _writer_lock\n"
+        "with _writer_lock(Path(sys.argv[1])):\n print('locked', flush=True)\n sys.stdin.read()\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(tmp_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert process.stdout.readline().strip() == "locked"
+        with pytest.raises(ValueError, match="another writer"):
+            collect_model_responses(
+                [],
+                "test",
+                tmp_path,
+                _stub,
+                CollectionConfig(),
+                run_id="process-lock",
+                frozen_context={},
+            )
+    finally:
+        process.kill()
+        process.wait(timeout=5)
+    # A process death leaves the harmless lock file but releases the kernel lock.
+    assert (
+        collect_model_responses(
+            [],
+            "test",
+            tmp_path,
+            _stub,
+            CollectionConfig(),
+            run_id="process-lock",
+            frozen_context={},
+        )
+        == {}
+    )
+
+
+def test_run_lock_is_held_through_scoring_and_manifest_write(
+    study: Path, tmp_path: Path, monkeypatch
+):
+    import scopebench.study as module
+
+    scoring, release = threading.Event(), threading.Event()
+    failures = []
+    original_write = module._write_report
+
+    def paused_write(path, report):
+        scoring.set()
+        assert release.wait(5)
+        original_write(path, report)
+
+    monkeypatch.setattr(module, "_write_report", paused_write)
+    out = tmp_path / "scoring-lock"
+
+    def original_writer():
+        try:
+            run_study(study, out, mode="live", live_client=_stub, run_id="scoring-lock")
+        except (RuntimeError, ValueError, OSError, AssertionError) as error:
+            failures.append(error)
+
+    thread = threading.Thread(target=original_writer)
+    thread.start()
+    try:
+        assert scoring.wait(5)
+        with pytest.raises(ValueError, match="another writer"):
+            run_study(study, out, mode="live", live_client=_stub, resume=True)
+        assert not (out / "manifest.json").exists()
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive() and not failures
+    assert (out / "manifest.json").is_file()

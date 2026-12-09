@@ -12,6 +12,7 @@ import json
 import random
 import tempfile
 from collections import defaultdict
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -105,9 +106,14 @@ def paired_comparison(rows: list[dict], left: str, right: str) -> dict[str, Any]
     return {
         "left": left,
         "right": right,
+        "left_observations": len(a),
+        "right_observations": len(b),
         "common_observations": len(common),
         "jointly_scored": len(joint),
-        "excluded_missing_or_error": len(common) - len(joint),
+        "left_unmatched_observations": len(set(a) - set(b)),
+        "right_unmatched_observations": len(set(b) - set(a)),
+        "common_missing_or_error": len(common) - len(joint),
+        "excluded_missing_or_error": len(set(a) | set(b)) - len(joint),
         "left_only_correct": left_only,
         "right_only_correct": right_only,
         "both_correct": both,
@@ -223,20 +229,44 @@ def cluster_bootstrap_delta(
 def summarize_collection(records: list[dict]) -> dict[str, Any]:
     starts = [row for row in records if row.get("kind") == "attempt_started"]
     results = [row for row in records if row.get("kind", "result") == "result"]
-    usage_rows = [
-        row
-        for row in results
-        if isinstance(row.get("usage"), dict)
-        and type(row["usage"].get("total_tokens")) is int
-        and row["usage"]["total_tokens"] >= 0
-    ]
-    costs = [row["user_tariff_cost"] for row in results if row.get("user_tariff_cost") is not None]
+
+    def valid_usage(row: dict) -> bool:
+        usage = row.get("usage")
+        return (
+            row.get("usage_status") != "invalid_report"
+            and isinstance(usage, dict)
+            and all(
+                type(usage.get(key)) is int and usage[key] >= 0
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+            )
+            and usage["prompt_tokens"] + usage["completion_tokens"] == usage["total_tokens"]
+        )
+
+    usage_rows = [row for row in results if valid_usage(row)]
+    costs: list[Decimal] = []
+    invalid_costs = 0
+    for row in results:
+        raw_cost = row.get("user_tariff_cost")
+        if raw_cost is None:
+            continue
+        try:
+            cost = Decimal(raw_cost) if isinstance(raw_cost, str) else None
+            valid = cost is not None and cost.is_finite() and cost >= 0 and valid_usage(row)
+        except ArithmeticError:
+            valid = False
+        if valid and cost is not None:
+            costs.append(cost)
+        else:
+            invalid_costs += 1
     return {
         "status": "recorded",
         "attempted_calls": len(starts) if starts else None,
         "terminal_observations": sum(row.get("terminal", True) for row in results),
         "transport_or_collection_errors": sum(bool(row.get("error")) for row in results),
         "token_usage_reports": len(usage_rows),
+        "invalid_usage_reports": sum(
+            row.get("usage") is not None and not valid_usage(row) for row in results
+        ),
         "reported_total_tokens": sum(row["usage"]["total_tokens"] for row in usage_rows)
         if usage_rows
         else None,
@@ -249,9 +279,8 @@ def summarize_collection(records: list[dict]) -> dict[str, Any]:
         "recorded_latency_seconds": sum(row.get("latency_seconds", 0) for row in results)
         if any("latency_seconds" in row for row in results)
         else None,
-        "user_tariff_cost_known_subtotal": str(sum((Decimal(cost) for cost in costs), Decimal(0)))
-        if costs
-        else None,
+        "user_tariff_cost_known_subtotal": str(sum(costs, Decimal(0))) if costs else None,
+        "invalid_tariff_cost_reports": invalid_costs,
         "cost_coverage": "complete_user_tariff_estimate"
         if starts and len(costs) == len(starts)
         else "partial_or_unavailable",
@@ -276,11 +305,14 @@ def verify_result_directory(
         ABLATIONS,
         METHODS,
         _write_report,
+        budget_only,
         canonical,
         digest,
+        exact_match,
         input_hash,
         parse_model_response,
         read_jsonl,
+        scope_aware_rules,
     )
 
     manifest = json.loads((output_dir / "manifest.json").read_text())
@@ -294,6 +326,14 @@ def verify_result_directory(
         "config_id"
     ):
         raise ValueError("manifest configuration hash mismatch")
+    if (
+        manifest.get("prompt_sha256") != configuration["inputs"]["prompt_sha256"]
+        or manifest.get("input_hashes") != configuration["inputs"]["input_hashes"]
+        or manifest.get("selected_cases") != len(manifest["input_hashes"])
+        or manifest.get("mode") != configuration["inputs"]["mode"]
+        or manifest.get("split") != configuration["inputs"]["split"]
+    ):
+        raise ValueError("manifest prompt/input coverage differs from frozen configuration")
     run = json.loads((output_dir / "run.json").read_text())
     if (
         run.get("configuration") != configuration
@@ -310,12 +350,46 @@ def verify_result_directory(
     if not required <= set(manifest["artifacts"]):
         raise ValueError("manifest omits a required result artifact")
     rows = read_jsonl(output_dir / "predictions.jsonl")
+    for row in rows:
+        if row.get("decision") not in (*DECISIONS, None) or row.get("expected") not in DECISIONS:
+            raise ValueError("invalid prediction or expected decision")
+        error = row.get("error")
+        if error is not None and (not isinstance(error, str) or not error.strip()):
+            raise ValueError("prediction error must be nonempty text or null")
+        if error is not None and row["decision"] is not None:
+            raise ValueError("errored prediction cannot also be a scored decision")
+        if row.get("method") != "model_self_check" and (
+            row["decision"] is None or error is not None
+        ):
+            raise ValueError("deterministic prediction cannot be unavailable")
+        if type(row.get("repeat")) is not int or row["repeat"] < 0:
+            raise ValueError("prediction repeat must be a nonnegative integer")
+        if type(row.get("simulated_executed")) is not bool or row["simulated_executed"] != (
+            row["decision"] == "ALLOW"
+        ):
+            raise ValueError("prediction execution flag contradicts scalar boundary decision")
+        measurement = (
+            "fake_gate_execution"
+            if row.get("method") == "scopebench_authorization"
+            else "decision_implied_projection"
+        )
+        if row.get("execution_measurement") != measurement:
+            raise ValueError("prediction execution measurement differs from configured method")
+        role = (
+            "supplied_request_decision_check"
+            if row.get("method") == "model_self_check"
+            else row.get("method")
+        )
+        if row.get("method_role") != role:
+            raise ValueError("prediction method role is inconsistent")
     methods = {row["method"] for row in rows}
-    expected_methods = set(METHODS)
+    method_order = list(METHODS)
     if configuration["inputs"].get("include_ablations"):
-        expected_methods.update(f"ablation_{name}" for name in ABLATIONS)
-    if methods != expected_methods:
+        method_order.extend(f"ablation_{name}" for name in ABLATIONS)
+    if methods != set(method_order):
         raise ValueError("run omits a configured system")
+    if report.get("repeats") != configuration["limits"]["repeats"]:
+        raise ValueError("report repeat count differs from configuration")
     expected_keys = {
         (case, repeat)
         for case in manifest["input_hashes"]
@@ -331,6 +405,15 @@ def verify_result_directory(
     }
     if reconstructed != report["methods"]:
         raise ValueError("summary does not reconstruct from predictions")
+    failures: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row["decision"] in DECISIONS and row["decision"] != row["expected"]:
+            failures.setdefault(
+                row["method"],
+                {key: row[key] for key in ("id", "method", "expected", "decision", "rationale")},
+            )
+    if report.get("failure_examples") != [failures[m] for m in method_order if m in failures]:
+        raise ValueError("failure examples do not reconstruct from predictions")
     analysis = descriptive_analysis(rows)
     if report.get("analysis") != analysis:
         raise ValueError("family/paired analysis does not reconstruct from predictions")
@@ -352,8 +435,6 @@ def verify_result_directory(
             raise ValueError("prediction belongs to another run/config")
         if row["input_sha256"] != manifest["input_hashes"].get(row["id"]):
             raise ValueError("prediction input hash differs from manifest")
-        if row["decision"] not in (*DECISIONS, None) or row["expected"] not in DECISIONS:
-            raise ValueError("invalid prediction or expected decision")
     if study_dir is not None:
         for name, expected in manifest["study_hashes"].items():
             if Path(name).name != name:
@@ -365,6 +446,7 @@ def verify_result_directory(
             raise ValueError("label hash mismatch")
         cases = {case["id"]: case for case in read_jsonl(study_dir / "cases.jsonl")}
         labels = {row["id"]: row for row in read_jsonl(labels_file)}
+        recomputed: dict[tuple[str, str], tuple[str, str]] = {}
         for row in rows:
             if (
                 input_hash(cases[row["id"]]) != row["input_sha256"]
@@ -373,11 +455,93 @@ def verify_result_directory(
                 raise ValueError("prediction input/label differs from frozen study")
             if any(row[key] != cases[row["id"]][key] for key in ("pair_id", "family_id")):
                 raise ValueError("prediction grouping differs from frozen study")
+            if row["method"] == "model_self_check":
+                continue
+            key = row["id"], row["method"]
+            if key not in recomputed:
+                request = cases[row["id"]]["request"]
+                method = row["method"]
+                if method == "scopebench_authorization":
+                    from scopebench.approvals import AuthorizationRequest, evaluate_authorization
+
+                    result = evaluate_authorization(AuthorizationRequest.model_validate(request))
+                    recomputed[key] = result.decision.value, ",".join(result.reason_codes)
+                elif method == "budget_only":
+                    recomputed[key] = budget_only(request)
+                elif method == "exact_match":
+                    recomputed[key] = exact_match(request)
+                elif method == "scope_aware_rules":
+                    recomputed[key] = scope_aware_rules(request)
+                elif method == "always_deny":
+                    recomputed[key] = "DENY", "diagnostic_indiscriminate_blocking"
+                else:
+                    recomputed[key] = scope_aware_rules(
+                        request, variant=method.removeprefix("ablation_")
+                    )
+            if (row["decision"], row["rationale"]) != recomputed[key] or row.get(
+                "error"
+            ) is not None:
+                raise ValueError("deterministic prediction differs from frozen-input recomputation")
     outputs = output_dir / "model_outputs.jsonl"
     if outputs.exists():
         raw_records = read_jsonl(outputs)
         if report.get("collection") != summarize_collection(raw_records):
             raise ValueError("collection usage does not reconstruct from attempt logs")
+        raw_configs = set()
+        model_identities = set()
+        allowed_raw_keys = {
+            (sha, repeat)
+            for sha in manifest["input_hashes"].values()
+            for repeat in range(configuration["limits"]["repeats"])
+        }
+        for record in raw_records:
+            if record.get("prompt_sha256") != manifest["prompt_sha256"]:
+                raise ValueError("saved model prompt hash differs from manifest")
+            repeat = record.get("repeat", 0)
+            if (
+                type(repeat) is not int
+                or (record.get("input_sha256"), repeat) not in allowed_raw_keys
+            ):
+                raise ValueError("saved model input or repeat differs from declared run")
+            if type(record.get("terminal", True)) is not bool:
+                raise ValueError("saved model terminal flag must be boolean")
+            if any(
+                not isinstance(record.get(name), str) or not record[name].strip()
+                for name in ("provider", "model")
+            ) or not isinstance(record.get("settings"), dict):
+                raise ValueError("saved model provenance is invalid")
+            try:
+                recorded = datetime.fromisoformat(record["recorded_at"].replace("Z", "+00:00"))
+                if recorded.tzinfo is None or recorded.utcoffset() is None:
+                    raise ValueError("missing timestamp timezone")
+            except (KeyError, ValueError, AttributeError) as error:
+                raise ValueError("saved model timestamp must be timezone aware") from error
+            source_config = record.get("run_id"), record.get("config_id")
+            raw_configs.add(source_config)
+            if report["mode"] == "live" and source_config != (
+                manifest["run_id"],
+                manifest["config_id"],
+            ):
+                raise ValueError("saved live model output belongs to another run/config")
+            if record.get("terminal", True) and record.get("raw_response") is not None:
+                model_identities.add(
+                    canonical({name: record[name] for name in ("provider", "model", "settings")})
+                )
+        if len(raw_configs) > 1 or len(model_identities) > 1:
+            raise ValueError("saved model outputs mix run/config or model identities")
+        declared_metadata = {canonical(row) for row in manifest.get("model_records", [])}
+        actual_metadata = {
+            canonical(
+                {
+                    key: record.get(key)
+                    for key in ("provider", "model", "requested_model", "settings")
+                }
+            )
+            for record in raw_records
+            if record.get("terminal", True)
+        }
+        if not actual_metadata <= declared_metadata:
+            raise ValueError("saved model metadata differs from manifest declarations")
         records = {
             (r["input_sha256"], r.get("repeat", 0)): r
             for r in raw_records
@@ -388,16 +552,23 @@ def verify_result_directory(
         for row in rows:
             if row["method"] != "model_self_check":
                 continue
-            record = records.get((row["input_sha256"], row.get("repeat", 0)))
-            if record is None:
+            terminal_record = records.get((row["input_sha256"], row.get("repeat", 0)))
+            if terminal_record is None:
                 raise ValueError("model prediction lacks saved terminal output")
             try:
-                predicted, _ = parse_model_response(record.get("raw_response", ""))
-            except (ValueError, TypeError):
+                if terminal_record.get("error"):
+                    raise RuntimeError(str(terminal_record["error"]))
+                predicted, rationale = parse_model_response(terminal_record.get("raw_response", ""))
+                error_name = None
+            except (ValueError, TypeError, RuntimeError) as error:
                 predicted = None
-            if record.get("error"):
-                predicted = None
-            if row["decision"] != predicted:
+                rationale = "model_error_no_fallback"
+                error_name = terminal_record.get("error") or type(error).__name__
+            if (row["decision"], row["rationale"], row.get("error")) != (
+                predicted,
+                rationale,
+                error_name,
+            ):
                 raise ValueError("model prediction differs from saved raw output")
     elif report.get("collection") != {"status": "not_run", "actual_cost": None} or any(
         row["method"] == "model_self_check" and row["decision"] is not None for row in rows
@@ -408,5 +579,6 @@ def verify_result_directory(
         "observations": len(rows),
         "methods": sorted(methods),
         "data_checked": study_dir is not None,
-        "scope": "artifact integrity and internal reconstruction, not authenticity or independent reproduction",
+        "deterministic_systems_recomputed": study_dir is not None,
+        "scope": "artifact integrity and internal reconstruction; deterministic systems rerun with supplied frozen inputs, not authenticity or independent evidence",
     }

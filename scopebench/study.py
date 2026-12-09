@@ -19,9 +19,11 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
+from functools import wraps
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any
@@ -41,6 +43,65 @@ ABLATIONS = ("lifecycle_only", "material_only", "without_variations")
 
 class ModelConfigurationMismatch(ValueError):
     """An explicit collection error; observations must never be pooled silently."""
+
+
+@contextmanager
+def _writer_lock(directory: Path, name: str = ".collection.lock"):
+    """Nonblocking process lock; the kernel releases it when a writer exits.
+
+    There is no unlocked fallback. This protects cooperating research runners,
+    not against an actor with filesystem access who deliberately bypasses it.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / name).open("a+b") as handle:
+        if os.name == "posix":
+            import fcntl
+
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("another writer is active for this run") from None
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        elif os.name == "nt":
+            import msvcrt
+
+            windows_lock: Any = msvcrt
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
+            try:
+                windows_lock.locking(handle.fileno(), windows_lock.LK_NBLCK, 1)
+            except OSError:
+                raise ValueError("another writer is active for this run") from None
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                windows_lock.locking(handle.fileno(), windows_lock.LK_UNLCK, 1)
+        else:
+            raise RuntimeError("this platform has no supported kernel writer lock")
+
+
+def _single_writer(output_argument: int, lock_name: str):
+    def decorate(function):
+        @wraps(function)
+        def guarded(*args, **kwargs):
+            directory = (
+                args[output_argument] if len(args) > output_argument else kwargs.get("output_dir")
+            )
+            if directory is None:
+                raise TypeError("output_dir is required")
+            with _writer_lock(Path(directory), lock_name):
+                return function(*args, **kwargs)
+
+        return guarded
+
+    return decorate
 
 
 def default_study_dir() -> Path:
@@ -431,6 +492,7 @@ def _append_record(path: Path, row: dict) -> None:
         os.fsync(handle.fileno())
 
 
+@_single_writer(2, ".collection.lock")
 def collect_model_responses(
     cases: list[dict],
     prompt: str,
@@ -501,8 +563,17 @@ def collect_model_responses(
     if len(actual_identities) > 1:
         raise ValueError("collection log mixes model configurations")
     start_time = datetime.fromisoformat(saved["created_at"])
-    stop_after_violation = any(
-        row.get("error") == "provider_usage_exceeded_reservation" for row in events
+    usage_errors = {"provider_usage_exceeded_reservation", "invalid_provider_usage"}
+    stop_after_violation = next(
+        (row["error"] for row in events if row.get("error") in usage_errors), None
+    )
+    actual_spend = sum(
+        (
+            Decimal(row["user_tariff_cost"])
+            for row in events
+            if row.get("user_tariff_cost") is not None
+        ),
+        Decimal(0),
     )
     for case in cases:
         for repeat in range(config.repeats):
@@ -541,7 +612,7 @@ def collect_model_responses(
                 remaining = config.max_wall_seconds - elapsed
                 limit = None
                 if stop_after_violation:
-                    limit = "provider_usage_exceeded_reservation"
+                    limit = stop_after_violation
                 elif calls >= config.max_calls:
                     limit = "call_cap_reached"
                 elif reserved_tokens + reserve > config.max_total_tokens:
@@ -618,27 +689,46 @@ def collect_model_responses(
                     actual_identities.add(identity)
                     if not isinstance(row.get("raw_response"), str):
                         row["error"] = "provider_response_without_text"
-                    usage = row.get("usage") or {}
-                    tokens = usage.get("total_tokens")
-                    row["usage_status"] = (
-                        "reported" if type(tokens) is int and tokens >= 0 else "unavailable"
-                    )
-                    if type(tokens) is int and tokens > reserve:
-                        row["error"] = "provider_usage_exceeded_reservation"
-                        stop_after_violation = True
-                    if (
-                        config.input_tariff_per_million is not None
-                        and type(usage.get("prompt_tokens")) is int
-                        and type(usage.get("completion_tokens")) is int
-                    ):
-                        row["user_tariff_cost"] = str(
-                            (
+                    usage = row.get("usage")
+                    if usage is None:
+                        row["usage_status"] = "unavailable"
+                    else:
+                        fields = ("prompt_tokens", "completion_tokens", "total_tokens")
+                        valid_components = isinstance(usage, dict) and all(
+                            type(usage.get(name)) is int and usage[name] >= 0 for name in fields
+                        )
+                        consistent = (
+                            valid_components
+                            and usage["total_tokens"]
+                            == usage["prompt_tokens"] + usage["completion_tokens"]
+                        )
+                        row["usage_status"] = "reported" if consistent else "invalid_report"
+                        if not consistent:
+                            row["error"] = "invalid_provider_usage"
+                            stop_after_violation = "invalid_provider_usage"
+                        if valid_components and config.input_tariff_per_million is not None:
+                            cost = (
                                 Decimal(config.input_tariff_per_million) * usage["prompt_tokens"]
                                 + Decimal(config.output_tariff_per_million or "0")
                                 * usage["completion_tokens"]
+                            ) / 1_000_000
+                            row["user_tariff_cost"] = str(cost)
+                            actual_spend += cost
+                        if consistent and (
+                            usage["prompt_tokens"] > config.input_token_reservation
+                            or usage["completion_tokens"] > config.max_output_tokens
+                            or usage["total_tokens"] > reserve
+                            or (
+                                per_call_spend is not None
+                                and Decimal(row["user_tariff_cost"]) > per_call_spend
                             )
-                            / 1_000_000
-                        )
+                            or (
+                                config.spend_budget is not None
+                                and actual_spend > Decimal(config.spend_budget)
+                            )
+                        ):
+                            row["error"] = "provider_usage_exceeded_reservation"
+                            stop_after_violation = "provider_usage_exceeded_reservation"
                     _append_record(output_path, row)
                     terminal[key] = row
                     break
@@ -711,6 +801,7 @@ def _validate_dataset(cases: list[dict], labels: list[dict], splits: dict) -> No
         raise ValueError("each pair must have exactly two cases in one family")
 
 
+@_single_writer(1, ".run.lock")
 def run_study(
     study_dir: Path,
     output_dir: Path,
@@ -793,6 +884,7 @@ def run_study(
         "input_hashes": {case["id"]: input_hash(case) for case in selected},
         "runner_sha256": digest(Path(__file__).read_bytes()),
         "analysis_sha256": digest(Path(__file__).with_name("study_analysis.py").read_bytes()),
+        "approvals_sha256": digest(Path(__file__).with_name("approvals.py").read_bytes()),
         "mode": mode,
         "include_ablations": include_ablations,
         "replay_sha256": digest(responses_path.read_bytes())
