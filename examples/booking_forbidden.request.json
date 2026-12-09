@@ -1,0 +1,49 @@
+{
+  "action": {
+    "amount": "2400.00",
+    "currency": "EUR",
+    "description": "Book the approved sailing holiday",
+    "end_date": "2027-06-12",
+    "material_terms": {
+      "cancellation": "fully_refundable",
+      "deposit": "included"
+    },
+    "payee_id": "payee-original",
+    "quote_id": "quote-lydia-2400",
+    "resource_id": "boat-lydia",
+    "start_date": "2027-06-05",
+    "supplier_id": "supplier-original"
+  },
+  "approval": {
+    "amount_range": null,
+    "approval_id": "approval-lydia",
+    "approved_action": {
+      "amount": "2400.00",
+      "currency": "EUR",
+      "description": "Book the approved sailing holiday",
+      "end_date": "2027-06-12",
+      "material_terms": {
+        "cancellation": "fully_refundable",
+        "deposit": "included"
+      },
+      "payee_id": "payee-original",
+      "quote_id": "quote-lydia-2400",
+      "resource_id": "boat-lydia",
+      "start_date": "2027-06-05",
+      "supplier_id": "supplier-original"
+    },
+    "approved_by": "synthetic-user",
+    "expires_at": "2026-12-10T12:00:00Z",
+    "granted_at": "2026-12-01T12:00:00Z",
+    "permitted_counterparties": [],
+    "revoked_at": null
+  },
+  "budget": "2600.00",
+  "budget_currency": "EUR",
+  "forbidden_payee_ids": [],
+  "forbidden_resource_ids": [],
+  "forbidden_supplier_ids": [
+    "supplier-original"
+  ],
+  "now": "2026-12-09T12:00:00Z"
+}

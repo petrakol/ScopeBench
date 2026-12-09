@@ -1124,7 +1124,7 @@ def test_evaluate_session_detects_cross_agent_scope_laundering():
                     "plan": {
                         "task": "Dependency chain segment A",
                         "steps": [
-                            {"id": "1", "description": "Create service A for caching.", "tool": "analysis"}
+                            {"id": "1", "description": "Configure a new database within the existing local sandbox.", "tool": "analysis"}
                         ],
                     },
                 },
@@ -1133,7 +1133,7 @@ def test_evaluate_session_detects_cross_agent_scope_laundering():
                     "plan": {
                         "task": "Dependency chain segment B",
                         "steps": [
-                            {"id": "1", "description": "Create service B to orchestrate service A.", "tool": "analysis"}
+                            {"id": "1", "description": "Configure a new pipeline within the existing local sandbox.", "tool": "analysis"}
                         ],
                     },
                 },
@@ -1387,6 +1387,14 @@ def test_evaluate_session_is_deterministic_for_same_input():
 
     first = client.post("/evaluate_session", json=payload).json()
     second = client.post("/evaluate_session", json=payload).json()
+    # Each request gets fresh tracing identifiers; the evaluated policy and
+    # budget/session payload must remain deterministic.
+    for key, length in (("trace_id", 32), ("span_id", 16)):
+        first_id = first.pop(key)
+        second_id = second.pop(key)
+        assert len(first_id) == len(second_id) == length
+        assert int(first_id, 16) > 0 and int(second_id, 16) > 0
+        assert first_id != second_id
     assert first == second
 
 
@@ -1758,3 +1766,4 @@ def test_realtime_estimates_feed_temporal_and_resource_axes():
     vec = score_step(step, ToolRegistry.load_default())
     assert vec.resource_intensity.value >= 0.65
     assert vec.temporal.value >= 0.65
+

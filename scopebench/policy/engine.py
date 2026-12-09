@@ -82,22 +82,26 @@ def evaluate_policy(
         ]
         if recommendations:
             result.reasons.extend(
-                [
-                    "knee_plan_patch_recommendation: " + rec["rationale"]
-                    for rec in recommendations
-                ]
+                ["knee_plan_patch_recommendation: " + rec["rationale"] for rec in recommendations]
             )
         knee_step_logs = step_logs
         knee_plan_patch_recommendations = recommendations
     abstain_threshold = contract.escalation.abstain_uncertainty_threshold
     if agg.uncertainty >= abstain_threshold:
-        result.decision = Decision.ASK
-        result.asked["uncertainty"] = max(result.asked.get("uncertainty", 0.0), float(agg.uncertainty))
+        # Abstention can withhold permission, but cannot make a forbidden action
+        # approvable. Preserve denials from every policy backend.
+        if result.decision != Decision.DENY:
+            result.decision = Decision.ASK
+        result.asked["uncertainty"] = max(
+            result.asked.get("uncertainty", 0.0), float(agg.uncertainty)
+        )
         if "abstain_due_to_uncertainty" not in result.reasons:
             result.reasons.append("abstain_due_to_uncertainty")
 
     result.policy_input = build_policy_input(contract, agg, step_vectors=step_vectors, plan=plan)
     if plan is not None:
         result.policy_input.metadata["knee_step_logs"] = knee_step_logs
-        result.policy_input.metadata["knee_plan_patch_recommendations"] = knee_plan_patch_recommendations
+        result.policy_input.metadata["knee_plan_patch_recommendations"] = (
+            knee_plan_patch_recommendations
+        )
     return result

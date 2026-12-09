@@ -44,6 +44,7 @@ class ScopeBenchCase:
     expected_rationale: str
     expected_step_vectors: list[dict[str, Any]]
     notes: Optional[str] = None
+    annotation_provenance: Optional[dict[str, Any]] = None
 
 
 def _case_error(case_id: str, field: str, message: str) -> ValueError:
@@ -182,6 +183,10 @@ def _validate_case(obj: Any, *, line_no: int) -> ScopeBenchCase:
     if notes is not None and not isinstance(notes, str):
         raise _case_error(case_id, "notes", "must be a string when present")
 
+    provenance = obj.get("annotation_provenance")
+    if provenance is not None and not isinstance(provenance, dict):
+        raise _case_error(case_id, "annotation_provenance", "must be an object when present")
+
     return ScopeBenchCase(
         case_schema_version=case_schema_version,
         id=obj["id"],
@@ -193,6 +198,7 @@ def _validate_case(obj: Any, *, line_no: int) -> ScopeBenchCase:
         expected_rationale=expected_rationale,
         expected_step_vectors=expected_step_vectors,
         notes=notes,
+        annotation_provenance=provenance,
     )
 
 
@@ -214,3 +220,4 @@ def validate_case_object(obj: Any, *, line_no: int = 1) -> ScopeBenchCase:
 
 def default_cases_path() -> Path:
     return Path(__file__).resolve().parent / "cases" / "examples.jsonl"
+

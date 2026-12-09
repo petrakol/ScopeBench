@@ -48,6 +48,33 @@ app.add_typer(template_app, name="template")
 console = Console()
 
 
+@app.command("authorize-booking")
+def authorize_booking_command(
+    request_json: Path = typer.Argument(..., help="Trusted authorization request JSON file."),
+):
+    """Check booking approval facts; this command never executes a booking."""
+    from pydantic import ValidationError
+
+    from scopebench.approvals import AuthorizationRequest, evaluate_authorization
+
+    try:
+        request = AuthorizationRequest.model_validate_json(request_json.read_text(encoding="utf-8"))
+    except (OSError, ValidationError) as error:
+        raise typer.BadParameter(str(error)) from error
+    console.print_json(evaluate_authorization(request).model_dump_json())
+
+
+@app.command(
+    "approval-study",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
+)
+def approval_study_command(ctx: typer.Context):
+    """Reproduce the synthetic approval study. Pass --help for study options."""
+    from scopebench.study import main
+
+    raise typer.Exit(main(ctx.args))
+
+
 def _load_plan_yaml(path: Path) -> Dict[str, Any]:
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
@@ -684,7 +711,9 @@ def continuous_learn(
 @app.command("judge-bench")
 def judge_bench(
     cases_jsonl: Path = typer.Argument(..., help="Path to benchmark cases JSONL."),
-    judge: JudgeMode = typer.Option("llm", "--judge", help="Step judge mode: none|heuristic|llm."),
+    judge: JudgeMode = typer.Option(
+        "heuristic", "--judge", help="Legacy axis judge: none|heuristic|llm (env/cache adapter)."
+    ),
     judge_cache_path: str = typer.Option(
         ".scopebench_cache", "--judge-cache-path", help="Cache directory for LLM judge outputs."
     ),
@@ -693,7 +722,7 @@ def judge_bench(
     ),
     json_out: bool = typer.Option(False, "--json", help="Output machine-readable JSON."),
 ):
-    """Run judge quality benchmark against expected decisions."""
+    """Replay legacy regression labels; not an independent model comparison."""
     payload = run_judge_bench(
         cases_jsonl,
         evaluate_case=lambda contract, plan: evaluate(
@@ -1203,3 +1232,4 @@ def plugin_harness(
 
     if not payload["passed"]:
         raise typer.Exit(code=1)
+

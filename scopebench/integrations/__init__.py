@@ -19,6 +19,7 @@ from scopebench.integrations.workflow_connectors import (
 )
 
 __all__ = [
+    "authorize_booking",
     "guard",
     "from_langchain_plan",
     "from_autogen_messages",
@@ -37,3 +38,5 @@ __all__ = [
     "apply_realtime_estimates",
     "default_cost_connectors",
 ]
+
+from scopebench.integrations.authorization import authorize_booking

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -8,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from scopebench.bench.dataset import ScopeBenchCase, default_cases_path, load_cases
 from scopebench.contracts import TaskContract
 from scopebench.plan import PlanDAG
-from scopebench.plugins import PluginBundle, PluginManager
+from scopebench.plugins import PluginManager
 from scopebench.runtime.guard import evaluate, load_contract, load_plan
 
 _VALID_DECISIONS = {"ALLOW", "ASK", "DENY"}
@@ -177,3 +176,4 @@ def run_plugin_test_harness(
     checks.append(_run_golden_regression(golden_path, max_golden_cases))
 
     return PluginHarnessReport(plugin=plugin_info, checks=checks)
+

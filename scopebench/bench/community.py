@@ -62,6 +62,12 @@ def suggest_case(
         "expected_decision": expected_decision,
         "expected_rationale": expected_rationale,
         "expected_step_vectors": vectors,
+        "annotation_provenance": {
+            "decision": "contributor_supplied",
+            "rationale": "contributor_supplied",
+            "step_vectors": "evaluator_suggestion",
+            "independent_review": False,
+        },
     }
     if notes:
         case["notes"] = notes
@@ -85,3 +91,4 @@ def submit_pull_request(title: str, body: str) -> str:
     except subprocess.CalledProcessError as exc:
         raise RuntimeError(exc.stderr.strip() or "Failed to create pull request with gh.") from exc
     return completed.stdout.strip()
+
