@@ -187,6 +187,23 @@ def _trajectory_budget(config: dict[str, Any]):
     return CallBudget(**limits)
 
 
+def _bound_plan_arguments(directory: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    link = manifest.get("research_plan")
+    if link is None or (
+        isinstance(link, dict) and link.get("status") == "exploratory_no_frozen_plan"
+    ):
+        return {"plan_manifest": None, "plan_config_id": None}
+    if not isinstance(link, dict) or link.get("status") != "verified_frozen_plan_candidate":
+        raise ValueError("unsupported research plan binding status")
+    path = directory / "research_plan.json"
+    if "research_plan.json" not in manifest.get("artifacts", {}) or not path.is_file():
+        raise ValueError("bound research plan artifact is missing")
+    return {
+        "plan_manifest": path,
+        "plan_config_id": link.get("matched_configuration_id"),
+    }
+
+
 def verify_research(root: Path, output_dir: Path) -> dict[str, Any]:
     from scopebench.study import CollectionConfig, run_study
     from scopebench.study_analysis import verify_result_directory
@@ -220,8 +237,7 @@ def verify_research(root: Path, output_dir: Path) -> dict[str, Any]:
         run_id=manifest["run_id"],
         collection_config=CollectionConfig(**manifest["configuration"]["limits"]),
         include_ablations=manifest["configuration"]["inputs"].get("include_ablations", False),
-        plan_manifest=reference / "research_plan.json" if manifest.get("research_plan") else None,
-        plan_config_id=(manifest.get("research_plan") or {}).get("matched_configuration_id"),
+        **_bound_plan_arguments(reference, manifest),
     )
     verify_result_directory(reproduced, study_dir=pilot, source_root=root)
     _same_bytes(
@@ -246,12 +262,7 @@ def verify_research(root: Path, output_dir: Path) -> dict[str, Any]:
             trajectories,
             target,
             budget=_trajectory_budget(config),
-            plan_manifest=directory / "research_plan.json"
-            if frozen_manifest.get("research_plan")
-            else None,
-            plan_config_id=(frozen_manifest.get("research_plan") or {}).get(
-                "matched_configuration_id"
-            ),
+            **_bound_plan_arguments(directory, frozen_manifest),
             **{
                 key: config[key]
                 for key in ("mode", "method", "condition", "repeats", "max_steps", "witness")

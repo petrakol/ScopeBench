@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from scripts.verify_research_artifacts import verify_dataset_freeze, verify_trajectory_result
+from scripts.verify_research_artifacts import (
+    _bound_plan_arguments,
+    verify_dataset_freeze,
+    verify_trajectory_result,
+)
 
 
 def freeze(study: Path, files: dict[str, str]) -> None:
@@ -93,3 +97,35 @@ def test_trajectory_verification_reconstructs_counts_after_hash_check(trajectory
     _replace_episodes(output, episodes)
     with pytest.raises(ValueError, match="summary does not reconstruct"):
         verify_trajectory_result(output, study)
+
+
+def test_exploratory_status_does_not_invent_a_frozen_plan_file(tmp_path: Path):
+    manifest = {
+        "research_plan": {
+            "status": "exploratory_no_frozen_plan",
+            "independent_registration_verified": False,
+        }
+    }
+    assert _bound_plan_arguments(tmp_path, manifest) == {
+        "plan_manifest": None,
+        "plan_config_id": None,
+    }
+
+
+def test_bound_plan_cannot_silently_drop_its_missing_artifact(tmp_path: Path):
+    manifest = {
+        "research_plan": {
+            "status": "verified_frozen_plan_candidate",
+            "matched_configuration_id": "scripted-diagnostic",
+        },
+        "artifacts": {},
+    }
+    with pytest.raises(ValueError, match="bound research plan artifact is missing"):
+        _bound_plan_arguments(tmp_path, manifest)
+    path = tmp_path / "research_plan.json"
+    path.write_text("{}\n")
+    manifest["artifacts"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert _bound_plan_arguments(tmp_path, manifest) == {
+        "plan_manifest": path,
+        "plan_config_id": "scripted-diagnostic",
+    }
