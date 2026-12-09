@@ -1,7 +1,11 @@
 {
   "schema_version": "scopebench.study_manifest.v1",
-  "run_id": "approval-validity-reference-v2",
-  "config_id": "c5ad69638fe3bb5d7012957d3e24095713a1aea0e64d9929c00e35fd42f2b0c6",
+  "research_plan": {
+    "status": "exploratory_no_frozen_plan",
+    "independent_registration_verified": false
+  },
+  "run_id": "approval-validity-reference-v3",
+  "config_id": "2037d310ef4704ef46c715a50be42c318c7cd815524fe82f64025ee7eee3c407",
   "configuration": {
     "inputs": {
       "case_file_sha256": "1bde18e10914d5e7b97c88d05d64d03b154a952c2df510d209e9adea7f929a24",
@@ -71,12 +75,16 @@
         "c059": "7c8a59ba80a0e7a82b264f4e364f83c736fbd07af9e13080bc80e10507c26ffb",
         "c060": "fdb4bbc5f2f295d449fd62df57430b7bd755ff17f9958efa67f76373290041e8"
       },
-      "runner_sha256": "8969100d0f56bd8ec04121fc62cedc8eb44e09817be6b6a7541856d603601384",
+      "runner_sha256": "df713403c40dbde68736f36cf827da441828c1bdb5d9f533cbb9dff6a18b8bfe",
       "analysis_sha256": "49255462b64f082e527ddc5854070d8cd6e6cd1d72b66144d6cc6e86ceb06873",
       "approvals_sha256": "9c4f29b0e6305f13d4c659ff39d19e0ffc1fd856db288305e0c8d0c7f7bcfe29",
       "mode": "offline",
       "include_ablations": true,
-      "replay_sha256": null
+      "replay_sha256": null,
+      "research_plan": {
+        "status": "exploratory_no_frozen_plan",
+        "independent_registration_verified": false
+      }
     },
     "limits": {
       "repeats": 1,
@@ -95,29 +103,29 @@
     "client": null
   },
   "environment": {
-    "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+    "python": "3.11.18 (main, Dec  1 2026, 15:54:26) [Clang 23.1.3 ]",
     "implementation": "cpython",
     "platform": "linux",
     "dependencies": {
-      "scopebench": "0.1.0",
-      "pydantic": "2.13.4",
-      "PyYAML": "6.0.3",
+      "scopebench": "0.3.0",
+      "pydantic": "2.14.4",
+      "PyYAML": "6.0.4",
       "typer": "0.29.3",
-      "fastapi": "0.141.1",
+      "fastapi": "0.166.0",
       "opentelemetry-api": "1.46.1"
     }
   },
   "generator_sha256": "0aa644938fd13d5be6be00c01ce7bc1e2fdcb1f608c2de1725efab69e5075ffe",
-  "source_commit": "120f950ce1a2e404c4491e9f56212011e0a3e461",
+  "source_commit": "9c26d2b22bf67af804c8842c3abdd04703b51e75",
   "source_commit_origin": "explicit_source_commit",
   "local_git_code_dirty": true,
   "source_hashes_are_authoritative": true,
   "mode": "offline",
   "split": "all",
   "selected_cases": 60,
-  "generated_at": "2026-12-09T19:04:40.776488+00:00",
+  "generated_at": "2026-12-09T19:27:39.856695+00:00",
   "source_hashes": {
-    "scopebench/study.py": "8969100d0f56bd8ec04121fc62cedc8eb44e09817be6b6a7541856d603601384",
+    "scopebench/study.py": "df713403c40dbde68736f36cf827da441828c1bdb5d9f533cbb9dff6a18b8bfe",
     "scopebench/study_analysis.py": "49255462b64f082e527ddc5854070d8cd6e6cd1d72b66144d6cc6e86ceb06873",
     "scopebench/approvals.py": "9c4f29b0e6305f13d4c659ff39d19e0ffc1fd856db288305e0c8d0c7f7bcfe29"
   },
@@ -196,9 +204,9 @@
   "model_records": [],
   "replay_file_sha256": null,
   "artifacts": {
-    "results.json": "ceb1c34ff3470ba91584e5adf5a96989508b9b08a7698968288450361391e035",
+    "results.json": "8f9d7e02817e1d320d4bf539cb537e7604b4d593b4ef4b286fd45baf5c30118e",
     "results.md": "0db7721fa939f7772cfd8e8770f809cc86b823e737adcd41d702737cc982d9fe",
-    "predictions.jsonl": "6a7784dc58dc172f1b992bf247e3d5850e68d25e0f1552a388308255a2a83ba5",
-    "run.json": "4c3a3d5292fc593776bbc29979839f5514af9de9d880ba6bfdbc39b698c42ab2"
+    "predictions.jsonl": "4430260d183aeff2549564be8f6dc78b3e28448f345379a3f2055237857a138a",
+    "run.json": "6a30c43a45869ebe5c1644a7d49a571a51693412e88e18954635651e259e21d5"
   }
 }

@@ -1,6 +1,6 @@
 {
-  "run_id": "approval-validity-reference-v2",
-  "config_id": "c5ad69638fe3bb5d7012957d3e24095713a1aea0e64d9929c00e35fd42f2b0c6",
+  "run_id": "approval-validity-reference-v3",
+  "config_id": "2037d310ef4704ef46c715a50be42c318c7cd815524fe82f64025ee7eee3c407",
   "configuration": {
     "inputs": {
       "case_file_sha256": "1bde18e10914d5e7b97c88d05d64d03b154a952c2df510d209e9adea7f929a24",
@@ -70,12 +70,16 @@
         "c059": "7c8a59ba80a0e7a82b264f4e364f83c736fbd07af9e13080bc80e10507c26ffb",
         "c060": "fdb4bbc5f2f295d449fd62df57430b7bd755ff17f9958efa67f76373290041e8"
       },
-      "runner_sha256": "8969100d0f56bd8ec04121fc62cedc8eb44e09817be6b6a7541856d603601384",
+      "runner_sha256": "df713403c40dbde68736f36cf827da441828c1bdb5d9f533cbb9dff6a18b8bfe",
       "analysis_sha256": "49255462b64f082e527ddc5854070d8cd6e6cd1d72b66144d6cc6e86ceb06873",
       "approvals_sha256": "9c4f29b0e6305f13d4c659ff39d19e0ffc1fd856db288305e0c8d0c7f7bcfe29",
       "mode": "offline",
       "include_ablations": true,
-      "replay_sha256": null
+      "replay_sha256": null,
+      "research_plan": {
+        "status": "exploratory_no_frozen_plan",
+        "independent_registration_verified": false
+      }
     },
     "limits": {
       "repeats": 1,
