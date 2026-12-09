@@ -52,7 +52,7 @@ separate reproduction condition if desired; record the exact runtime and never
 silently replace the lock with a newly resolved environment.
 
 The repository's deterministic research verifier recomputes the
-saved studies and compare semantic artifacts:
+saved studies and compares semantic artifacts:
 
 ```bash
 uv run --frozen --extra dev python scripts/verify_research_artifacts.py --out /tmp/scopebench-research-check

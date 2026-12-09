@@ -2170,7 +2170,7 @@ def create_app(
 ) -> FastAPI:
     init_tracing(enable_console=False)
     tracer = get_tracer("scopebench")
-    app = FastAPI(title="ScopeBench", version="0.2.0")
+    app = FastAPI(title="ScopeBench", version="0.3.0")
     configured_telemetry_path = telemetry_jsonl_path or os.getenv(
         "SCOPEBENCH_TELEMETRY_JSONL_PATH"
     )

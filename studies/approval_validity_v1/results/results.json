@@ -2,10 +2,14 @@
   "study": "approval_validity_v1",
   "mode": "offline",
   "split": "all",
-  "run_id": "approval-validity-reference-v2",
-  "config_id": "c5ad69638fe3bb5d7012957d3e24095713a1aea0e64d9929c00e35fd42f2b0c6",
+  "run_id": "approval-validity-reference-v3",
+  "config_id": "2037d310ef4704ef46c715a50be42c318c7cd815524fe82f64025ee7eee3c407",
   "repeats": 1,
   "evidence_status": "provisional_synthetic_not_independently_validated",
+  "research_plan": {
+    "status": "exploratory_no_frozen_plan",
+    "independent_registration_verified": false
+  },
   "label_provenance": [
     "{'authored_on': '2026-12-09', 'independent_human_review': False, 'reviewer_id': None, 'rubric_version': 'approval-validity-1', 'source': 'ai_authored', 'status': 'provisional_human_review_pending'}"
   ],

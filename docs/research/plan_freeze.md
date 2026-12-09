@@ -66,6 +66,12 @@ an unknown model identity cannot satisfy a named-model plan.
 
 ## Empirical plan remains unfilled
 
+The checked-in [diagnostic consistency example](../../studies/approval_trajectories_v1/plans/diagnostic.json)
+binds the actual public code commit and frozen trajectory inputs. Verification
+and a matching zero-call scripted run succeeded locally. This is a software
+exercise, separate from the exploratory reference runs; it is not an empirical
+preregistration or independent evidence about collection order.
+
 The [empirical template](run_plan.template.json) deliberately leaves model IDs,
 families, repetition/precision choices and resource limits unfilled. It fails
 validation until the actual operator supplies them. Petra chose to defer paid

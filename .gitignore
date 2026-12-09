@@ -11,5 +11,8 @@ htmlcov/
 build/
 dist/
 study-results/
+research-results/
+.run.lock
+.collection.lock
 .scopebench/
 .scopebench_cache/

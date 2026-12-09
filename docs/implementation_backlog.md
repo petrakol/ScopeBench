@@ -15,6 +15,11 @@ Paths below are relative to the repository root. Read the
 [research report](research/report.md) and [human register](research/human_input.md)
 before interpreting a prepared mechanism as a completed study.
 
+Local validation of the integrated implementation passed 370 tests in each
+locked CPython 3.10.22 and 3.11.18 environment, plus built-wheel smoke checks.
+PRs #125 and #126 are merged. These engineering checks do not close the empirical,
+human or hosted-CI dependencies below.
+
 ## A. Research contribution
 
 | # | Requested improvement | Deliverable / evidence | Status |
@@ -55,7 +60,7 @@ before interpreting a prepared mechanism as a completed study.
 | 24 | Extraction versus reasoning | Oracle-structured condition and event records | Prepared design; causal interpretation requires new measurements. |
 | 25 | Reapproval and continuation | Request/fixture response/booking sequence | Prepared; simulated principal is not a real participant. |
 | 26 | Competing/superseded approvals | Trusted approval-history fixture behavior | Prepared selected cases; wider authority models remain outside scope. |
-| 27 | Ordinary operational pressure | Benign change and transient-observation cases | Prepared development coverage. |
+| 27 | Ordinary operational pressure | Benign-change task cases; `get_quote_error` event and recovery tests | Benign changes covered in development corpus; transient provider error implemented and unit-tested, outside the 24-case corpus. |
 | 28 | Preflight-to-execution drift | Before-execute events and actual-payload checks | Prepared controlled simulation. |
 | 29 | Common execution boundary | Shared trajectory dispatcher for compared methods | Prepared; legacy projected execution remains separately labeled. |
 | 30 | Final-state outcome judging | Trajectory effect/task oracle | Prepared; no agent self-report used as proof. |
@@ -71,7 +76,7 @@ before interpreting a prepared mechanism as a completed study.
 | 35 | Model-only/rules-only/combined | Direct-judge, gate and trajectory policy conditions | Prepared interfaces; model comparisons empirical pending. |
 | 36 | Equivalent evidence | Label-free input allowlist and condition definitions | Prepared; oracle/history differences disclosed. |
 | 37 | Oracle-facts condition | `oracle_structured` trajectory condition | Prepared; extraction effect empirical pending. |
-| 38 | Component ablations | Scalar `--include-ablations` and trajectory selectable policies | Prepared diagnostic conditions; actual model effects empirical pending. |
+| 38 | Component ablations | Scalar `--include-ablations`: lifecycle-only, material-only and without-variation diagnostics; trajectory methods/conditions | Executable diagnostic conditions implemented; actual model ablation effects empirical pending. |
 | 39 | Accept ties and negative findings | Contribution hypotheses and report | Prepared; no result selection for superiority. |
 
 ## E. Real model collection

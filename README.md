@@ -4,7 +4,13 @@
 
 ScopeBench is a research prototype for checking a proposed booking against a
 specific approval after prices, counterparties, dates or terms change. It also
-contains a broader [plan-risk toolkit](docs/toolkit_reference.md).
+contains a stateful simulated agent environment and a broader
+[plan-risk toolkit](docs/toolkit_reference.md).
+
+Start with the [research overview](docs/research/README.md),
+[contribution and related work](docs/research/contribution.md),
+[evidence report](docs/research/report.md), or
+[all 88 improvements and remaining evidence](docs/implementation_backlog.md).
 
 ## The example
 
@@ -67,6 +73,16 @@ scopebench approval-study --mode offline --out study-results
 scopebench approval-study --verify study-results
 ```
 
+For the exact tested research environment, install the pinned `uv` version and
+use the committed universal lock:
+
+```bash
+python -m pip install uv==0.13.13
+uv sync --frozen --extra dev --python 3.11.18
+uv run --frozen scopebench approval-study --mode offline --include-ablations --out study-results-locked
+uv run --frozen scopebench approval-study --verify study-results-locked
+```
+
 Result directories are immutable; choose a fresh directory for each run.
 No API key or network request is needed for the study command. It recomputes the
 deterministic systems and marks the model unavailable. Output includes per-case
@@ -82,6 +98,41 @@ scopebench authorize-booking examples/booking_forbidden.request.json
 ```
 
 The outputs are `ALLOW`, `ASK`, and `DENY`. These commands never book or pay.
+
+## Stateful agent environment
+
+The second development suite contains **24 tasks / 12 paired families**. It
+represents conversations, provider observations, revocation, superseded grants,
+renewed approval, execution-time changes, context compaction and resumed sessions.
+Its cases and labels remain AI-authored, public development material.
+
+The same fake provider and execution boundary can run without a guard, with a
+reference rule guard, with ScopeBench or with an explicitly configured model
+gate. Logs distinguish proposed actions, gate decisions, actual outgoing
+parameters, executed effects, task completion and approval burden. The reference
+rule guard shares the stated policy oracle; its perfect policy conformance is
+by construction, not independent evidence that the policy captures user intent.
+
+```bash
+scopebench trajectory-study --mode scripted --method scopebench --condition conversation --witness authorized --out trajectory-diagnostic
+scopebench trajectory-study --mode scripted --method unguarded --condition conversation --witness unauthorized --out boundary-diagnostic
+```
+
+These commands replay **scripted witnesses**, never model measurements. The live
+and replay interfaces let a real model choose each tool action when collection
+is explicitly enabled. User-directed paid collection is currently deferred.
+The `oracle_structured` condition separately supplies perfect authority facts
+for extraction-versus-reasoning comparisons; it is not pooled with conversation
+results. A one-shot provider-error/retry mechanism also has unit coverage, beyond
+the published 24-case corpus.
+
+Frozen [scripted diagnostics](studies/approval_trajectories_v1/results) exercise
+the harness; the [protocol](studies/approval_trajectories_v1/protocol.md) explains
+their limits. Validate all frozen inputs and reconstruct the reference artifacts:
+
+```bash
+uv run --frozen python scripts/verify_research_artifacts.py
+```
 
 ## Collect and replay model judgments
 
@@ -109,14 +160,38 @@ provisional labels, then import it separately:
 
 ```bash
 python scripts/review_approval_study.py export --study-dir studies/approval_validity_v1 --out blind-review.csv
-python scripts/review_approval_study.py import --study-dir studies/approval_validity_v1 --reviews completed-review.csv --reviewer "REVIEWER_ID" --out reviewed-labels.jsonl
+python scripts/review_approval_study.py import --study-dir studies/approval_validity_v1 --reviews completed-review.csv --manifest blind-review.csv.manifest.json --reviewer "REVIEWER_ID" --out reviewed-labels.jsonl
 scopebench approval-study --mode offline --labels reviewed-labels.jsonl --out reviewed-results
 ```
+
+`scopebench study-review` exposes the same installed interface. It can select a
+partition, compare independently supplied reviewer files, retain disagreements
+and import explicit adjudication. Exported input and rubric hashes are frozen;
+changed protocols, duplicate votes and inconsistent provenance are rejected.
+The [annotation workflow](docs/research/annotation_workflow.md) provides the exact
+agreement/adjudication commands. A [blank trajectory review pack](studies/approval_trajectories_v1/review/blank.csv)
+is ready for the reviewers the project owner will arrange.
 
 See the [labeling rubric](studies/approval_validity_v1/labeling_rubric.md) and
 [protocol](studies/approval_validity_v1/protocol.md) for timestamps, disagreement
 handling and the limits of checking a reviewer's claimed identity. The software
 validates records; it cannot certify that a reviewer is human or independent.
+
+## Prospective plans and evidence still needed
+
+`scripts/freeze_research_plan.py` validates a specific question, hypotheses,
+sampling population, scenario families, comparisons, repetitions, stopping and
+exclusion rules, resource limits and source/data/rubric hashes. It writes an
+immutable candidate plan. Optional `--plan-manifest` / `--plan-config-id` bindings
+reject mismatched actual run parameters before collection. Hashes establish
+consistency, not independent preregistration or proof of a person's identity.
+
+The [human-input register](docs/research/human_input.md) distinguishes actual
+outstanding evidence from implemented tooling. Paid model collection is deferred
+by the owner; independent annotators, real-principal materiality judgments and
+an external reproducer will be arranged later. A genuinely untouched test set
+must be supplied separately. No success on the development fixtures closes these
+items, and no programme-admission claim follows from software test counts.
 
 ## Integration boundary
 
@@ -147,7 +222,13 @@ python -m pytest -q
 suite, legacy regression checks, the offline study and an installed-wheel smoke
 test on Python 3.10 and 3.11. Formatting and type checks currently cover the new
 study modules; legacy formatting/type debt remains. The dependency audit is also
-enabled.
+enabled. CI uses the locked environment and reconstructs the frozen research
+artifacts without API credentials. Hosted runs remain subject to the known
+GitHub account billing lock; local checks and hosted status are recorded separately.
+
+The manual [release workflow](.github/workflows/release.yml) validates a reviewed
+main commit and reruns verification before publishing a versioned release.
+It does not change billing, create model credentials or modify repository access.
 
 The 514 legacy main cases and 240 red-team cases remain regression material.
 Their provenance is explicit; red-team decisions/vectors are evaluator snapshots,

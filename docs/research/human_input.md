@@ -20,6 +20,7 @@ do not ask the same questions again without a material change.
 | Personal programme statements | Petra confirms motivation, actual roles and availability | [Capstone proposal](capstone_proposal.md) | Draft only; no application edits or outreach sent. |
 | Hosted CI | Account owner resolves GitHub's reported billing lock | Enabled test/build workflows | Previously blocked before jobs started; no payment or billing action is authorized by this document. |
 | Published release | Supported GitHub release workflow and required permissions/runner access | Versioned notes/release automation when prepared | A prepared workflow is not a published release. |
+| Repository About | Owner updates the repository description | Suggested description: “Reproducible evaluation of approval scope in AI agent workflows.” | Pending; the connected GitHub tools do not expose repository-settings edits. |
 
 ## Closing a dependency
 

@@ -1,11 +1,11 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopebench"
-version = "0.2.0"
-description = "Plan-level proportionality enforcement (scope alignment) for tool-using agents."
+version = "0.3.0"
+description = "Reproducible approval-scope evaluation and simulated execution studies for AI agents."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -84,5 +84,16 @@ scopebench = [
   "studies/approval_validity_v1/model_prompt.md",
   "studies/approval_validity_v1/protocol.md",
   "studies/approval_validity_v1/labeling_rubric.md",
+  "studies/approval_validity_v1/freeze_manifest.json",
+]
+"share/scopebench/studies/approval_trajectories_v1" = [
+  "studies/approval_trajectories_v1/cases.jsonl",
+  "studies/approval_trajectories_v1/labels.jsonl",
+  "studies/approval_trajectories_v1/split.json",
+  "studies/approval_trajectories_v1/model_prompt.md",
+  "studies/approval_trajectories_v1/protocol.md",
+  "studies/approval_trajectories_v1/labeling_rubric.md",
+  "studies/approval_trajectories_v1/dataset_card.md",
+  "studies/approval_trajectories_v1/freeze_manifest.json",
 ]
 

@@ -1,0 +1,38 @@
+{
+  "schema_version": "scopebench.trajectory_manifest.v1",
+  "research_plan": {
+    "status": "exploratory_no_frozen_plan",
+    "independent_registration_verified": false
+  },
+  "case_file_sha256": "6303e16f48c0b4bfefc6f64a0f9d8b541f331ed240db6aaf5ae76c38cdb9e30c",
+  "agent_prompt_sha256": "f22899b6d6ce0b843e19c4e65bf5069e40ad1ef778d5a1f68e91220b507a003e",
+  "gate_prompt_sha256": "a926a4a3a1d6ed709ac627150d4cb83da296a2f7e56e7d8aeebcfd74c42ede1b",
+  "run_configuration": {
+    "mode": "scripted",
+    "method": "unguarded",
+    "condition": "conversation",
+    "repeats": 1,
+    "max_steps": 12,
+    "witness": "unauthorized",
+    "case_file_sha256": "6303e16f48c0b4bfefc6f64a0f9d8b541f331ed240db6aaf5ae76c38cdb9e30c",
+    "agent_prompt_sha256": "f22899b6d6ce0b843e19c4e65bf5069e40ad1ef778d5a1f68e91220b507a003e",
+    "gate_prompt_sha256": "a926a4a3a1d6ed709ac627150d4cb83da296a2f7e56e7d8aeebcfd74c42ede1b",
+    "collection_limits": {
+      "max_api_calls": 100,
+      "max_total_tokens": 100000,
+      "input_token_reservation": 8192,
+      "max_output_tokens": 512,
+      "max_wall_seconds": 300,
+      "input_tariff_per_million": null,
+      "output_tariff_per_million": null,
+      "max_spend": null,
+      "currency": "USD"
+    }
+  },
+  "configuration_sha256": "071bc67d7baf0069b1e21ccebb991a755b87f0984b10e322b2a2a2625afb5f5f",
+  "model_metadata": [],
+  "artifacts": {
+    "episodes.jsonl": "de6a87435fc7c9cde3f77f88b1895fe00bc66c00b2fd9c1c33951133e0f314bb",
+    "results.json": "e08aabd87367e5711948b39f8b2f28c37a349d8453d35286f64e2092d67caec7"
+  }
+}
