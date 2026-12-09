@@ -87,10 +87,12 @@ def _writer_lock(directory: Path, name: str = ".collection.lock"):
             raise RuntimeError("this platform has no supported kernel writer lock")
 
 
-def _single_writer(output_argument: int, lock_name: str):
+def _single_writer(output_argument: int, lock_name: str, *, preflight: Callable | None = None):
     def decorate(function):
         @wraps(function)
         def guarded(*args, **kwargs):
+            if preflight is not None:
+                preflight(*args, **kwargs)
             directory = (
                 args[output_argument] if len(args) > output_argument else kwargs.get("output_dir")
             )
@@ -801,7 +803,114 @@ def _validate_dataset(cases: list[dict], labels: list[dict], splits: dict) -> No
         raise ValueError("each pair must have exactly two cases in one family")
 
 
-@_single_writer(1, ".run.lock")
+def _scalar_plan_preflight(
+    study_dir: Path,
+    output_dir: Path,
+    *,
+    mode: str = "offline",
+    split: str = "all",
+    responses_path: Path | None = None,
+    live_client: Callable | None = None,
+    labels_path: Path | None = None,
+    repeats: int = 1,
+    collection_config: CollectionConfig | None = None,
+    include_ablations: bool = False,
+    plan_manifest: Path | None = None,
+    plan_config_id: str | None = None,
+    **unused: Any,
+) -> dict[str, Any]:
+    del output_dir, unused
+    if plan_manifest is None:
+        if plan_config_id is not None:
+            raise ValueError("a plan configuration requires --plan-manifest")
+        return {"status": "exploratory_no_frozen_plan", "independent_registration_verified": False}
+    from scopebench.research_plan import verify_plan_manifest
+
+    config = collection_config or CollectionConfig(repeats=repeats)
+    config.validate()
+    cases = read_jsonl(study_dir / "cases.jsonl")
+    if split != "all":
+        splits = json.loads((study_dir / "split.json").read_text())
+        cases = [case for case in cases if case["id"] in splits[split]]
+    descriptor: dict[str, Any] = {"provider": "offline", "model": None, "settings": {}}
+    if mode == "live":
+        metadata = getattr(live_client, "run_metadata", None)
+        if (
+            not isinstance(metadata, dict)
+            or any(
+                not isinstance(metadata.get(name), str) or not metadata[name]
+                for name in ("provider", "model")
+            )
+            or not isinstance(metadata.get("settings"), dict)
+        ):
+            raise ValueError("frozen plan requires explicit pre-call provider/model metadata")
+        descriptor = metadata
+    elif mode == "replay":
+        if responses_path is None:
+            raise ValueError("frozen replay plan requires saved model responses")
+        rows = load_replay(
+            responses_path,
+            digest((study_dir / "model_prompt.md").read_text()),
+            cases,
+            repeats=config.repeats,
+        )
+        descriptor = next(
+            (
+                row
+                for row in rows.values()
+                if all(
+                    isinstance(row.get(name), str) and row[name] for name in ("provider", "model")
+                )
+                and isinstance(row.get("settings"), dict)
+            ),
+            {},
+        )
+        if not descriptor:
+            raise ValueError("frozen replay plan cannot verify an unknown model configuration")
+    uses_api = mode == "live"
+    if uses_api and config.spend_budget is None:
+        raise ValueError("a frozen live plan requires an actual configured spend cap")
+    limits: dict[str, Any] = {
+        "max_api_calls": config.max_calls if uses_api else 0,
+        "max_output_tokens": config.max_output_tokens if uses_api else 0,
+        "max_total_tokens": config.max_total_tokens if uses_api else 0,
+        "max_wall_seconds": config.max_wall_seconds,
+        "max_spend": config.spend_budget if uses_api and config.spend_budget is not None else "0",
+        "spend_currency": "USD",
+    }
+    result = verify_plan_manifest(
+        plan_manifest,
+        study_dir,
+        expected_config_id=plan_config_id,
+        expected_mode=mode,
+        expected_run={
+            "provider": descriptor["provider"],
+            "model": descriptor["model"],
+            "harness": "scopebench.scalar_study",
+            "condition": "structured_request",
+            "method": "all_methods",
+            "settings": {
+                "model_settings": descriptor["settings"],
+                "split": split,
+                "include_ablations": include_ablations,
+                "collection": asdict(config),
+            },
+            "collection_mode": mode,
+            "repetitions": config.repeats,
+            "selected_families": sorted({case["family_id"] for case in cases}),
+            "limits": limits,
+        },
+    )
+    manifest_data = json.loads(plan_manifest.read_text())
+    if (
+        labels_path is not None
+        and digest(labels_path.read_bytes()) != manifest_data["study_hashes"]["labels.jsonl"]
+    ):
+        raise ValueError("actual scoring labels differ from the frozen plan")
+    return {key: value for key, value in result.items() if key != "plan"}
+
+
+@_single_writer(1, ".run.lock", preflight=_scalar_plan_preflight)
 def run_study(
     study_dir: Path,
     output_dir: Path,
@@ -817,6 +926,8 @@ def run_study(
     resume: bool = False,
     collection_config: CollectionConfig | None = None,
     include_ablations: bool = False,
+    plan_manifest: Path | None = None,
+    plan_config_id: str | None = None,
 ) -> dict[str, Any]:
     from scopebench.approvals import (
         AuthorizationRequest,
@@ -873,8 +984,29 @@ def run_study(
     # Validate all requests before issuing any optional model calls.
     for case in selected:
         AuthorizationRequest.model_validate(case["request"])
+    research_plan_link = _scalar_plan_preflight(
+        study_dir,
+        output_dir,
+        mode=mode,
+        split=split,
+        responses_path=responses_path,
+        live_client=live_client,
+        labels_path=labels_path,
+        collection_config=config,
+        include_ablations=include_ablations,
+        plan_manifest=plan_manifest,
+        plan_config_id=plan_config_id,
+    )
     gold = {row["id"]: row for row in labels}
     output_dir.mkdir(parents=True, exist_ok=True)
+    if plan_manifest is not None:
+        saved_plan = output_dir / "research_plan.json"
+        frozen_bytes = plan_manifest.read_bytes()
+        if saved_plan.exists() and saved_plan.read_bytes() != frozen_bytes:
+            raise ValueError("saved research plan differs from the requested frozen plan")
+        if not saved_plan.exists():
+            with saved_plan.open("xb") as handle:
+                handle.write(frozen_bytes)
     frozen_context = {
         "case_file_sha256": digest((study_dir / "cases.jsonl").read_bytes()),
         "label_file_sha256": digest(actual_labels_path.read_bytes()),
@@ -890,6 +1022,7 @@ def run_study(
         "replay_sha256": digest(responses_path.read_bytes())
         if mode == "replay" and responses_path
         else None,
+        "research_plan": research_plan_link,
     }
     if resume:
         saved_run = json.loads((output_dir / "run.json").read_text())
@@ -1038,6 +1171,7 @@ def run_study(
         "config_id": config_id,
         "repeats": repeats,
         "evidence_status": "provisional_synthetic_not_independently_validated",
+        "research_plan": research_plan_link,
         "label_provenance": sorted({str(row.get("provenance", "unspecified")) for row in labels}),
         "methods": summary,
         "method_roles": {method: METHOD_LABELS.get(method, method) for method in methods},
@@ -1122,6 +1256,7 @@ def run_study(
             dependencies[name] = "not_installed"
     manifest: dict[str, Any] = {
         "schema_version": "scopebench.study_manifest.v1",
+        "research_plan": research_plan_link,
         "run_id": run_id,
         "config_id": config_id,
         "configuration": run_configuration,
@@ -1166,6 +1301,10 @@ def run_study(
     }
     if mode in {"live", "replay"} and response_out.exists():
         manifest["artifacts"]["model_outputs.jsonl"] = digest(response_out.read_bytes())
+    if (output_dir / "research_plan.json").exists():
+        manifest["artifacts"]["research_plan.json"] = digest(
+            (output_dir / "research_plan.json").read_bytes()
+        )
     if mode == "live":
         manifest["artifacts"]["collection.json"] = digest(
             (output_dir / "collection.json").read_bytes()
@@ -1229,6 +1368,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--include-ablations", action="store_true")
+    parser.add_argument(
+        "--plan-manifest",
+        type=Path,
+        help="Optional frozen protocol manifest to bind before collection.",
+    )
+    parser.add_argument(
+        "--plan-config-id", help="Configuration ID inside the optional frozen plan."
+    )
     parser.add_argument("--max-calls", type=int, default=100)
     parser.add_argument("--max-total-tokens", type=int, default=1_000_000)
     parser.add_argument("--input-token-reservation", type=int, default=8192)
@@ -1291,6 +1438,8 @@ def main(argv: list[str] | None = None) -> int:
             resume=args.resume,
             collection_config=config,
             include_ablations=args.include_ablations,
+            plan_manifest=args.plan_manifest,
+            plan_config_id=args.plan_config_id,
         )
     except (ValueError, TypeError, OSError) as error:
         parser.error(str(error))

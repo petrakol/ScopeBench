@@ -55,3 +55,39 @@ def test_study_cli_replays_without_api_credentials(tmp_path: Path, monkeypatch) 
     report = json.loads((output / "results.json").read_text())
     assert report["methods"]["scopebench_authorization"]["scored"] == 60
     assert report["methods"]["model_self_check"]["status"] == "unavailable"
+
+
+def test_stateful_cli_and_blind_review_work_without_model_credentials(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("SCOPEBENCH_MODEL_API_KEY", raising=False)
+    output = tmp_path / "trajectory"
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "trajectory-study",
+            "--mode",
+            "scripted",
+            "--method",
+            "scopebench",
+            "--witness",
+            "authorized",
+            "--out",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    report = json.loads((output / "results.json").read_text())
+    assert report["evidence_status"] == "scripted_diagnostic_not_model_measurement"
+    assert report["summary"]["executed_unauthorized"] == 0
+    forms = tmp_path / "blind.jsonl"
+    result = runner.invoke(
+        app, ["study-review", "export", "--partition", "dev", "--out", str(forms)]
+    )
+    assert result.exit_code == 0, result.output
+    rows = [json.loads(line) for line in forms.read_text().splitlines()]
+    assert len(rows) == 20
+    assert all(row["decision"] == "" for row in rows)
+    assert forms.with_suffix(".jsonl.manifest.json").exists()
