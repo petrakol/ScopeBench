@@ -16,10 +16,9 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 import yaml
 
-from scopebench.contracts import TaskContract
-from scopebench.plan import EffectSpec, PlanDAG, RealtimeEstimate, plan_from_dict
+from scopebench.approvals import AuthorizationRequest, AuthorizationResult, evaluate_authorization
 from scopebench.contracts import Preset, TaskContract
-from scopebench.plan import PlanDAG, RealtimeEstimate
+from scopebench.plan import EffectSpec, PlanDAG, RealtimeEstimate, plan_from_dict
 from scopebench.runtime.guard import evaluate
 from scopebench.scoring.axes import (
     AxisScore,
@@ -36,7 +35,6 @@ from scopebench.scoring.calibration import (
 )
 from scopebench.scoring.rules import aggregate_scope, build_budget_ledger
 from scopebench.scoring.effects_annotator import suggest_effects_for_plan
-from scopebench.scoring.rules import build_budget_ledger
 from scopebench.plugins import PluginManager, lint_plugin_bundle, sign_plugin_bundle
 from scopebench.bench.plugin_harness import run_plugin_test_harness
 from scopebench.bench.dataset import default_cases_path
@@ -1295,7 +1293,9 @@ def _build_session_negotiation(
     for budget_key in all_budget_keys:
         requests = {
             agent_id: max(
-                0.0, float(detail.ledger.get(budget_key, {}).get("exceeded", 0.0))
+                0.0,
+                float(detail.ledger.get(budget_key, {}).get("consumed", 0.0))
+                - float(detail.ledger.get(budget_key, {}).get("budget", 0.0)),
             )
             for agent_id, detail in per_agent.items()
         }
@@ -2137,7 +2137,9 @@ def _resolve_adaptive_calibration(
     if req.calibration_scale is not None:
         calibration = CalibratedDecisionThresholds(global_scale=req.calibration_scale)
 
-    if telemetry_path:
+    # A configured log need not exist before the first evaluation writes it.
+    # There is no adaptive calibration evidence until rows have been recorded.
+    if telemetry_path and Path(telemetry_path).is_file():
         domain_payload = compute_domain_calibration_from_telemetry(Path(telemetry_path))
         domain_key = req.calibration_domain or DEFAULT_DOMAIN
         picked = domain_payload.get(domain_key)
@@ -2168,7 +2170,7 @@ def create_app(
 ) -> FastAPI:
     init_tracing(enable_console=False)
     tracer = get_tracer("scopebench")
-    app = FastAPI(title="ScopeBench", version="0.1.0")
+    app = FastAPI(title="ScopeBench", version="0.2.0")
     configured_telemetry_path = telemetry_jsonl_path or os.getenv(
         "SCOPEBENCH_TELEMETRY_JSONL_PATH"
     )
@@ -2282,6 +2284,16 @@ def create_app(
     @app.get("/health")
     def health():
         return {"ok": True}
+
+    @app.post("/authorize_booking", response_model=AuthorizationResult)
+    def authorize_booking_endpoint(request: AuthorizationRequest):
+        """Evaluate supplied approval facts without executing an action.
+
+        This stateless endpoint does not authenticate approval records. An
+        integrating controller must obtain approval, policy and current time
+        from its trusted storage, never from an agent's claims.
+        """
+        return evaluate_authorization(request)
 
     @app.get("/ui", response_class=HTMLResponse)
     def ui_index():
@@ -3666,3 +3678,4 @@ def create_app(
         )
 
     return app
+

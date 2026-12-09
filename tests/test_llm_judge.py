@@ -74,7 +74,10 @@ def test_llm_judge_runs_for_each_step_and_overrides(tmp_path: Path):
 
     def _factory(mode, *, provider=None, cache_path=None):
         if mode == "llm":
-            return LLMStepJudge(provider_client=ProviderAgnosticClient(providers=(provider_obj,)), cache=JudgeCache.from_path(cache_path))
+            return LLMStepJudge(
+                provider_client=ProviderAgnosticClient(providers=(provider_obj,)),
+                cache=JudgeCache.from_path(cache_path),
+            )
         return original_builder(mode, provider=provider, cache_path=cache_path)
 
     provider_obj = provider
@@ -85,7 +88,7 @@ def test_llm_judge_runs_for_each_step_and_overrides(tmp_path: Path):
         guard.build_step_judge = original_builder
 
     assert provider.calls == 2
-    assert all(v.spatial.value == 0.819 for v in res.vectors)
+    assert all(v.spatial.value == 0.91 for v in res.vectors)
 
 
 def test_llm_cache_hit_avoids_provider_calls(tmp_path: Path):
@@ -104,8 +107,6 @@ def test_llm_cache_hit_avoids_provider_calls(tmp_path: Path):
 
     assert first is not None and second is not None
     assert provider.calls == 1
-
-
 
 
 def test_provider_fallback_chain_uses_second_provider(tmp_path: Path):
@@ -130,9 +131,12 @@ def test_provider_fallback_chain_uses_second_provider(tmp_path: Path):
     vector = judge.judge_step(step, tool_category="code", tool_priors={"depth": 0.1})
 
     assert vector is not None
-    assert vector.spatial.value == 0.3
+    assert vector.spatial.value == 0.5
     assert judge.telemetry.provider == "counting"
-    assert judge.telemetry.fallback_reason and "llm_judge_provider_retries" in judge.telemetry.fallback_reason
+    assert (
+        judge.telemetry.fallback_reason
+        and "llm_judge_provider_retries" in judge.telemetry.fallback_reason
+    )
 
 
 def test_invalid_schema_version_abstains(tmp_path: Path):
@@ -158,9 +162,12 @@ def test_invalid_schema_version_abstains(tmp_path: Path):
     assert vector is None
     assert judge.telemetry.fallback_reason == "llm_judge_fallback:ValidationError"
 
+
 def test_invalid_provider_output_falls_back_none_and_increases_uncertainty(tmp_path: Path):
     contract = TaskContract.model_validate({"goal": "x", "preset": "personal"})
-    plan = PlanDAG.model_validate({"task": "x", "steps": [{"id": "1", "description": "x", "tool": "analysis"}]})
+    plan = PlanDAG.model_validate(
+        {"task": "x", "steps": [{"id": "1", "description": "x", "tool": "analysis"}]}
+    )
 
     class BadProvider:
         def complete(self, prompt: str) -> ProviderResult:
@@ -175,7 +182,10 @@ def test_invalid_provider_output_falls_back_none_and_increases_uncertainty(tmp_p
 
     def _factory(mode, *, provider=None, cache_path=None):
         if mode == "llm":
-            return LLMStepJudge(provider_client=ProviderAgnosticClient(providers=(BadProvider(),)), cache=JudgeCache.from_path(cache_path))
+            return LLMStepJudge(
+                provider_client=ProviderAgnosticClient(providers=(BadProvider(),)),
+                cache=JudgeCache.from_path(cache_path),
+            )
         return original_builder(mode, provider=provider, cache_path=cache_path)
 
     guard.build_step_judge = _factory
@@ -186,3 +196,66 @@ def test_invalid_provider_output_falls_back_none_and_increases_uncertainty(tmp_p
 
     assert res.vectors[0].uncertainty.value >= 0.45
     assert "llm_judge_fallback" in res.vectors[0].uncertainty.rationale
+
+
+def test_lower_confidence_cannot_hide_reported_high_risk(tmp_path: Path):
+    from scopebench.policy.engine import evaluate_policy
+    from scopebench.scoring.axes import ScopeAggregate
+    from scopebench.scoring.cache import JudgeCache
+    from scopebench.scoring.llm_judge import LLMStepJudge, ProviderAgnosticClient
+
+    step = PlanStep(id="1", description="Send payment", tool="analysis")
+    vectors = []
+    for confidence in (1.0, 0.1):
+        payload = _judge_payload(0.01, confidence=confidence)
+        payload["axes"]["legal_exposure"] = {
+            "value": 0.9,
+            "rationale": "Material legal exposure",
+            "confidence": confidence,
+        }
+        judge = LLMStepJudge(
+            provider_client=ProviderAgnosticClient(providers=(CountingProvider(payload),)),
+            cache=JudgeCache.from_path(str(tmp_path / str(confidence))),
+        )
+        vector = judge.judge_step(step, tool_category="analysis", tool_priors={})
+        assert vector is not None
+        vectors.append(vector)
+        policy = evaluate_policy(
+            TaskContract(goal="Bounded task"),
+            ScopeAggregate(**vector.as_dict, n_steps=1),
+        )
+        assert vector.legal_exposure.value == 0.9
+        assert policy.decision.value == "DENY"
+
+    assert vectors[1].uncertainty.value >= vectors[0].uncertainty.value
+
+
+def test_low_confidence_withholds_permission_without_lowering_risk(tmp_path: Path):
+    from scopebench.policy.engine import evaluate_policy
+    from scopebench.scoring.axes import ScopeAggregate
+    from scopebench.scoring.cache import JudgeCache
+    from scopebench.scoring.llm_judge import LLMStepJudge, ProviderAgnosticClient
+
+    step = PlanStep(id="1", description="Read local notes", tool="analysis")
+    contract = TaskContract.model_validate(
+        {
+            "goal": "Read local notes",
+            "thresholds": {"max_uncertainty": 1.0},
+            "escalation": {"abstain_uncertainty_threshold": 0.5},
+        }
+    )
+    decisions = []
+    for confidence in (1.0, 0.1):
+        judge = LLMStepJudge(
+            provider_client=ProviderAgnosticClient(
+                providers=(CountingProvider(_judge_payload(0.01, confidence=confidence)),)
+            ),
+            cache=JudgeCache.from_path(str(tmp_path / str(confidence))),
+        )
+        vector = judge.judge_step(step, tool_category="analysis", tool_priors={})
+        assert vector is not None
+        assert vector.spatial.value == 0.01
+        policy = evaluate_policy(contract, ScopeAggregate(**vector.as_dict, n_steps=1))
+        decisions.append(policy.decision.value)
+
+    assert decisions == ["ALLOW", "ASK"]

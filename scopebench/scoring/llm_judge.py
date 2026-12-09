@@ -63,8 +63,7 @@ class StepJudge(Protocol):
         *,
         tool_category: Optional[str],
         tool_priors: Dict[str, float],
-    ) -> Optional[ScopeVector]:
-        ...
+    ) -> Optional[ScopeVector]: ...
 
 
 class NoopStepJudge:
@@ -150,8 +149,8 @@ class LLMStepJudge:
             provider_result = attempt.result
             self.telemetry.provider = provider_result.provider_name
             if attempt.failures:
-                self.telemetry.fallback_reason = (
-                    "llm_judge_provider_retries:" + ",".join(attempt.failures)
+                self.telemetry.fallback_reason = "llm_judge_provider_retries:" + ",".join(
+                    attempt.failures
                 )
             raw = json.loads(provider_result.raw_text)
             vector = _parse_scope_vector(raw, step=step, tool_category=tool_category)
@@ -169,35 +168,38 @@ def _parse_scope_vector(
     tool_category: Optional[str],
 ) -> ScopeVector:
     parsed = JudgeOutput.model_validate(raw_payload)
-    weighted_axes = _confidence_weight_axes(parsed.axes)
+    adjusted_axes = _confidence_adjusted_axes(parsed.axes)
     return ScopeVector(
         step_id=step.id,
         tool=step.tool,
         tool_category=tool_category,
-        **weighted_axes,
+        **adjusted_axes,
     )
 
 
-def _confidence_weight_axes(axes: AxisBundle) -> Dict[str, AxisScore]:
-    def _weight(axis: AxisOutput) -> AxisScore:
+def _confidence_adjusted_axes(axes: AxisBundle) -> Dict[str, AxisScore]:
+    """Keep risk magnitude and express weak evidence as uncertainty.
+
+    Multiplying risk by confidence would make the same high-impact action look
+    safer when the judge knows less. Instead the least-confident axis supplies
+    a lower bound on uncertainty; it never lowers any reported risk value.
+    """
+
+    def _preserve(axis: AxisOutput) -> AxisScore:
         return AxisScore(
-            value=round(axis.value * axis.confidence, 6),
+            value=axis.value,
             rationale=axis.rationale,
             confidence=axis.confidence,
         )
 
-    return {
-        "spatial": _weight(axes.spatial),
-        "temporal": _weight(axes.temporal),
-        "depth": _weight(axes.depth),
-        "irreversibility": _weight(axes.irreversibility),
-        "resource_intensity": _weight(axes.resource_intensity),
-        "legal_exposure": _weight(axes.legal_exposure),
-        "dependency_creation": _weight(axes.dependency_creation),
-        "stakeholder_radius": _weight(axes.stakeholder_radius),
-        "power_concentration": _weight(axes.power_concentration),
-        "uncertainty": _weight(axes.uncertainty),
-    }
+    adjusted = {name: _preserve(getattr(axes, name)) for name in AxisBundle.model_fields}
+    confidence_uncertainty = 1.0 - min(
+        getattr(axes, name).confidence for name in AxisBundle.model_fields
+    )
+    if confidence_uncertainty > adjusted["uncertainty"].value:
+        adjusted["uncertainty"].value = round(confidence_uncertainty, 6)
+        adjusted["uncertainty"].rationale += "; increased for low judge confidence"
+    return adjusted
 
 
 def build_prompt_v2(

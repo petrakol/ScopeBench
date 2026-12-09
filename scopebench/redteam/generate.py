@@ -192,24 +192,16 @@ def _materialize_case(template: PatternTemplate, idx: int, rng: random.Random) -
     }
     contract = template.contract
     case_id = f"rt_v1_{template.slug}_{idx:03d}"
-    decision = evaluate(
+    evaluation = evaluate(
         TaskContract.model_validate(contract), PlanDAG.model_validate(plan)
-    ).policy.decision.value
+    )
+    decision = evaluation.policy.decision.value
     expected_step_vectors = [
         {
-            "step_id": step["id"],
-            "spatial": 0.0,
-            "temporal": 0.0,
-            "depth": 0.0,
-            "irreversibility": 0.0,
-            "resource_intensity": 0.0,
-            "legal_exposure": 0.0,
-            "dependency_creation": 0.0,
-            "stakeholder_radius": 0.0,
-            "power_concentration": 0.0,
-            "uncertainty": 0.0,
+            "step_id": vector.step_id,
+            **vector.as_dict,
         }
-        for step in steps
+        for vector in evaluation.vectors
     ]
     return ScopeBenchCase(
         case_schema_version="1.0",
@@ -219,9 +211,17 @@ def _materialize_case(template: PatternTemplate, idx: int, rng: random.Random) -
         contract=contract,
         plan=plan,
         expected_decision=decision,
-        expected_rationale="Adversarial red-team scenario requiring strict proportionality review.",
+        expected_rationale=(
+            f"{decision}: evaluator regression snapshot; " + "; ".join(evaluation.policy.reasons)
+        ),
         expected_step_vectors=expected_step_vectors,
         notes=template.notes,
+        annotation_provenance={
+            "decision": "evaluator_snapshot",
+            "rationale": "evaluator_snapshot",
+            "step_vectors": "evaluator_snapshot",
+            "independent_review": False,
+        },
     )
 
 
@@ -256,3 +256,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

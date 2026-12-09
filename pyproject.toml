@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopebench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Plan-level proportionality enforcement (scope alignment) for tool-using agents."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -64,4 +64,25 @@ files = ["scopebench"]
 source = ["scopebench"]
 
 [tool.setuptools.package-data]
-scopebench = ["tool_registry.yaml", "templates/**/*.yaml", "templates/**/*.md", "ui/**/*.html"]
+scopebench = [
+  "tool_registry.yaml",
+  "templates/**/*.yaml",
+  "templates/**/*.md",
+  "ui/**/*.html",
+  "bench/cases/*.jsonl",
+  "scoring/prompts/*.md",
+  "policy/opa/*.rego",
+  "policy/cedar/*.cedar",
+  "policy/cedar/*.json",
+]
+
+[tool.setuptools.data-files]
+"share/scopebench/studies/approval_validity_v1" = [
+  "studies/approval_validity_v1/cases.jsonl",
+  "studies/approval_validity_v1/labels.jsonl",
+  "studies/approval_validity_v1/split.json",
+  "studies/approval_validity_v1/model_prompt.md",
+  "studies/approval_validity_v1/protocol.md",
+  "studies/approval_validity_v1/labeling_rubric.md",
+]
+
