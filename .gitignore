@@ -11,5 +11,6 @@ htmlcov/
 build/
 dist/
 study-results/
+research-results/
 .scopebench/
 .scopebench_cache/
