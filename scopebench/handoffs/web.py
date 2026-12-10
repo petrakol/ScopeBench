@@ -26,7 +26,7 @@ def artifact_path(assignment_path: Path, assignment: dict) -> Path:
     return path
 
 
-def checkpoint_artifact(assignment_path: Path, assignment: dict) -> tuple[str, Path]:
+def checkpoint_artifact(assignment_path: Path, assignment: dict) -> str:
     """Retain immutable content-addressed workspace versions without arbitrary paths."""
     data = artifact_path(assignment_path, assignment).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
@@ -43,7 +43,7 @@ def checkpoint_artifact(assignment_path: Path, assignment: dict) -> tuple[str, P
     else:
         with target.open("xb") as handle:
             handle.write(data)
-    return digest, target
+    return digest
 
 
 def submitted_artifact(assignment_path: Path, assignment: dict, digest: str) -> Path:
@@ -197,7 +197,7 @@ def create_app(
                 recorder.start(actor, body["activity"])
             elif operation == "pause":
                 recorder.pause(actor)
-                artifact_hash, _ = checkpoint_artifact(assignment_path, assignment)
+                artifact_hash = checkpoint_artifact(assignment_path, assignment)
                 recorder.artifact(actor, artifact_hash, "workspace checkpoint on pause")
             elif operation == "heartbeat":
                 recorder.heartbeat(actor)
@@ -216,7 +216,7 @@ def create_app(
                 # No silent auto-pause: active work must be explicitly stopped first.
                 if recorder.snapshot()["active"]:
                     raise ValueError("pause all participants before submitting")
-                digest, _ = checkpoint_artifact(assignment_path, assignment)
+                digest = checkpoint_artifact(assignment_path, assignment)
                 recorder.artifact(
                     assignment["participant_id"], digest, "submitted artifact checkpoint"
                 )

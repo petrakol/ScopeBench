@@ -63,8 +63,6 @@ def verify_artifact(
     allow_execution: bool = False,
     assignment_id: str = "",
     session_id: str | None = None,
-    assessor_id: str = "",
-    independence_declared: bool = False,
     timeout_seconds: float = 3.0,
 ) -> dict[str, Any]:
     if not allow_execution:
@@ -138,9 +136,6 @@ def verify_artifact(
         "expected_check_count": len(grader["checks"]),
         "checks": checks,
         "error": error,
-        "assessor_id": assessor_id,
-        "independence_declared": independence_declared,
-        "independence_authenticated": False,
         "evidence_kind": "automated_checks",
         "assessment_scope": "fixed task checks, not independent professional acceptance",
         "verified_at": datetime.now(timezone.utc).isoformat(),

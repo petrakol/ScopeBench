@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from scopebench.handoffs import cli
 from scopebench.handoffs.cli import demo, main, replay_report
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.study import default_study_dir, prepare_assignment
@@ -123,11 +126,96 @@ def test_offline_demo_is_fixture_only_and_replays_immutable_records(tmp_path):
     demo(out)
     report = replay_report(out)
     assert report["evidence_kind"] == "fixture"
+    assert report["schema_version"] == "scopebench.handoff.report.v2"
+    assert report["assigned_attempts"] == 3
+    assert len(report["conditions"]) == 1
+    condition = report["conditions"][0]
+    assert condition["verified_completions"] == 1
+    assert condition["unresolved"] == 1
+    assert condition["missing_sessions"] == 1
+    assert condition["total_active_human_minutes"] is None
+    assert condition["observed_operational_seconds_lower_bound"] == 280
+    source = default_study_dir() / "candidates" / "clamp_correct.py"
+    candidate_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    inputs = json.loads((out / "inputs" / "sessions.json").read_text())
+    assert all(
+        next(event["artifact_hash"] for event in row["events"] if event["event_type"] == "submit")
+        == candidate_hash
+        for row in inputs
+    )
     with pytest.raises(FileExistsError):
         demo(out)
     (out / "report.md").write_text("altered")
     with pytest.raises(ValueError, match="frozen file changed"):
         replay_report(out)
+
+
+def test_replay_depends_on_analysis_source_not_collection_ui(tmp_path, monkeypatch):
+    out = tmp_path / "demo"
+    demo(out)
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v2"
+    assert set(manifest["analysis_code"]) == {"analysis.py", "records.py"}
+    assert "review.html" in manifest["collection_code"]
+    # A moved source directory with a changed page still has identical analysis.
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in manifest["analysis_code"]:
+        shutil.copyfile(Path(cli.__file__).with_name(name), source / name)
+    (source / "review.html").write_text("A different collection interface")
+    monkeypatch.setattr(cli, "__file__", str(source / "cli.py"))
+    replay_report(out)
+    (source / "analysis.py").write_text("A different analysis implementation")
+    with pytest.raises(ValueError, match="analysis source differs"):
+        replay_report(out)
+
+
+def test_older_reports_require_their_recorded_source_version(tmp_path):
+    out = tmp_path / "demo"
+    demo(out)
+    path = out / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["schema_version"] = "scopebench.handoff.report_manifest.v1"
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="use the recorded source version"):
+        replay_report(out)
+
+
+def test_help_and_saved_replay_do_not_require_study_resources(tmp_path, monkeypatch):
+    out = tmp_path / "demo"
+    demo(out)
+
+    def missing_study():
+        raise FileNotFoundError("study resources are deliberately unavailable")
+
+    monkeypatch.setattr("scopebench.handoffs.study.default_study_dir", missing_study)
+    with pytest.raises(SystemExit) as result:
+        main(["--help"])
+    assert result.value.code == 0
+    assert main(["replay", str(out)]) == 0
+
+
+def test_report_import_rejects_nonfinite_json_before_creating_output(tmp_path, capsys):
+    assignments = tmp_path / "assignments.json"
+    assignments.write_text('{"unconsumed_metadata": NaN}')
+    sessions = tmp_path / "sessions.json"
+    sessions.write_text("[]")
+    out = tmp_path / "report"
+    with pytest.raises(SystemExit) as result:
+        main(
+            [
+                "report",
+                "--assignments",
+                str(assignments),
+                "--sessions",
+                str(sessions),
+                "--out",
+                str(out),
+            ]
+        )
+    assert result.value.code == 2
+    assert "nonfinite JSON value" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_replay_rejects_manifest_path_traversal(tmp_path):
@@ -163,8 +251,6 @@ def test_verify_requires_execution_opt_in_and_assess_is_distinct(tmp_path):
         str(directory / "assignment.json"),
         "--session",
         str(directory / "session.json"),
-        "--assessor",
-        "assessor",
     ]
     with pytest.raises(SystemExit) as exc:
         main(["verify", *common, "--out", str(tmp_path / "check.json")])
@@ -177,11 +263,16 @@ def test_verify_requires_execution_opt_in_and_assess_is_distinct(tmp_path):
     automatic = json.loads((tmp_path / "check.json").read_text())
     assert automatic["evidence_kind"] == "automated_checks"
     assert automatic["session_evidence_kind"] == "observed"
+    assert {"assessor_id", "independence_declared", "independence_authenticated"}.isdisjoint(
+        automatic
+    )
     assert (
         main(
             [
                 "assess",
                 *common,
+                "--assessor",
+                "assessor",
                 "--accepted",
                 "--rationale",
                 "Acceptance criteria checked against source and tests",
@@ -212,7 +303,52 @@ def test_verify_requires_execution_opt_in_and_assess_is_distinct(tmp_path):
         )
         == 0
     )
-    replay_report(tmp_path / "report")
+    partial = replay_report(tmp_path / "report")
+    assert partial["conditions"][0]["verified_completions"] == 0
+    assert partial["conditions"][0]["quality_unknown_cases"] == 1
+    assert (
+        main(
+            [
+                "report",
+                "--assignments",
+                str(directory / "assignment.json"),
+                "--sessions",
+                str(directory / "session.json"),
+                "--verifications",
+                str(tmp_path),
+                "--out",
+                str(tmp_path / "complete-report"),
+            ]
+        )
+        == 0
+    )
+    complete = replay_report(tmp_path / "complete-report")["conditions"][0]
+    assert complete["verified_completions"] == 1
+    assert complete["quality_assessed_cases"] == 1
+    assert complete["material_error_cases"] == 0
+
+
+@pytest.mark.parametrize("flag", ["--assessor", "--independent"])
+def test_automatic_verification_cannot_claim_human_identity(tmp_path, flag):
+    directory = prepared(tmp_path)
+    finish(directory)
+    arguments = [
+        "verify",
+        "--assignment",
+        str(directory / "assignment.json"),
+        "--session",
+        str(directory / "session.json"),
+        "--allow-code-execution",
+        "--out",
+        str(tmp_path / "check.json"),
+        flag,
+    ]
+    if flag == "--assessor":
+        arguments.append("claimed-person")
+    with pytest.raises(SystemExit) as result:
+        main(arguments)
+    assert result.value.code == 2
+    assert not (tmp_path / "check.json").exists()
 
 
 def test_assessor_cannot_declare_independence_from_own_session(tmp_path):
@@ -270,3 +406,36 @@ def test_saved_submission_survives_later_workspace_edits(tmp_path):
         == 0
     )
     assert json.loads((tmp_path / "assessment.json").read_text())["artifact_hash"] == digest
+
+
+@pytest.mark.parametrize("value", [None, 1])
+def test_report_rejects_scalar_json_with_a_cli_error(tmp_path, capsys, value):
+    assignments = tmp_path / "assignments.json"
+    assignments.write_text(json.dumps(value))
+    sessions = tmp_path / "sessions.json"
+    sessions.write_text("[]")
+    output = tmp_path / "report"
+    with pytest.raises(SystemExit) as result:
+        main(
+            [
+                "report",
+                "--assignments",
+                str(assignments),
+                "--sessions",
+                str(sessions),
+                "--out",
+                str(output),
+            ]
+        )
+    assert result.value.code == 2
+    assert "assignments input must be a JSON object or list of objects" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("value", [None, 1, []])
+def test_replay_rejects_nonobject_manifest_with_a_cli_error(tmp_path, capsys, value):
+    (tmp_path / "manifest.json").write_text(json.dumps(value))
+    with pytest.raises(SystemExit) as result:
+        main(["replay", str(tmp_path)])
+    assert result.value.code == 2
+    assert "report manifest must be a JSON object" in capsys.readouterr().err

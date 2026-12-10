@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact package version, for example 0.5.0
+        description: Exact package version, for example 0.6.0
         required: true
         type: string
       tag:
-        description: Exact release tag, for example v0.5.0
+        description: Exact release tag, for example v0.6.0
         required: true
         type: string
       target_sha:

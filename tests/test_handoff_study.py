@@ -128,7 +128,7 @@ def test_development_candidate_outcomes_are_not_completion_clicks(case_id: str, 
     )
     assert result["accepted"] is passes
     assert result["verification_status"] == "completed"
-    assert result["independence_authenticated"] is False
+    assert {"assessor_id", "independence_declared", "independence_authenticated"}.isdisjoint(result)
     assert result["case_hash"] == case_hash(study, case_id)
 
 
@@ -151,14 +151,11 @@ def test_repaired_artifact_is_bound_to_result_and_session(tmp_path: Path):
         allow_execution=True,
         assignment_id="assignment-1",
         session_id="session-1",
-        assessor_id="assessor-1",
-        independence_declared=True,
     )
     assert result["accepted"]
     assert result["assignment_id"] == "assignment-1"
     assert result["session_id"] == "session-1"
-    assert result["independence_declared"]
-    assert not result["independence_authenticated"]
+    assert {"assessor_id", "independence_declared", "independence_authenticated"}.isdisjoint(result)
     old_hash = result["artifact_hash"]
     source.write_text("def stable_unique(items):\n    return []\n")
     assert (

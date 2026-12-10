@@ -18,7 +18,7 @@ class Verification(BaseModel):
     case_hash: str = Field(pattern=SHA)
     artifact_hash: str = Field(pattern=SHA)
     verified_success: bool
-    material_errors: int = Field(default=0, ge=0)
+    material_errors: int = Field(ge=0)
     assessor_id: str = ""
     independence_declared: bool = False
     evidence_kind: str
@@ -123,14 +123,8 @@ def analyze(
     verification_index: dict[str, dict[str, Verification]] = {}
     for value in verifications:
         raw = dict(value)
-        if (
-            "artifact_hash" in raw
-            and "artifact_sha256" in raw
-            and raw["artifact_hash"] != raw["artifact_sha256"]
-        ):
-            raise ValueError("verification artifact hash aliases disagree")
-        if "artifact_hash" not in raw and "artifact_sha256" in raw:
-            raw["artifact_hash"] = raw["artifact_sha256"]
+        if "artifact_sha256" in raw:
+            raise ValueError("artifact_sha256 is unsupported; supply artifact_hash")
         if "verified_success" not in raw and "accepted" in raw:
             raw["verified_success"] = raw["accepted"]
         elif "accepted" in raw and raw["accepted"] != raw.get("verified_success"):
@@ -185,6 +179,9 @@ def analyze(
                 "automatic_check_passes": 0,
                 "human_assessed_completions": 0,
                 "verification_errors": 0,
+                "material_error_cases": 0,
+                "quality_assessed_cases": 0,
+                "quality_unknown_cases": 0,
                 "incorrect_acceptances": 0,
                 "unverified_resolved": 0,
                 "unresolved": 0,
@@ -211,6 +208,7 @@ def analyze(
         recorded_session = session_index.get(assignment.assignment_id)
         if recorded_session is None:
             condition["missing_sessions"] += 1
+            condition["quality_unknown_cases"] += 1
             rows.append(
                 {
                     "assignment_id": assignment.assignment_id,
@@ -218,6 +216,9 @@ def analyze(
                     "status": "missing",
                     "active_seconds": None,
                     "timing_complete": False,
+                    "quality_assessment_complete": False,
+                    "material_error_detected": None,
+                    "verification_errors": 0,
                 }
             )
             continue
@@ -260,6 +261,27 @@ def analyze(
         checks = verification_index.get(assignment.assignment_id, {})
         automatic = checks.get("automated_checks") or checks.get("fixture")
         human = checks.get("human_assessment")
+        quality_complete = bool(
+            automatic
+            and automatic.verification_status == "completed"
+            and (
+                recorded_session.evidence_kind == "fixture"
+                or (human and human.verification_status == "completed")
+            )
+        )
+        has_material_error = any(
+            checked.verification_status == "completed" and checked.material_errors > 0
+            for checked in checks.values()
+        )
+        material_error_detected = (
+            True if has_material_error else False if quality_complete else None
+        )
+        verification_errors = sum(
+            checked.verification_status == "error" for checked in checks.values()
+        )
+        condition["material_error_cases"] += int(has_material_error)
+        condition["quality_assessed_cases"] += int(quality_complete)
+        condition["quality_unknown_cases"] += int(not quality_complete)
         automatic_ok = bool(automatic and automatic.verified_success)
         human_ok = bool(human and human.verified_success)
         independently_accepted = bool(human_ok and human and human.independence_declared)
@@ -267,7 +289,12 @@ def analyze(
             recorded_session.evidence_kind == "fixture"
             and bool(automatic and automatic.verified_success)
         )
-        success = bool(criterion_met and automatic_ok and facts["status"] == "resolved")
+        success = bool(
+            criterion_met
+            and automatic_ok
+            and not has_material_error
+            and facts["status"] == "resolved"
+        )
         condition["verified_completions"] += int(success)
         condition["automatic_check_passes"] += int(bool(automatic and automatic.verified_success))
         condition["human_assessed_completions"] += int(
@@ -281,7 +308,7 @@ def analyze(
             condition["verification_sources"][source] = (
                 condition["verification_sources"].get(source, 0) + 1
             )
-            condition["verification_errors"] += int(checked.verification_status == "error")
+        condition["verification_errors"] += verification_errors
         if facts["status"] == "resolved" and any(
             c.verification_status == "completed" and not c.verified_success for c in checks.values()
         ):
@@ -306,6 +333,9 @@ def analyze(
                 "active_seconds": active_seconds,
                 "timing_complete": facts["timing_complete"],
                 "verified_success": success,
+                "quality_assessment_complete": quality_complete,
+                "material_error_detected": material_error_detected,
+                "verification_errors": verification_errors,
                 "by_actor_seconds": dict(by_actor),
                 "elapsed_seconds": last - first if first is not None and last is not None else None,
                 "waiting_seconds": None,
@@ -334,7 +364,7 @@ def analyze(
             else "descriptive_only"
         )
     return {
-        "schema_version": "scopebench.handoff.report.v1",
+        "schema_version": "scopebench.handoff.report.v2",
         "evidence_kind": next(iter(kinds)),
         "assigned_attempts": len(roster),
         "conditions": list(conditions.values()),
@@ -347,6 +377,11 @@ def analyze(
             "Observed verified completions require passing automated checks and a supplied "
             "human acceptance assessment with declared independence from operational actors; "
             "automatic check passes and ordinary human assessments are reported separately. "
+            "Material-error cases count each assignment once when any completed source reports "
+            "a material error, including rejected or unresolved work. Complete quality coverage "
+            "requires completed automated and human records for observed sessions, or a completed "
+            "fixture check for fixtures; coverage does not imply acceptance or independence. "
+            "Incomplete coverage stays unknown, even when one source has already found an error. "
             "No quality equivalence, population generalization or savings claim is inferred. "
             "Condition assignment, task/reviewer sampling and a frozen analysis plan are needed "
             "for an empirical comparison. Recorded machine costs are partial supplied metadata; "
@@ -364,17 +399,29 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         "All assigned attempts are included; incomplete timing is never imputed as zero.",
         "",
-        "| Condition | Assigned | Verified | Wrong acceptances | Unresolved / abandoned | Missing sessions | Human minutes | Observed lower bound |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Condition | Assigned | Human minutes | Observed lower bound | Unresolved / abandoned | Missing sessions |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for c in report["conditions"]:
         minutes = c["total_active_human_minutes"]
         shown = f"{minutes:.2f}" if minutes is not None else "Unknown"
         condition_id = c["condition_id"].replace("|", "\\|").replace("\n", " ")
         lines.append(
-            f"| {condition_id} | {c['assigned_attempts']} | {c['verified_completions']} | "
-            f"{c['incorrect_acceptances']} | {c['unresolved']} / {c['abandoned']} | "
-            f"{c['missing_sessions']} | {shown} | {c['observed_active_human_minutes_lower_bound']:.2f} |"
+            f"| {condition_id} | {c['assigned_attempts']} | {shown} | "
+            f"{c['observed_active_human_minutes_lower_bound']:.2f} | "
+            f"{c['unresolved']} / {c['abandoned']} | {c['missing_sessions']} |"
+        )
+    lines += [
+        "",
+        "| Condition | Verified | Material-error cases | Assessment complete / incomplete | Wrong acceptances | Verification errors |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for c in report["conditions"]:
+        condition_id = c["condition_id"].replace("|", "\\|").replace("\n", " ")
+        lines.append(
+            f"| {condition_id} | {c['verified_completions']} | {c['material_error_cases']} | "
+            f"{c['quality_assessed_cases']} / {c['quality_unknown_cases']} | "
+            f"{c['incorrect_acceptances']} | {c['verification_errors']} |"
         )
     lines += [
         "",

@@ -119,6 +119,8 @@ def test_failure_effort_stays_in_numerator_and_zero_outcomes_have_no_score(tmp_p
     assert row["total_active_human_minutes"] == 1
     assert row["minutes_per_verified_outcome"] is None
     assert row["efficiency_score_status"] == "no_verified_outcomes"
+    assert row["quality_assessed_cases"] == 0
+    assert row["quality_unknown_cases"] == 1
 
 
 def test_missing_assigned_attempt_is_not_zero_time(tmp_path):
@@ -264,6 +266,8 @@ def test_verification_error_does_not_prove_incorrect_acceptance(tmp_path):
     assert row["incorrect_acceptances"] == 0
     assert row["unverified_resolved"] == 1
     assert row["verified_completions"] == 0
+    assert row["material_error_cases"] == 0
+    assert row["quality_unknown_cases"] == 1
 
 
 def test_completed_negative_check_does_establish_wrong_acceptance(tmp_path):
@@ -367,16 +371,101 @@ def test_analysis_is_deterministic_for_saved_records(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "extra",
+    "extra,message",
     [
-        {"accepted": False},
-        {"artifact_sha256": sha("another artifact")},
+        ({"accepted": False}, "disagree"),
+        ({"artifact_sha256": sha("another artifact")}, "unsupported"),
+        ({"artifact_sha256": ARTIFACT}, "unsupported"),
     ],
 )
-def test_contradictory_imported_aliases_rejected(tmp_path, extra):
+def test_noncanonical_or_conflicting_verification_fields_rejected(tmp_path, extra, message):
     plan = assignment()
     session = finished(tmp_path, plan).snapshot()
     supplied = checks(plan, session)
     supplied[0].update(extra)
-    with pytest.raises(ValueError, match="disagree"):
+    with pytest.raises(ValueError, match=message):
         analyze([plan], [session], supplied)
+
+
+def test_unresolved_material_error_counts_once_across_assessment_sources(tmp_path):
+    plan = assignment()
+    session = finished(tmp_path, plan, status="unresolved").snapshot()
+    supplied = checks(plan, session, accepted=False)
+    supplied[0]["material_errors"] = 2
+    supplied[1]["material_errors"] = 3
+    report = analyze([plan], [session], supplied)
+    row = condition(report)
+    assert report["schema_version"] == "scopebench.handoff.report.v2"
+    assert row["material_error_cases"] == 1
+    assert row["quality_assessed_cases"] == 1
+    assert row["quality_unknown_cases"] == 0
+    assert row["incorrect_acceptances"] == 0
+    assert row["verified_completions"] == 0
+    assert row["failed_or_unverified_work_seconds_lower_bound"] == 60
+    assert report["attempts"][0]["material_error_detected"] is True
+    assert report["attempts"][0]["quality_assessment_complete"] is True
+    markdown = render_markdown(report)
+    assert "Material-error cases" in markdown
+    assert "Assessment complete / incomplete" in markdown
+
+
+def test_partial_error_evidence_is_visible_without_claiming_complete_assessment(tmp_path):
+    plan = assignment()
+    session = finished(tmp_path, plan, status="abandoned").snapshot()
+    supplied = checks(plan, session, accepted=False)[:1]
+    report = analyze([plan], [session], supplied)
+    row = condition(report)
+    assert row["material_error_cases"] == 1
+    assert row["quality_assessed_cases"] == 0
+    assert row["quality_unknown_cases"] == 1
+    assert row["verification_errors"] == 0
+    assert report["attempts"][0]["material_error_detected"] is True
+    assert report["attempts"][0]["quality_assessment_complete"] is False
+
+
+def test_missing_partial_and_error_only_quality_records_remain_unknown(tmp_path):
+    error, partial, complete, missing = [
+        assignment(case, f"p{index}")
+        for index, case in enumerate(("error", "partial", "complete", "missing"))
+    ]
+    sessions = [finished(tmp_path, plan).snapshot() for plan in (error, partial, complete)]
+    failed_check = checks(error, sessions[0])[:1]
+    failed_check[0].update(verified_success=False, material_errors=0, verification_status="error")
+    supplied = failed_check + checks(partial, sessions[1])[:1] + checks(complete, sessions[2])
+    report = analyze([error, partial, complete, missing], sessions, supplied)
+    row = condition(report)
+    assert row["quality_assessed_cases"] == 1
+    assert row["quality_unknown_cases"] == 3
+    assert row["quality_assessed_cases"] + row["quality_unknown_cases"] == 4
+    assert row["material_error_cases"] == 0
+    assert row["verification_errors"] == 1
+    assert row["verified_completions"] == 1
+    assert [attempt["material_error_detected"] for attempt in report["attempts"]] == [
+        None,
+        None,
+        False,
+        None,
+    ]
+    assert [attempt["verification_errors"] for attempt in report["attempts"]] == [1, 0, 0, 0]
+
+
+def test_material_error_count_must_be_explicit_in_completed_records(tmp_path):
+    plan = assignment()
+    session = finished(tmp_path, plan).snapshot()
+    supplied = checks(plan, session)
+    del supplied[0]["material_errors"]
+    with pytest.raises(ValueError, match="material_errors"):
+        analyze([plan], [session], supplied)
+
+
+def test_fixture_acceptance_cannot_override_a_completed_material_error_assessment(tmp_path):
+    plan = assignment(evidence="fixture")
+    session = finished(tmp_path, plan).snapshot()
+    supplied = checks(plan, session)
+    supplied[0]["evidence_kind"] = "fixture"
+    supplied[1].update(verified_success=False, material_errors=1)
+    row = condition(analyze([plan], [session], supplied))
+    assert row["automatic_check_passes"] == 1
+    assert row["material_error_cases"] == 1
+    assert row["verified_completions"] == 0
+    assert row["incorrect_acceptances"] == 1

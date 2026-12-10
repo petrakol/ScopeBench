@@ -2,7 +2,7 @@
 
 The temporary environment reuses locked dependency directories, but installs
 ScopeBench itself from the wheel. Explicit path assertions catch editable-install
-leaks. The wheel inventory also rejects the retired toolkit and study data.
+leaks. The wheel inventory allows only the application and its frozen development study.
 """
 
 from __future__ import annotations
@@ -18,38 +18,50 @@ import venv
 import zipfile
 from pathlib import Path
 
-RETIRED_PREFIXES = (
-    "scopebench/bench/",
-    "scopebench/integrations/",
-    "scopebench/policy/",
-    "scopebench/redteam/",
-    "scopebench/runtime/",
-    "scopebench/scoring/",
-    "scopebench/server/",
-    "scopebench/templates/",
-    "scopebench/tracing/",
-    "scopebench/ui/",
-)
-RETIRED_MODULES = {
-    "approval_history",
-    "approvals",
-    "contracts",
-    "plan",
-    "plugins",
-    "research_plan",
-    "review_cli",
-    "session",
-    "study",
-    "study_analysis",
-    "study_review",
-    "trajectories",
+PACKAGE_FILES = {
+    "scopebench/__init__.py",
+    "scopebench/cli.py",
+    "scopebench/handoffs/review.html",
+} | {
+    f"scopebench/handoffs/{name}.py"
+    for name in (
+        "__init__",
+        "analysis",
+        "cli",
+        "recorder",
+        "records",
+        "study",
+        "verification",
+        "web",
+    )
+}
+STUDY_FILES = {
+    "assignments.template.json",
+    "cases.json",
+    "conditions.json",
+    "dataset_card.md",
+    "freeze_manifest.json",
+    "plan.json",
+    "protocol.md",
+    "respondent_packets.json",
+    "rubric.md",
+} | {
+    f"{directory}/{case}.{extension}"
+    for directory, extension in (("candidates", "py"), ("graders", "json"))
+    for case in (
+        "clamp_correct",
+        "normalize_tags",
+        "pagination_offset",
+        "retry_cap",
+        "stable_unique",
+    )
 }
 
 SMOKE = """
 import json
 import re
 import sys
-from importlib.metadata import requires
+from importlib.metadata import distribution
 from pathlib import Path
 import scopebench
 from scopebench.handoffs.study import default_study_dir, load_study
@@ -63,8 +75,11 @@ assert Path(sys.prefix).resolve() in study_dir.parents, (sys.prefix, study_dir)
 study = load_study(study_dir)
 assert len(study['cases']) == 5
 assert {c['condition_id'] for c in study['conditions']} == {'ordinary', 'checklist', 'evidence'}
+metadata = distribution('scopebench')
+entry = next(point for point in metadata.entry_points if point.name == 'scopebench')
+assert entry.value == 'scopebench.cli:main'
 runtime = set()
-for requirement in requires('scopebench') or []:
+for requirement in metadata.requires or []:
     if 'extra ==' in requirement:
         continue
     runtime.add(re.split(r'[<=>!\\[\\s]', requirement, maxsplit=1)[0].lower().replace('_', '-'))
@@ -76,18 +91,22 @@ print(json.dumps({'wheel_package': str(package), 'resources': 'ok', 'runtime_dep
 def verify_inventory(wheel: Path) -> None:
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
-    obsolete = [
+    metadata = {name.split("/", 1)[0] for name in names if name.endswith(".dist-info/WHEEL")}
+    if len(metadata) != 1 or not next(iter(metadata)).startswith("scopebench-"):
+        raise ValueError("expected one ScopeBench distribution")
+    distribution = next(iter(metadata)).removesuffix(".dist-info")
+    study_prefix = f"{distribution}.data/data/share/scopebench/studies/software_handoff_v1/"
+    allowed = PACKAGE_FILES | {study_prefix + name for name in STUDY_FILES}
+    unexpected = {
         name
         for name in names
-        if name.startswith(RETIRED_PREFIXES)
-        or name in {f"scopebench/{module}.py" for module in RETIRED_MODULES}
-        or name == "scopebench/tool_registry.yaml"
-        or "/share/scopebench/studies/approval_" in name
-    ]
-    if obsolete:
-        raise ValueError(f"retired files are still packaged: {obsolete}")
-    if "scopebench/handoffs/review.html" not in names:
-        raise ValueError("the review page is missing from the wheel")
+        if name not in allowed and not name.startswith(f"{distribution}.dist-info/")
+    }
+    missing = allowed - set(names)
+    if unexpected or missing:
+        raise ValueError(
+            f"wheel inventory differs: unexpected={sorted(unexpected)}, missing={sorted(missing)}"
+        )
 
 
 def main() -> None:
@@ -130,7 +149,7 @@ def main() -> None:
             encoding="utf-8",
         )
         subprocess.run(
-            [str(python), "-m", "pip", "install", "--no-deps", "--force-reinstall", str(wheel)],
+            [str(python), "-m", "pip", "install", "--no-deps", "--ignore-installed", str(wheel)],
             check=True,
             cwd=root,
             env=env,
@@ -144,15 +163,6 @@ def main() -> None:
                 env=env,
                 stdout=subprocess.DEVNULL,
             )
-        retired = subprocess.run(
-            [str(command), "authorize-booking", "--help"],
-            cwd=root,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        assert retired.returncode != 0, "retired approval command is still exposed"
 
         work = root / "work"
         subprocess.run(
@@ -188,8 +198,14 @@ def main() -> None:
         )
         report = json.loads((reports / "report.json").read_text())
         assert report["evidence_kind"] == "fixture"
+        assert report["schema_version"] == "scopebench.handoff.report.v2"
         assert report["assigned_attempts"] == 3
         assert report["winner"] is None
+        assert len(report["conditions"]) == 1
+        condition = report["conditions"][0]
+        assert condition["verified_completions"] == 1
+        assert condition["unresolved"] == 1 and condition["missing_sessions"] == 1
+        assert condition["total_active_human_minutes"] is None
         subprocess.run(
             [str(command), "handoff", "replay", str(reports)],
             check=True,
