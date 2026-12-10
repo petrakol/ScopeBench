@@ -2,13 +2,18 @@
 
 import hashlib
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from scopebench.cli import main
+from scopebench.handoffs import cli, workflow
+from scopebench.handoffs.recorder import Recorder
+from scopebench.handoffs.storage import atomic_new_bytes
 from scopebench.handoffs.study import prepare_assignment
+from scopebench.handoffs.workflow import initialize_run, load_run
 from scripts.check_wheel import verify_inventory
 
 
@@ -53,6 +58,414 @@ def test_verification_reports_a_nonobject_session_cleanly(tmp_path, capsys):
     assert result.value.code == 2
     assert "session input must be a JSON object" in capsys.readouterr().err
     assert not output.exists()
+
+
+def prepared_work(tmp_path, actor="reviewer"):
+    work = tmp_path / actor
+    assignment = prepare_assignment(
+        None,
+        "clamp_correct",
+        "ordinary",
+        actor,
+        work,
+        participants=[{"actor_id": actor, "role": "reviewer"}],
+        work_scope_declared=True,
+        work_requirements=[{"actor_id": actor, "activity": "review"}],
+    )
+    return work, assignment
+
+
+def submit_work(work, assignment, source=None):
+    if source is not None:
+        (work / "workspace/solution.py").write_text(source, encoding="utf-8")
+    raw = (work / "workspace/solution.py").read_bytes()
+    artifact = hashlib.sha256(raw).hexdigest()
+    atomic_new_bytes(work / "artifacts" / (artifact + ".py"), raw)
+    recorder = Recorder.create(work / "session.json", assignment, assignment["participants"])
+    actor = assignment["participant_id"]
+    recorder.start(actor, "review", at=100)
+    recorder.pause(actor, at=160)
+    recorder.declare_coverage(actor, "review", "recorded", "synthetic test coverage", at=161)
+    recorder.submit("resolved", artifact_hash=artifact, at=162)
+    return recorder
+
+
+def actual_criteria(tmp_path):
+    """Engineering-test declarations, never represented as observed human data."""
+    path = tmp_path / "criteria.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "criterion_id": f"criterion-{i}",
+                    "satisfied": True,
+                    "rationale": "synthetic test finding",
+                }
+                for i in range(1, 4)
+            ]
+        )
+    )
+    return path
+
+
+def assess_arguments(work, criteria, out, assessor="assessor"):
+    return [
+        "handoff",
+        "assess",
+        "--assignment",
+        str(work / "assignment.json"),
+        "--session",
+        str(work / "session.json"),
+        "--assessor",
+        assessor,
+        "--independent",
+        "--accepted",
+        "--rationale",
+        "synthetic test judgment",
+        "--criteria",
+        str(criteria),
+        "--out",
+        str(out),
+    ]
+
+
+def test_run_seal_keeps_missing_assignment_in_report(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    second, _ = prepared_work(tmp_path, "reviewer2")
+    run = tmp_path / "run"
+    assert (
+        main(
+            [
+                "handoff",
+                "run-init",
+                "--assignment",
+                str(work / "assignment.json"),
+                "--assignment",
+                str(second / "assignment.json"),
+                "--out",
+                str(run),
+            ]
+        )
+        == 0
+    )
+    submit_work(work, assignment)
+    out = tmp_path / "report"
+    assert main(["handoff", "report", "--run", str(run), "--out", str(out)]) == 0
+    report = cli.replay_report(out)
+    assert report["assigned_attempts"] == 2
+    assert report["conditions"][0]["missing_sessions"] == 1
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["collection_receipt"]["roster_hash"] == load_run(run)["roster_hash"]
+
+
+def test_run_seal_refuses_recorded_work_and_roster_tampering(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    run = tmp_path / "run"
+    initialize_run([work / "assignment.json"], run)
+    raw = (run / "run.json").read_text()
+    (run / "run.json").write_text(raw.replace('"not_supplied"', '"supplied_local_plan"'))
+    with pytest.raises(ValueError, match="sealed run changed"):
+        load_run(run)
+    submit_work(work, assignment)
+    with pytest.raises(ValueError, match="before recorded work"):
+        initialize_run([work / "assignment.json"], tmp_path / "late")
+    assert not (tmp_path / "late").exists()
+
+
+def test_report_publication_failure_has_no_partial_final_bundle(tmp_path, monkeypatch):
+    out = tmp_path / "report"
+    original = Path.write_text
+
+    def fail_markdown(path, *args, **kwargs):
+        if path.name == "report.md":
+            raise OSError("injected write failure")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_markdown)
+    with pytest.raises(OSError, match="injected"):
+        cli.demo(out)
+    assert not out.exists()
+    assert not list(tmp_path.glob(".scopebench-report-stage-*"))
+    monkeypatch.setattr(Path, "write_text", original)
+    cli.demo(out)
+    cli.replay_report(out)
+
+
+def test_replay_rejects_malformed_manifest_cleanly(tmp_path, capsys):
+    out = tmp_path / "report"
+    cli.demo(out)
+    manifest = json.loads((out / "manifest.json").read_text())
+    manifest["files"] = list(manifest["files"])
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit) as result:
+        main(["handoff", "replay", str(out)])
+    assert result.value.code == 2
+    assert "must map names" in capsys.readouterr().err
+
+
+def test_checker_failure_is_unknown_and_exit_three(tmp_path, capsys):
+    work, assignment = prepared_work(tmp_path)
+    submit_work(
+        work, assignment, "import math\ndef clamp(value, lower, upper):\n    return value\n"
+    )
+    out = tmp_path / "check.json"
+    assert (
+        main(
+            [
+                "handoff",
+                "verify",
+                "--assignment",
+                str(work / "assignment.json"),
+                "--session",
+                str(work / "session.json"),
+                "--allow-code-execution",
+                "--out",
+                str(out),
+            ]
+        )
+        == 3
+    )
+    output = capsys.readouterr().out
+    assert "quality_determined=False" in output and "Unknown task quality" in output
+    result = json.loads(out.read_text())
+    assert result["verification_status"] == "error" and result["material_errors"] == 0
+
+
+def test_assessor_packet_has_no_verdict_and_hides_condition(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    recorder = submit_work(work, assignment)
+    out = tmp_path / "packet"
+    assert (
+        main(
+            [
+                "handoff",
+                "assessor-packet",
+                "--assignment",
+                str(work / "assignment.json"),
+                "--session",
+                str(work / "session.json"),
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    packet = json.loads((out / "packet.json").read_text())
+    assert packet["submission_id"] == recorder.snapshot()["submission_id"]
+    assert not ({"condition_id", "reviewer_id", "handoff", "accepted"} & set(packet))
+    assert (out / "submitted_solution.py").read_bytes() == (
+        work / "workspace/solution.py"
+    ).read_bytes()
+    template = json.loads((out / "criteria.template.json").read_text())
+    assert all(c["satisfied"] is None and not c["rationale"] for c in template)
+    with pytest.raises(SystemExit):
+        main(assess_arguments(work, out / "criteria.template.json", tmp_path / "invalid.json"))
+    assert not (tmp_path / "invalid.json").exists()
+
+
+def test_assess_rejects_blank_identity_before_creating_evidence(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    submit_work(work, assignment)
+    output = tmp_path / "human.json"
+    with pytest.raises(SystemExit) as result:
+        main(assess_arguments(work, actual_criteria(tmp_path), output, assessor="   "))
+    assert result.value.code == 2
+    assert not output.exists()
+
+
+def test_assessment_correction_retains_both_bound_records(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    recorder = submit_work(work, assignment)
+    criteria = actual_criteria(tmp_path)
+    first, second = tmp_path / "human1.json", tmp_path / "human2.json"
+    assert main(assess_arguments(work, criteria, first)) == 0
+    original = first.read_bytes()
+    first_record = json.loads(original)
+    args = assess_arguments(work, criteria, second) + [
+        "--supersedes",
+        first_record["record_id"],
+        "--supersession-reason",
+        "synthetic clerical correction",
+    ]
+    assert main(args) == 0
+    correction = json.loads(second.read_text())
+    assert first.read_bytes() == original
+    assert correction["submission_id"] == recorder.snapshot()["submission_id"]
+    assert correction["supersedes"] == first_record["record_id"]
+
+
+@pytest.mark.parametrize("operational", [False, True])
+def test_planned_assessor_independence_depends_on_actual_work(tmp_path, operational):
+    work = tmp_path / "work"
+    assignment = prepare_assignment(
+        None,
+        "clamp_correct",
+        "ordinary",
+        "reviewer",
+        work,
+        participants=[
+            {"actor_id": "reviewer", "role": "reviewer"},
+            {"actor_id": "assessor", "role": "assessor"},
+        ],
+        work_scope_declared=True,
+        work_requirements=[{"actor_id": "reviewer", "activity": "review"}],
+    )
+    raw = (work / "workspace/solution.py").read_bytes()
+    artifact = hashlib.sha256(raw).hexdigest()
+    atomic_new_bytes(work / "artifacts" / (artifact + ".py"), raw)
+    recorder = Recorder.create(work / "session.json", assignment, assignment["participants"])
+    recorder.start("reviewer", "review", at=100)
+    recorder.pause("reviewer", at=160)
+    recorder.start("assessor", "repair" if operational else "measurement", at=161)
+    recorder.pause("assessor", at=181)
+    recorder.declare_coverage("reviewer", "review", "recorded", "synthetic coverage", at=182)
+    recorder.submit("resolved", artifact_hash=artifact, at=183)
+    output = tmp_path / "human.json"
+    args = assess_arguments(work, actual_criteria(tmp_path), output)
+    if operational:
+        with pytest.raises(SystemExit) as result:
+            main(args)
+        assert result.value.code == 2 and not output.exists()
+    else:
+        assert main(args) == 0
+        record = json.loads(output.read_text())
+        assert record["independence_declared"]
+        duplicate = tmp_path / "duplicate-duration.json"
+        with pytest.raises(SystemExit):
+            main(
+                assess_arguments(work, actual_criteria(tmp_path), duplicate)
+                + ["--assessment-seconds", "20"]
+            )
+        assert not duplicate.exists()
+
+
+def test_export_requires_permission_and_preserves_artifacts_with_path_redaction(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    run = tmp_path / "run"
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"private_recruitment_note": "PRIVATE_CONTACT_FOR_TEST"}))
+    initialize_run([work / "assignment.json"], run, plan)
+    submit_work(work, assignment)
+    assert (
+        main(
+            [
+                "handoff",
+                "verify",
+                "--assignment",
+                str(work / "assignment.json"),
+                "--session",
+                str(work / "session.json"),
+                "--allow-code-execution",
+                "--out",
+                str(run / "checks/automatic.json"),
+            ]
+        )
+        == 0
+    )
+    assert main(assess_arguments(work, actual_criteria(tmp_path), run / "checks/human.json")) == 0
+    report = tmp_path / "report"
+    assert main(["handoff", "report", "--run", str(run), "--out", str(report)]) == 0
+    out = tmp_path / "public"
+    base = [
+        "handoff",
+        "export",
+        "--report",
+        str(report),
+        "--work-root",
+        str(tmp_path),
+        "--out",
+        str(out),
+    ]
+    with pytest.raises(SystemExit):
+        main(base)
+    assert not out.exists()
+    permission = tmp_path / "permission.json"
+    permission.write_text(
+        json.dumps(
+            {
+                "schema_version": "scopebench.handoff.permission.v1",
+                "publication_authorized": True,
+                "participant_ids": ["reviewer", "assessor"],
+                "include_interactions": True,
+                "include_artifacts": True,
+                "include_judgments": True,
+                "include_study_material": True,
+                "collection_closed": True,
+                "authorization_reference": "synthetic software-test permission declaration",
+            }
+        )
+    )
+    original = (report / "inputs/assignments.json").read_bytes()
+    with pytest.raises(SystemExit):
+        main(base + ["--permission", str(permission)])
+    assert not out.exists()
+    assert not list(tmp_path.glob(".scopebench-public-stage-*"))
+    authorized = json.loads(permission.read_text())
+    authorized["include_collection_plan"] = True
+    permission.write_text(json.dumps(authorized))
+    assert main(base + ["--permission", str(permission)]) == 0
+    assert (report / "inputs/assignments.json").read_bytes() == original
+    public = json.loads((out / "report/inputs/assignments.json").read_text())
+    assert all("study_dir" not in a and "artifact_path" not in a for a in public)
+    cli.replay_report(out / "report")
+    public_receipt = json.loads((out / "report/manifest.json").read_text())["collection_receipt"]
+    assert public_receipt["plan"]["private_recruitment_note"] == "PRIVATE_CONTACT_FOR_TEST"
+    inventory = json.loads((out / "inventory.json").read_text())["files"]
+    assert any(p.startswith("artifacts/") for p in inventory)
+    assert any(p.endswith("freeze_manifest.json") for p in inventory)
+    assert all(
+        hashlib.sha256((out / p).read_bytes()).hexdigest() == sha for p, sha in inventory.items()
+    )
+
+
+def test_source_receipt_detects_untracked_runtime_source(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, timeout=3)
+    (tmp_path / "tracked.txt").write_text("source fixture")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=tmp_path, check=True, timeout=3)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=ScopeBench test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=3,
+    )
+    package = tmp_path / "scopebench/handoffs"
+    package.mkdir(parents=True)
+    (package / "untracked_helper.py").write_text("FIXTURE = True\n")
+    monkeypatch.setattr(workflow, "__file__", str(package / "workflow.py"))
+    receipt = workflow.provenance()
+    assert receipt["source_dirty"] is True and receipt["source_status"] == "dirty"
+    workflow.validate_provenance(receipt)
+    receipt["source_status"] = "clean"
+    with pytest.raises(ValueError, match="disagree"):
+        workflow.validate_provenance(receipt)
+
+
+def test_export_owner_rejects_fixture_label_on_observed_snapshot(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    submit_work(work, assignment)
+    report = tmp_path / "report"
+    cli.write_report([assignment], [json.loads((work / "session.json").read_text())], [], report)
+    value = json.loads((report / "report.json").read_text())
+    value["evidence_kind"] = "fixture"
+    (report / "report.json").write_text(json.dumps(value))
+    manifest = json.loads((report / "manifest.json").read_text())
+    manifest["files"]["report.json"] = hashlib.sha256(
+        (report / "report.json").read_bytes()
+    ).hexdigest()
+    (report / "manifest.json").write_text(json.dumps(manifest))
+    out = tmp_path / "public"
+    with pytest.raises(ValueError, match="report does not match"):
+        workflow.export_evidence(report, tmp_path, None, out)
+    assert not out.exists()
 
 
 @pytest.fixture

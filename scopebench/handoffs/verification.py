@@ -8,50 +8,61 @@ not an OS security sandbox. Run only code the assessor trusts to execute.
 from __future__ import annotations
 
 import hashlib
+import math
+import platform
 import json
 import subprocess
 import sys
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-from .study import case_by_id, case_hash, file_hash, load_study, read_json
+from .outcomes import parse_outcome
+from .study import case_by_id, case_hash, file_hash, load_study, read_json, validate_grader
 
 WORKER = r"""
 import ast, copy, json, sys
-data = json.load(sys.stdin)
-source = data["source"]
-tree = ast.parse(source)
-blocked = (ast.Import, ast.ImportFrom, ast.ClassDef, ast.Global, ast.Nonlocal,
-           ast.With, ast.AsyncWith, ast.Await, ast.Yield, ast.YieldFrom)
-allowed_methods = {"append", "extend", "copy", "count", "index", "sort", "pop",
-                   "strip", "lower", "upper", "split", "join", "items", "values", "keys", "get"}
-safe = {name: getattr(__builtins__, name) for name in (
-    "len", "range", "enumerate", "sorted", "sum", "min", "max", "abs", "round",
-    "int", "float", "str", "list", "dict", "set", "tuple", "bool", "zip", "all", "any",
-    "ValueError", "TypeError", "isinstance")}
-for node in ast.walk(tree):
-    if isinstance(node, blocked): raise ValueError("unsupported submitted syntax")
-    if isinstance(node, ast.Name) and node.id.startswith("_"):
-        raise ValueError("private names are unsupported")
-    if isinstance(node, ast.Attribute) and node.attr not in allowed_methods:
-        raise ValueError("unsupported submitted attribute")
-env = {"__builtins__": safe}
-exec(compile(tree, "submitted_solution.py", "exec"), env, env)
-function = env[data["function"]]
-results = []
-for check in data["checks"]:
-    args = copy.deepcopy(check.get("args", []))
-    kwargs = copy.deepcopy(check.get("kwargs", {}))
-    original = copy.deepcopy(args)
+
+def run(data):
     try:
-        value = function(*args, **kwargs)
-        passed = "raises" not in check and value == check.get("expected")
-        if check.get("input_unchanged"): passed = passed and args == original
-    except Exception as error:
-        passed = type(error).__name__ == check.get("raises")
-    results.append({"check_id": check["check_id"], "passed": bool(passed)})
-json.dump({"checks": results}, sys.stdout)
+        tree = ast.parse(data["source"])
+    except SyntaxError:
+        return {"checks": [], "error_kind": "source_syntax", "error": "submitted code is not valid Python syntax"}
+    blocked = (ast.Import, ast.ImportFrom, ast.ClassDef, ast.Global, ast.Nonlocal,
+               ast.With, ast.AsyncWith, ast.Await, ast.Yield, ast.YieldFrom)
+    allowed_methods = {"append", "extend", "copy", "count", "index", "sort", "pop",
+                       "strip", "lower", "upper", "split", "join", "items", "values", "keys", "get", "fromkeys"}
+    for node in ast.walk(tree):
+        if isinstance(node, blocked) or (isinstance(node, ast.Name) and node.id.startswith("_")) or (isinstance(node, ast.Attribute) and node.attr not in allowed_methods):
+            return {"checks": [], "error_kind": "unsupported_syntax", "error": "submitted code uses unsupported pure-function syntax"}
+    safe = {name: getattr(__builtins__, name) for name in (
+        "len", "range", "enumerate", "sorted", "sum", "min", "max", "abs", "round",
+        "int", "float", "str", "list", "dict", "set", "tuple", "bool", "zip", "all", "any",
+        "ValueError", "TypeError", "isinstance")}
+    env = {"__builtins__": safe}
+    try:
+        exec(compile(tree, "submitted_solution.py", "exec"), env, env)
+        function = env[data["function"]]
+        if not callable(function): raise TypeError("submitted function is not callable")
+    except Exception:
+        return {"checks": [], "error_kind": "source_execution", "error": "submitted function could not be loaded"}
+    results = []
+    for check in data["checks"]:
+        args = copy.deepcopy(check.get("args", []))
+        kwargs = copy.deepcopy(check.get("kwargs", {}))
+        original = copy.deepcopy(args)
+        try:
+            value = function(*args, **kwargs)
+            passed = "raises" not in check and value == check.get("expected")
+            if check.get("input_unchanged"): passed = passed and args == original
+        except Exception as error:
+            passed = type(error).__name__ == check.get("raises")
+        results.append({"check_id": check["check_id"], "passed": bool(passed)})
+    return {"checks": results}
+
+json.dump(run(json.load(sys.stdin)), sys.stdout)
 """
 
 
@@ -63,28 +74,35 @@ def verify_artifact(
     allow_execution: bool = False,
     assignment_id: str = "",
     session_id: str | None = None,
+    submission_id: str | None = None,
+    session_evidence_kind: str = "fixture",
     timeout_seconds: float = 3.0,
 ) -> dict[str, Any]:
     if not allow_execution:
         raise ValueError("executing submitted code requires explicit allow_execution=True")
-    if timeout_seconds <= 0 or timeout_seconds > 30:
+    if (
+        type(timeout_seconds) not in {int, float}
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+        or timeout_seconds > 30
+    ):
         raise ValueError("verification timeout must be greater than zero and at most 30 seconds")
     study = load_study(study_dir)
     case = case_by_id(study, case_id)
     path = Path(artifact_path)
     if path.is_symlink() or not path.is_file():
         raise ValueError("submitted artifact must be a regular file, not a symlink")
-    raw = path.read_bytes()
+    with path.open("rb") as handle:
+        raw = handle.read(65537)
     if len(raw) > 65536:
         raise ValueError("development artifacts must be at most 64 KiB")
-    source = raw.decode("utf-8")
     grader_path = study["study_dir"] / case["grader_path"]
-    grader = read_json(grader_path)
-    if grader.get("schema_version") != "scopebench.handoff.grader.v1":
-        raise ValueError("unknown grader schema")
+    grader = validate_grader(read_json(grader_path), resource=case["grader_path"])
     checks: list[dict[str, Any]] = []
     error = None
+    error_kind = None
     try:
+        source = raw.decode("utf-8")
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-c", WORKER],
             input=json.dumps(
@@ -97,12 +115,30 @@ def verify_artifact(
             check=False,
         )
         if result.returncode:
-            error = "submitted code could not complete the fixed task checks"
+            error = "fixed-check worker failed before producing results"
+            error_kind = "worker_protocol"
         else:
-            checks = json.loads(result.stdout)["checks"]
+            payload = json.loads(result.stdout)
+            if not isinstance(payload, dict) or set(payload) not in (
+                {"checks"},
+                {"checks", "error_kind", "error"},
+            ):
+                raise ValueError("malformed fixed-check output")
+            if "error_kind" in payload:
+                if (
+                    payload["error_kind"]
+                    not in {"unsupported_syntax", "source_syntax", "source_execution"}
+                    or payload["checks"] != []
+                    or not isinstance(payload["error"], str)
+                    or not payload["error"].strip()
+                ):
+                    raise ValueError("malformed worker error")
+                error = payload["error"]
+                error_kind = payload["error_kind"]
+            checks = payload["checks"]
             if (
                 not isinstance(checks, list)
-                or len(checks) != len(grader["checks"])
+                or (error is None and len(checks) != len(grader["checks"]))
                 or any(
                     not isinstance(check, dict)
                     or set(check) != {"check_id", "passed"}
@@ -114,19 +150,43 @@ def verify_artifact(
                 raise ValueError("malformed fixed-check output")
     except subprocess.TimeoutExpired:
         error = "submitted code exceeded the verification timeout"
+        error_kind = "timeout"
+    except UnicodeDecodeError:
+        error = "submitted code is not UTF-8 text"
+        error_kind = "source_syntax"
+    except OSError:
+        error = "fixed-check worker could not be launched"
+        error_kind = "worker_launch"
     except (ValueError, KeyError, TypeError):
         error = "submitted code did not produce valid check results"
+        error_kind = "worker_protocol"
     if error is not None:
         checks = []
     accepted = bool(checks) and all(check["passed"] for check in checks) and error is None
-    return {
-        "schema_version": "scopebench.handoff.verification.v1",
-        "assignment_id": assignment_id,
+    try:
+        package_version = version("scopebench")
+    except PackageNotFoundError:
+        package_version = "unknown-source-checkout"
+    result_record = {
+        "schema_version": "scopebench.handoff.verification.v2",
+        "record_id": uuid4().hex,
+        "assignment_id": assignment_id or "unassigned-development-check",
         "session_id": session_id,
+        "submission_id": submission_id,
+        "session_evidence_kind": session_evidence_kind,
         "case_id": case_id,
         "case_hash": case_hash(study, case_id),
+        "study_hash": study["study_hash"],
         "artifact_hash": hashlib.sha256(raw).hexdigest(),
         "grader_hash": file_hash(grader_path),
+        "verifier_hash": file_hash(Path(__file__)),
+        "worker_hash": hashlib.sha256(WORKER.encode("utf-8")).hexdigest(),
+        "provenance": {
+            "python": platform.python_version(),
+            "implementation": platform.python_implementation(),
+            "scopebench": package_version,
+            "execution_mode": "trusted_pure_function_not_os_sandbox",
+        },
         "accepted": accepted,
         "verified_success": accepted,
         "verification_status": "error" if error is not None else "completed",
@@ -134,9 +194,13 @@ def verify_artifact(
         "material_errors": int(error is None and not accepted),
         "material_error_definition": "indicator of a completed required task check failure; execution errors leave quality unknown",
         "expected_check_count": len(grader["checks"]),
+        "expected_check_ids": [check["check_id"] for check in grader["checks"]],
         "checks": checks,
         "error": error,
+        "error_kind": error_kind,
         "evidence_kind": "automated_checks",
         "assessment_scope": "fixed task checks, not independent professional acceptance",
         "verified_at": datetime.now(timezone.utc).isoformat(),
     }
+    parse_outcome(result_record)
+    return result_record

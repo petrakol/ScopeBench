@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import platform
 import re
 from pathlib import Path
@@ -16,6 +15,9 @@ def main() -> None:
     parser.add_argument("--target-sha", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument(
+        "--verification-reference", help="Optional reference to actual manual check results"
+    )
     parser.add_argument("artifacts", nargs="+", type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.target_sha):
@@ -35,21 +37,16 @@ def main() -> None:
         "study_freeze_sha256": hashlib.sha256(source_freeze.read_bytes()).hexdigest(),
         "build_environment": {"python": platform.python_version(), "platform": platform.system()},
         "validation": {
-            "workflow_run": (
-                f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/"
-                f"{os.environ['GITHUB_RUN_ID']}"
-                if os.environ.get("GITHUB_REPOSITORY") and os.environ.get("GITHUB_RUN_ID")
-                else None
-            ),
-            "required_workflow_checks": [
+            "verification_reference": args.verification_reference,
+            "required_checks": [
                 "make check TEST_ARGS=",
                 "make demo",
                 "make audit",
                 "make package-check",
             ],
-            "interpreters": ["3.10.22", "3.11.18"],
+            "required_interpreters": ["3.10.22", "3.11.18"],
             "human_evidence": "Development instrument; software validation is not a human study.",
-            "receipt_boundary": "The workflow gate and linked run provide execution evidence; this unsigned receipt alone does not authenticate it.",
+            "receipt_boundary": "This unsigned receipt lists required manual checks and a supplied reference; it does not establish that checks ran or passed.",
         },
     }
     args.out_dir.mkdir(parents=True, exist_ok=True)

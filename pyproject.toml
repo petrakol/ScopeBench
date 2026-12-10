@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopebench"
-version = "0.6.2"
+version = "0.7.0"
 description = "Measure human checking, clarification and repair through verified agent-work completion."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -50,6 +50,10 @@ disallow_untyped_defs = false
 check_untyped_defs = true
 ignore_missing_imports = true
 files = ["scopebench"]
+
+[[tool.mypy.overrides]]
+module = ["scopebench.handoffs.outcomes", "scopebench.handoffs.storage"]
+disallow_untyped_defs = true
 
 [tool.setuptools.package-data]
 scopebench = [

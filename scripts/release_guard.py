@@ -1,4 +1,4 @@
-"""Release refusal rules used by the real publication workflow, without network writes."""
+"""Manual exact-source release checks; this command never publishes or changes GitHub."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,26 +19,19 @@ class ReleaseRequest:
     target_sha: str
     head_sha: str
     main_sha: str
-    workflow_ref: str
-    workflow_sha: str
     package_version: str
     notes: str
 
 
 def validate_request(request: ReleaseRequest) -> str:
-    if request.workflow_ref != "refs/heads/main":
-        raise ValueError("Dispatch the reviewed release workflow from main.")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", request.version):
         raise ValueError("Version must be numeric major.minor.patch.")
     if request.tag != "v" + request.version:
         raise ValueError("Tag must be vVERSION.")
     if not re.fullmatch(r"[0-9a-f]{40}", request.target_sha):
         raise ValueError("target_sha must be a full lowercase commit SHA.")
-    if any(
-        value != request.target_sha
-        for value in (request.head_sha, request.main_sha, request.workflow_sha)
-    ):
-        raise ValueError("target_sha must equal the current reviewed main and workflow commit.")
+    if any(value != request.target_sha for value in (request.head_sha, request.main_sha)):
+        raise ValueError("target_sha must equal the current reviewed main and checked-out commit.")
     if request.package_version != request.version:
         raise ValueError("Requested version does not match pyproject.toml.")
     if not request.notes.strip():
@@ -49,7 +43,7 @@ def validate_publication(
     target_sha: str, current_main: str, existing_tag: str | None, release_exists: bool
 ) -> None:
     if current_main != target_sha:
-        raise ValueError("Main changed after verification; review and dispatch the new SHA.")
+        raise ValueError("Main changed after verification; review and verify the new SHA.")
     if release_exists:
         raise ValueError("Release already exists; published evidence is never replaced.")
     if existing_tag and existing_tag != target_sha:
@@ -60,6 +54,14 @@ def git_value(root: Path, ref: str) -> str:
     return subprocess.check_output(
         ["git", "rev-parse", ref], cwd=root, text=True, timeout=10
     ).strip()
+
+
+def require_clean_source(root: Path) -> None:
+    status = subprocess.check_output(
+        ["git", "status", "--porcelain"], cwd=root, text=True, timeout=10
+    ).strip()
+    if status:
+        raise ValueError("Source checkout has uncommitted changes or untracked files.")
 
 
 def parse_api_response(returncode: int, output: str, error: str) -> dict | None:
@@ -94,14 +96,29 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("request", "publish"))
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--version", help="Exact reviewed package version")
+    parser.add_argument("--tag", help="Exact tag vVERSION")
+    parser.add_argument("--target-sha", help="Full reviewed main commit SHA")
+    parser.add_argument(
+        "--repository", help="GitHub owner/repository for the read-only publication check"
+    )
     args = parser.parse_args()
     try:
+        version = args.version or os.environ.get("VERSION", "")
+        tag = args.tag or os.environ.get("TAG", "")
+        target = args.target_sha or os.environ.get("TARGET_SHA", "")
+        if not version or not tag or not target:
+            raise ValueError(
+                "Supply --version, --tag and --target-sha (or VERSION, TAG, TARGET_SHA)."
+            )
         if args.phase == "request":
-            # The release workflow deliberately selects Python 3.11 for TOML support.
+            # Run this manual source check on Python 3.11+ for TOML support.
+            if sys.version_info < (3, 11):
+                raise ValueError("The manual source check requires Python3.11+ for TOML support.")
             import tomllib
 
             root = args.root.resolve()
-            version, tag, target = (os.environ[key] for key in ("VERSION", "TAG", "TARGET_SHA"))
+            require_clean_source(root)
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
                 raise ValueError("Version must be numeric major.minor.patch.")
             notes_path = root / "docs" / ("release_" + version + ".md")
@@ -112,25 +129,20 @@ def main() -> None:
                 target,
                 git_value(root, "HEAD"),
                 git_value(root, "refs/remotes/origin/main"),
-                os.environ["WORKFLOW_REF"],
-                os.environ["WORKFLOW_SHA"],
                 tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"][
                     "version"
                 ],
                 notes,
             )
             validated = validate_request(request)
-            output = os.environ.get("GITHUB_OUTPUT")
-            if output:
-                with Path(output).open("a", encoding="utf-8") as handle:
-                    handle.write("target_sha=" + validated + "\n")
-            print("Reviewed source, package version, tag and notes match.")
+            print(f"Reviewed source {validated}, package version, tag and notes match.")
         else:
-            repository = os.environ["GH_REPO"]
-            target, tag = os.environ["TARGET_SHA"], os.environ["TAG"]
+            repository = args.repository or os.environ.get("GH_REPO", "")
+            if not repository:
+                raise ValueError("Supply --repository (or GH_REPO) for the read-only GitHub check.")
             if not re.fullmatch(r"[0-9a-f]{40}", target):
                 raise ValueError("target_sha must be a full lowercase commit SHA.")
-            if tag != "v" + os.environ["VERSION"]:
+            if tag != "v" + version:
                 raise ValueError("Tag must be vVERSION.")
             current = github_object(repository, "git/ref/heads/main")
             if current is None:
@@ -143,10 +155,7 @@ def main() -> None:
                 existing["object"]["sha"] if existing else None,
                 release is not None,
             )
-            if os.environ.get("GITHUB_OUTPUT"):
-                with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as handle:
-                    handle.write("create_tag=" + str(existing is None).lower() + "\n")
-            print("Publication source is still current and no evidence will be replaced.")
+            print("Publication check passed; no tag or release was created or changed.")
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         parser.exit(2, f"release: {error}\n")
 

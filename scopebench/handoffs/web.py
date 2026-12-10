@@ -1,65 +1,117 @@
-"""A deliberately local, token-protected recorder for one prepared handoff task."""
+"""Local recording with bound work operations, captured bytes and explicit recovery."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from .recorder import Recorder
+from .records import Assignment
+from .storage import atomic_new_bytes
 from .study import case_by_id, case_hash, digest, file_hash, load_study, participant_view, read_json
 
 
+def _workspace_root(assignment_path: Path) -> Path:
+    workspace = assignment_path.parent.resolve() / "workspace"
+    if workspace.is_symlink() or workspace.resolve() != workspace:
+        raise ValueError(
+            "workspace must stay inside the prepared assignment; symlinks are unsupported"
+        )
+    return workspace
+
+
 def artifact_path(assignment_path: Path, assignment: dict) -> Path:
-    """Only a prepared workspace file can be submitted by the local page."""
+    """Only a regular prepared workspace file can be read or submitted."""
     relative = Path(assignment["artifact_path"])
-    workspace = (assignment_path.parent / "workspace").resolve()
-    if relative.is_absolute() or ".." in relative.parts:
+    workspace = _workspace_root(assignment_path)
+    if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
         raise ValueError("artifact_path must be a relative prepared workspace path")
-    path = (assignment_path.parent / relative).resolve()
-    if not path.is_relative_to(workspace) or not path.is_file():
+    unresolved = assignment_path.parent / relative
+    path = unresolved.resolve()
+    if (
+        unresolved.is_symlink()
+        or not path.is_relative_to(workspace)
+        or any(
+            parent.is_symlink() for parent in unresolved.parents if parent != assignment_path.parent
+        )
+    ):
         raise ValueError("submitted artifact must be a file inside the prepared workspace")
+    if not path.is_file():
+        raise FileNotFoundError("the prepared workspace file is missing or is not a regular file")
     return path
 
 
+def _artifact_bytes(path: Path) -> bytes:
+    with path.open("rb") as handle:
+        data = handle.read(65537)
+    if len(data) > 65536:
+        raise ValueError("development artifacts must be at most 64 KiB")
+    return data
+
+
 def checkpoint_artifact(assignment_path: Path, assignment: dict) -> str:
-    """Retain immutable content-addressed workspace versions without arbitrary paths."""
-    data = artifact_path(assignment_path, assignment).read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
+    """Publish complete immutable bytes before any event refers to the blob."""
+    data = _artifact_bytes(artifact_path(assignment_path, assignment))
+    fingerprint = hashlib.sha256(data).hexdigest()
     directory = assignment_path.parent / "artifacts"
     if directory.is_symlink():
         raise ValueError("artifact history directory cannot be a symlink")
     directory.mkdir(exist_ok=True)
-    target = directory / (digest + ".py")
+    target = directory / (fingerprint + ".py")
     if target.is_symlink():
         raise ValueError("artifact history file cannot be a symlink")
     if target.exists():
         if target.read_bytes() != data:
             raise ValueError("stored artifact conflicts with its content hash")
-    else:
-        with target.open("xb") as handle:
-            handle.write(data)
-    return digest
+        return fingerprint
+    try:
+        atomic_new_bytes(target, data)
+    except FileExistsError:
+        if target.is_symlink() or target.read_bytes() != data:
+            raise ValueError("stored artifact conflicts with its content hash") from None
+    return fingerprint
 
 
-def submitted_artifact(assignment_path: Path, assignment: dict, digest: str) -> Path:
-    """Use recorded submitted bytes even when the working file is edited afterward."""
-    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+def _optional_checkpoint(
+    assignment_path: Path, assignment: dict, *, required: bool = False
+) -> str | None:
+    # A missing/unreadable working file must not trap an abandoned attempt.
+    # Publication failures remain distinct: if capture storage fails after this
+    # preflight, the semantic event transaction has not committed.
+    try:
+        _artifact_bytes(artifact_path(assignment_path, assignment))
+    except (ValueError, OSError):
+        if required:
+            raise ValueError("resolved submission requires a readable prepared artifact") from None
+        return None
+    return checkpoint_artifact(assignment_path, assignment)
+
+
+def submitted_artifact(assignment_path: Path, assignment: dict, fingerprint: str) -> Path:
+    """Use captured submitted bytes even when the working file changes later."""
+    if len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
         raise ValueError("invalid submitted artifact hash")
     directory = assignment_path.parent / "artifacts"
-    target = directory / (digest + ".py")
+    target = directory / (fingerprint + ".py")
     if directory.is_symlink() or target.is_symlink():
         raise ValueError("stored submitted artifact cannot be a symlink")
     if target.exists():
-        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+        if (
+            not target.is_file()
+            or hashlib.sha256(_artifact_bytes(target)).hexdigest() != fingerprint
+        ):
             raise ValueError("stored submitted artifact changed")
         return target
+    # Programmatic recorders may retain a matching working file only. Never
+    # substitute different bytes when no capture is available.
     path = artifact_path(assignment_path, assignment)
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if hashlib.sha256(_artifact_bytes(path)).hexdigest() != fingerprint:
         raise ValueError("current artifact does not match the submitted artifact hash")
     return path
 
@@ -67,6 +119,9 @@ def submitted_artifact(assignment_path: Path, assignment: dict, digest: str) -> 
 def validated_assignment(assignment_path: Path) -> tuple[dict, dict]:
     assignment_path = assignment_path.resolve()
     assignment = read_json(assignment_path)
+    if not isinstance(assignment, dict):
+        raise ValueError("assignment input must be a JSON object")
+    Assignment.model_validate(assignment)
     study = load_study(Path(assignment["study_dir"]))
     participant = read_json(assignment_path.parent / "participant.json")
     expected = participant_view(study, assignment["case_id"], assignment["condition_id"])
@@ -85,16 +140,13 @@ def validated_assignment(assignment_path: Path) -> tuple[dict, dict]:
 
 
 def create_app(
-    assignment_path: Path,
-    session_path: Path | None = None,
-    respondent: str | None = None,
+    assignment_path: Path, session_path: Path | None = None, respondent: str | None = None
 ) -> FastAPI:
     assignment_path = assignment_path.resolve()
-    assignment, participant = validated_assignment(assignment_path)
-    # The server never returns the study/grader directory or arbitrary local files.
+    assignment, packet = validated_assignment(assignment_path)
     participant = {
-        k: participant[k]
-        for k in (
+        key: packet[key]
+        for key in (
             "case_id",
             "condition_id",
             "title",
@@ -102,51 +154,82 @@ def create_app(
             "handoff",
             "available_evidence",
             "acceptance_criteria",
+            "criterion_ids",
+            "execution_contract",
             "source",
         )
-        if k in participant
+        if key in packet
     }
-    artifact_path(assignment_path, assignment)
+    _workspace_root(assignment_path)
+    try:
+        artifact_path(assignment_path, assignment)
+    except FileNotFoundError:
+        pass  # Missing work must still be recordable as unresolved/abandoned.
     session_path = session_path or assignment_path.parent / "session.json"
     existed = session_path.exists()
     if existed:
-        recorder = Recorder(session_path)
-        initial_state = recorder.snapshot()
-        for key in ("assignment_id", "case_id", "condition_id", "case_hash", "condition_hash"):
-            if initial_state[key] != assignment[key]:
-                raise ValueError("session is not bound to this assignment")
+        recorder = Recorder(session_path, assignment=assignment)
+        initial = recorder.snapshot()
+        if respondent is not None:
+            registered = {
+                p["actor_id"] for p in initial["participants"] if p["role"] == "respondent"
+            }
+            if registered != {respondent}:
+                raise ValueError(
+                    "requested respondent does not match the recorded session; "
+                    "resume with its registered respondent or prepare an amended assignment"
+                )
     else:
-        participants = [{"actor_id": assignment["participant_id"], "role": "reviewer"}]
-        if respondent:
-            if respondent == assignment["participant_id"]:
-                raise ValueError("respondent and reviewer must have distinct actor IDs")
-            participants.append({"actor_id": respondent, "role": "respondent"})
-        recorder = Recorder.create(session_path, assignment, participants, evidence_kind="observed")
+        participants = [
+            dict(p)
+            for p in (
+                assignment.get("participants")
+                or [{"actor_id": assignment["participant_id"], "role": "reviewer"}]
+            )
+        ]
+        if respondent is not None:
+            respondent_entries = [p for p in participants if p["actor_id"] == respondent]
+            if respondent_entries and respondent_entries != [
+                {"actor_id": respondent, "role": "respondent"}
+            ]:
+                raise ValueError(
+                    "respondent and other participant roles must have distinct actor IDs"
+                )
+            if not respondent_entries:
+                raise ValueError(
+                    "respondent is not in the planned assignment; prepare with a work plan "
+                    "containing that respondent before collecting work"
+                )
+        recorder = Recorder.create(
+            session_path, assignment, participants, evidence_kind=assignment["evidence_kind"]
+        )
+        recorder = Recorder(session_path, assignment=assignment)
     token = secrets.token_urlsafe(32)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.token = token
     app.state.recorder = recorder
     app.state.recovery_required = bool(existed and recorder.snapshot().get("active"))
+    app.state.attached_client = None
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
         host = urlsplit("http://" + request.headers.get("host", "")).hostname
-        if host not in {"127.0.0.1", "localhost"}:
-            from fastapi.responses import JSONResponse
-
-            return JSONResponse({"detail": "local Host required"}, status_code=403)
         origin = request.headers.get("origin")
-        if origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
-            from fastapi.responses import JSONResponse
-
-            return JSONResponse({"detail": "same Origin required"}, status_code=403)
-        if request.method != "GET" and not secrets.compare_digest(
+        error = None
+        if host not in {"127.0.0.1", "localhost"}:
+            error = {"code": "local_host_required", "message": "local Host required"}
+        elif origin and origin.rstrip("/") != str(request.base_url).rstrip("/"):
+            error = {"code": "same_origin_required", "message": "same Origin required"}
+        elif request.method != "GET" and not secrets.compare_digest(
             request.headers.get("x-scopebench-token", ""), token
         ):
-            from fastapi.responses import JSONResponse
-
-            return JSONResponse({"detail": "session token required"}, status_code=403)
-        response = await call_next(request)
+            error = {
+                "code": "session_token_expired",
+                "message": "This page has an old session token. Reload the page to reconnect before continuing.",
+            }
+        response = (
+            JSONResponse({"detail": error}, status_code=403) if error else await call_next(request)
+        )
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -161,19 +244,35 @@ def create_app(
         html = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
         return HTMLResponse(html.replace("__SESSION_TOKEN__", token))
 
-    def state():
-        path = artifact_path(assignment_path, assignment)
+    def state(result: dict | None = None):
+        saved = result or recorder.snapshot()
+        artifact, artifact_error = None, None
+        captured = saved["status"] != "in_progress" and saved.get("submitted_artifact_hash")
+        try:
+            path = (
+                submitted_artifact(assignment_path, assignment, saved["submitted_artifact_hash"])
+                if captured
+                else artifact_path(assignment_path, assignment)
+            )
+            artifact = _artifact_bytes(path).decode("utf-8")
+        except (ValueError, OSError, UnicodeError) as exc:
+            artifact_error = str(exc)
         return {
             "participant": participant,
-            "session": recorder.snapshot(),
-            "artifact": path.read_text(encoding="utf-8"),
+            "session": saved,
+            "artifact": artifact,
             "artifact_name": assignment["artifact_path"],
+            "artifact_source": "submitted" if captured else "workspace",
+            "artifact_error": artifact_error,
             "recovery_required": app.state.recovery_required,
         }
 
     @app.get("/api/state")
     def get_state():
-        return state()
+        try:
+            return state()
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, {"code": "recording_conflict", "message": str(exc)}) from exc
 
     @app.post("/api/action")
     async def action(request: Request):
@@ -183,50 +282,132 @@ def create_app(
                 raise ValueError("action must be an object")
             operation = body.get("action")
             if operation == "attach":
-                # A new page cannot know whether an old tab kept working. This
-                # mutation requires the token; ordinary GETs remain read-only.
-                if recorder.snapshot().get("active"):
+                client = body.get("client_id")
+                if recorder.snapshot().get("active") and (
+                    not client or client != app.state.attached_client
+                ):
                     app.state.recovery_required = True
+                app.state.attached_client = client
                 return state()
+            options = {
+                key: body[key] for key in ("operation_id", "expected_revision") if key in body
+            }
+            if body.get("operation_id") is not None:
+                intent = {
+                    key: value
+                    for key, value in body.items()
+                    if key not in {"operation_id", "expected_revision", "client_id"}
+                }
+                request_hash = hashlib.sha256(
+                    json.dumps(
+                        intent, sort_keys=True, separators=(",", ":"), allow_nan=False
+                    ).encode()
+                ).hexdigest()
+                previous = recorder.replay_operation(body["operation_id"], request_hash)
+                if previous is not None:
+                    return state(previous)
+                options["request_hash"] = request_hash
             if app.state.recovery_required and operation != "recover":
                 raise HTTPException(
-                    409, "Recover the interrupted session before recording more work"
+                    409,
+                    {
+                        "code": "recovery_required",
+                        "message": "A restart or another page interrupted this recording. Recover before continuing.",
+                        "state": state(),
+                    },
                 )
             actor = body.get("actor_id", "")
+            saved = recorder.snapshot()
+            result = None
             if operation == "start":
-                recorder.start(actor, body["activity"])
+                result = recorder.start(actor, body["activity"], **options)
+            elif operation == "switch":
+                result = recorder.append_batch(
+                    [
+                        {"event_type": "pause", "actor_id": actor},
+                        {"event_type": "start", "actor_id": actor, "activity": body["activity"]},
+                    ],
+                    **options,
+                )
             elif operation == "pause":
-                recorder.pause(actor)
-                artifact_hash = checkpoint_artifact(assignment_path, assignment)
-                recorder.artifact(actor, artifact_hash, "workspace checkpoint on pause")
+                events: list[dict] = [{"event_type": "pause", "actor_id": actor}]
+                fingerprint: str | None = None
+                if saved["status"] == "in_progress":
+                    fingerprint = _optional_checkpoint(assignment_path, assignment)
+                if fingerprint:
+                    events.append(
+                        {
+                            "event_type": "artifact",
+                            "actor_id": actor,
+                            "artifact_hash": fingerprint,
+                            "text": "workspace checkpoint on pause",
+                        }
+                    )
+                result = recorder.append_batch(events, **options)
             elif operation == "heartbeat":
-                recorder.heartbeat(actor)
+                result = recorder.heartbeat(actor, **options)
             elif operation == "question":
-                recorder.question(actor, body["text"])
+                result = recorder.question(actor, body["text"], **options)
             elif operation == "answer":
-                recorder.answer(actor, body["question_id"], body["text"])
+                result = recorder.answer(actor, body["question_id"], body["text"], **options)
             elif operation == "recover":
-                recorder.recover()
+                result = recorder.recover(**options)
                 app.state.recovery_required = False
             elif operation == "correct":
-                recorder.correct_interval(
-                    body["interval_id"], float(body["start"]), float(body["end"]), body["reason"]
+                result = recorder.correct_interval(
+                    body["interval_id"],
+                    float(body["start"]),
+                    float(body["end"]),
+                    body["reason"],
+                    actor_id=actor,
+                    **options,
                 )
+            elif operation == "coverage":
+                result = recorder.declare_coverage(
+                    actor, body["activity"], body["coverage"], body["reason"], **options
+                )
+            elif operation == "reopen":
+                result = recorder.reopen(actor, body["reason"], **options)
             elif operation == "submit":
-                # No silent auto-pause: active work must be explicitly stopped first.
-                if recorder.snapshot()["active"]:
-                    raise ValueError("pause all participants before submitting")
-                digest = checkpoint_artifact(assignment_path, assignment)
-                recorder.artifact(
-                    assignment["participant_id"], digest, "submitted artifact checkpoint"
+                fingerprint = _optional_checkpoint(
+                    assignment_path, assignment, required=body["status"] == "resolved"
                 )
-                recorder.submit(body["status"], artifact_hash=digest)
+                events = []
+                if fingerprint:
+                    events.append(
+                        {
+                            "event_type": "artifact",
+                            "actor_id": assignment["participant_id"],
+                            "artifact_hash": fingerprint,
+                            "text": "submitted artifact checkpoint",
+                        }
+                    )
+                events.append(
+                    {
+                        "event_type": "submit",
+                        "status": body["status"],
+                        "artifact_hash": fingerprint,
+                        "text": body.get("reason", "not supplied"),
+                    }
+                )
+                result = recorder.append_batch(events, **options)
             else:
                 raise ValueError("unknown action")
-            return state()
+            return state(result if isinstance(result, dict) else None)
         except HTTPException:
             raise
         except (ValueError, KeyError, TypeError, OSError) as exc:
-            raise HTTPException(400, str(exc)) from exc
+            message = str(exc)
+            conflict = any(
+                term in message.lower()
+                for term in ("revision", "identity", "bound", "replaced", "disagree")
+            )
+            raise HTTPException(
+                409 if conflict else 400,
+                {
+                    "code": "recording_conflict" if conflict else "invalid_action",
+                    "message": message,
+                },
+            ) from exc
 
     return app

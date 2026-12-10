@@ -1,0 +1,149 @@
+{
+  "schema_version": "scopebench.study_design.draft.v1",
+  "status": "pending_practitioner_and_methodology_review",
+  "is_executable_study": false,
+  "is_collected_evidence": false,
+  "collection_authorized_by_this_template": false,
+  "study_id": null,
+  "instrument_source_commit": null,
+  "intended_user": "Evaluation or engineering team choosing a handoff workflow",
+  "decision": {
+    "workflow_population": null,
+    "adoption_decision": null,
+    "usable_operational_endpoint": null,
+    "first_submission_only_or_linked_resolution": null,
+    "practical_effort_difference_or_precision_target": null,
+    "quality_and_completion_requirements": null
+  },
+  "measurement_boundary": {
+    "included_operational_work": [
+      "condition-specific preparation and failed preparation/rework",
+      "recipient review, ordinary checks and sign-off",
+      "clarification and respondent answering",
+      "linked repair and recheck through declared disposition"
+    ],
+    "excluded_common_input": "initial patch production held fixed",
+    "study_only_overhead": "extra blind outcome audit and recording work required only by study",
+    "planned_people_and_stages": [],
+    "coverage_declaration_policy": null,
+    "shared_preparation_allocation_rule": null,
+    "ordinary_feedback_available_to_participants": null,
+    "blind_assessor_feedback_policy": null,
+    "waiting_measurement_needed_for_decision": false,
+    "missing_or_recovered_time_handling": null
+  },
+  "pilot": {
+    "status": "not_run",
+    "actual_participants": [],
+    "practice_task_and_training": null,
+    "coverage_scenarios": [
+      "clean acceptance",
+      "defect repair",
+      "policy clarification with separate respondent",
+      "unresolved or abandoned task",
+      "editor work and concurrent participants",
+      "tab suspension, restart and timing correction"
+    ],
+    "independent_timing_reference": null,
+    "reference_observation_permission": null,
+    "predeclared_tolerances": {
+      "timing_discrepancy": null,
+      "role_and_stage_coverage": null,
+      "recording_burden": null
+    },
+    "observations_to_collect": [
+      "absolute timing discrepancy and checkpoint lag",
+      "unrecorded roles/stages and missingness reasons",
+      "corrections and instrument errors",
+      "operational versus measurement work",
+      "participant and facilitator feedback"
+    ],
+    "stop_and_repair_rule": null,
+    "actual_results_and_instrument_changes": null
+  },
+  "tasks": {
+    "sampling_frame": null,
+    "provenance_and_licenses": null,
+    "independent_constructors": [],
+    "inclusion_and_exclusion_rules": null,
+    "task_families_and_difficulty_mix": null,
+    "clean_and_failure_path_coverage": null,
+    "practitioner_realism_review": null,
+    "task_manifest": null,
+    "criterion_to_fixed_check_or_human_judgment_map": null,
+    "correct_alternative_and_defective_variant_validation": null,
+    "pilot_evaluation_separation": null
+  },
+  "conditions": {
+    "candidate_arms": ["ordinary", "competent_checklist", "evidence_linked"],
+    "baseline_recipe_and_actual_practice_review": null,
+    "equal_facts_tools_budget_and_respondent_access_audit": null,
+    "evidence_link_definition": "resolvable claim-to-artifact/check/requirement locator with version provenance",
+    "packet_generation_recipe": null,
+    "actual_packet_manifest": null,
+    "human_authored_or_model_generated_provenance": null,
+    "preparation_and_failed_generation_recording": null,
+    "paid_model_collection": "pending; no paid collection authorized by this template"
+  },
+  "assignment": {
+    "reviewer_recruitment_and_experience_variables": null,
+    "canonical_private_identity_mapping_custodian": null,
+    "pseudonymous_roster": null,
+    "allocation_and_order_recipe": null,
+    "random_seed_if_used": null,
+    "task_family_and_experience_balance": null,
+    "one_condition_per_person_per_underlying_patch": true,
+    "prior_exposure_and_deviations_record": null,
+    "precollection_roster_receipt": null
+  },
+  "respondent": {
+    "actual_designated_people": [],
+    "owner_packet_and_allowed_facts": null,
+    "same_access_for_all_conditions": true,
+    "availability_and_escalation_rule": null,
+    "answering_time_and_exchange_recording": null
+  },
+  "assessment": {
+    "task_level_materiality_and_anchor_examples": null,
+    "actual_qualified_assessors_and_conflicts": [],
+    "blinded_fields_and_packet_recipe": null,
+    "calibration_and_double_scoring_subset": null,
+    "criterion_level_findings": null,
+    "disagreement_and_adjudication_rule": null,
+    "ordinary_signoff_versus_blind_audit_effort": null,
+    "immutable_submission_and_judgment_binding": null
+  },
+  "analysis": {
+    "primary_outcomes": [
+      "all-assignment operational human effort with unknown coverage explicit",
+      "verified completion and material errors at required quality",
+      "unresolved, abandoned and missing attempts"
+    ],
+    "secondary_diagnostics": ["work by person/stage", "study overhead", "failed-work effort"],
+    "independent_units_and_dependence": ["reviewers", "task families"],
+    "sample_size_and_precision_justification": null,
+    "quality_noninferiority_or_other_guardrail": null,
+    "effort_estimator_and_uncertainty_method": null,
+    "planned_contrasts_and_multiplicity": null,
+    "missingness_reasons_and_sensitivity": null,
+    "technical_invalid_session_policy": null,
+    "stopping_and_exclusion_rules": null,
+    "negative_tie_and_inconclusive_results_publishable": true
+  },
+  "consent_and_release": {
+    "participant_information_and_consent": null,
+    "data_access_and_retention": null,
+    "withdrawal_and_deletion_boundary": null,
+    "repository_and_artifact_permissions": null,
+    "private_storage_and_backup": null,
+    "public_export_permission_and_redactions": null,
+    "outside_reproducer_and_actual_account": null
+  },
+  "freeze_and_registration": {
+    "tasks_conditions_roster_analysis_frozen_before_evaluation": false,
+    "actual_frozen_inventory_and_source": null,
+    "local_hash_is_not_external_registration": true,
+    "external_registration_reference_and_time": null,
+    "protocol_amendment_policy": null
+  }
+}
