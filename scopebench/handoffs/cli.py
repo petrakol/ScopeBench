@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import platform
 from importlib.metadata import version
@@ -13,21 +12,9 @@ from typing import Any
 
 from .analysis import analyze, render_markdown
 from .recorder import Recorder
-from .records import parse_session
-from .study import default_study_dir, load_study, prepare_assignment
+from .records import Session, derive, parse_session
+from .study import file_hash, load_study, prepare_assignment, read_json
 from .verification import verify_artifact
-
-
-def _json(path: Path) -> Any:
-    def unique(pairs):
-        value = {}
-        for key, child in pairs:
-            if key in value:
-                raise ValueError(f"duplicate JSON key: {key}")
-            value[key] = child
-        return value
-
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
 
 
 def _encoded(value: Any) -> str:
@@ -40,18 +27,32 @@ def _new_json(path: Path, value: Any) -> None:
         handle.write(_encoded(value))
 
 
-def _hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+ANALYSIS_MODULES = {"analysis.py", "records.py"}
+
+
+def _code_hashes(*, analysis_only: bool = False) -> dict[str, str]:
+    return {
+        path.name: file_hash(path)
+        for path in sorted(Path(__file__).parent.iterdir())
+        if path.is_file()
+        and path.suffix in {".py", ".html"}
+        and (not analysis_only or path.name in ANALYSIS_MODULES)
+    }
 
 
 def _records(path: Path | None, key: str) -> list[dict]:
     if path is None:
         return []
     if path.is_dir():
-        values = [_json(p) for p in sorted(path.glob("*.json")) if p.is_file()]
+        values = [read_json(p) for p in sorted(path.glob("*.json")) if p.is_file()]
     else:
-        value = _json(path)
-        values = value if isinstance(value, list) else value.get(key, [value])
+        value = read_json(path)
+        if isinstance(value, list):
+            values = value
+        elif isinstance(value, dict):
+            values = value.get(key, [value])
+        else:
+            raise ValueError(f"{key} input must be a JSON object or list of objects")
     if not isinstance(values, list) or not all(isinstance(v, dict) for v in values):
         raise ValueError(f"{key} must be a list of JSON objects")
     return values
@@ -69,18 +70,17 @@ def write_report(
     _new_json(out / "inputs" / "verifications.json", verifications)
     _new_json(out / "report.json", report)
     (out / "report.md").write_text(markdown, encoding="utf-8")
-    files = {str(p.relative_to(out)): _hash(p) for p in sorted(out.rglob("*")) if p.is_file()}
-    code = {
-        path.name: _hash(path)
-        for path in sorted(Path(__file__).parent.iterdir())
-        if path.suffix in {".py", ".html"} and path.is_file()
-    }
+    files = {str(p.relative_to(out)): file_hash(p) for p in sorted(out.rglob("*")) if p.is_file()}
+    code = _code_hashes()
     _new_json(
         out / "manifest.json",
         {
-            "schema_version": "scopebench.handoff.report_manifest.v1",
+            "schema_version": "scopebench.handoff.report_manifest.v2",
             "files": files,
-            "analysis_code": code,
+            "analysis_code": {name: code[name] for name in sorted(ANALYSIS_MODULES)},
+            "collection_code": {
+                name: digest for name, digest in code.items() if name not in ANALYSIS_MODULES
+            },
             "runtime": {"python": platform.python_version(), "scopebench": version("scopebench")},
             "evidence_notice": "Fixture replay is not a human measurement; observed identity is not authenticated.",
         },
@@ -91,9 +91,13 @@ def write_report(
 def replay_report(run: Path) -> dict:
     """Check every frozen file, then reconstruct both result formats offline."""
     run = run.resolve()
-    manifest = _json(run / "manifest.json")
-    if manifest.get("schema_version") != "scopebench.handoff.report_manifest.v1":
-        raise ValueError("unsupported report manifest")
+    manifest = read_json(run / "manifest.json")
+    if not isinstance(manifest, dict):
+        raise ValueError("report manifest must be a JSON object")
+    if manifest.get("schema_version") != "scopebench.handoff.report_manifest.v2":
+        raise ValueError(
+            "unsupported report manifest; use the recorded source version to replay older reports"
+        )
     expected_paths = {
         "inputs/assignments.json",
         "inputs/sessions.json",
@@ -108,19 +112,14 @@ def replay_report(run: Path) -> dict:
         raise ValueError("report directory contains missing or unexpected files")
     for relative, digest in manifest["files"].items():
         path = run / relative
-        if path.is_symlink() or not path.resolve().is_relative_to(run) or _hash(path) != digest:
+        if path.is_symlink() or not path.resolve().is_relative_to(run) or file_hash(path) != digest:
             raise ValueError(f"frozen file changed or is unsafe: {relative}")
-    current_code = {
-        path.name: _hash(path)
-        for path in sorted(Path(__file__).parent.iterdir())
-        if path.suffix in {".py", ".html"} and path.is_file()
-    }
-    if manifest.get("analysis_code") != current_code:
+    if manifest.get("analysis_code") != _code_hashes(analysis_only=True):
         raise ValueError("analysis source differs; replay with the recorded source version")
     report = analyze(
-        _json(run / "inputs/assignments.json"),
-        _json(run / "inputs/sessions.json"),
-        _json(run / "inputs/verifications.json"),
+        read_json(run / "inputs/assignments.json"),
+        read_json(run / "inputs/sessions.json"),
+        read_json(run / "inputs/verifications.json"),
     )
     if _encoded(report) != (run / "report.json").read_text(encoding="utf-8"):
         raise ValueError("report does not match reconstructed inputs")
@@ -130,32 +129,26 @@ def replay_report(run: Path) -> dict:
 
 
 def demo(out: Path, study_dir: Path | None = None) -> dict:
-    """Construct explicit fixture timings; never impersonate a human experiment."""
-    study_dir = study_dir or default_study_dir()
+    """Show accounting states in one condition, not comparative performance."""
     study = load_study(study_dir)
-    cases = study["cases"]
-    first = next(iter(cases.values())) if isinstance(cases, dict) else cases[0]
-    case_id = first.get("case_id", first.get("id"))
-    conditions = study.get("conditions", {})
-    condition_ids = (
-        list(conditions)
-        if isinstance(conditions, dict)
-        else [c.get("condition_id", c.get("id")) for c in conditions]
-    )
-    if not condition_ids:
-        raise ValueError("study has no conditions")
+    study_dir = study["study_dir"]
+    case_id = study["cases"][0]["case_id"]
+    condition_id = study["conditions"][0]["condition_id"]
     assignments, sessions, checks = [], [], []
     with tempfile.TemporaryDirectory(prefix="scopebench-handoff-demo-") as temporary:
-        for index, condition in enumerate(condition_ids):
+        for index, status in enumerate(("resolved", "unresolved", None)):
             work = Path(temporary) / str(index)
             assignment = prepare_assignment(
-                study_dir, case_id, condition, f"fixture-reviewer-{index}", work
+                study_dir, case_id, condition_id, f"fixture-reviewer-{index}", work
             )
             assignment["evidence_kind"] = "fixture"
-            # Demo reports contain no ephemeral machine paths.
-            assignment.pop("study_dir", None)
-            assignment.pop("artifact_path", None)
-            assignment.pop("workspace_path", None)
+            artifact = file_hash(work / "workspace" / "solution.py")
+            # Reports retain identifiers and hashes, not temporary filesystem paths.
+            assignment.pop("study_dir")
+            assignment.pop("artifact_path")
+            assignments.append(assignment)
+            if status is None:
+                continue
             path = work / "fixture-session.json"
             actor = assignment["participant_id"]
             recorder = Recorder.create(
@@ -165,45 +158,56 @@ def demo(out: Path, study_dir: Path | None = None) -> dict:
             recorder.start(actor, "preparation", at=base)
             recorder.pause(actor, at=base + 20)
             recorder.start(actor, "review", at=base + 30)
-            recorder.pause(actor, at=base + 150 + index * 30)
-            artifact = hashlib.sha256(f"fixture artifact {index}".encode()).hexdigest()
-            status = "unresolved" if index == 0 else "resolved"
+            recorder.pause(actor, at=base + 150)
             recorder.submit(status, artifact_hash=artifact, at=base + 300)
-            raw = _json(path)
-            assignments.append(assignment)
-            sessions.append(raw)
-            checks.append(
-                {
-                    "assignment_id": assignment["assignment_id"],
-                    "case_hash": assignment["case_hash"],
-                    "artifact_hash": artifact,
-                    "accepted": status == "resolved",
-                    "material_errors": 0 if status == "resolved" else 1,
-                    "assessor_id": "fixture-assessor",
-                    "independence_declared": False,
-                    "evidence_kind": "fixture",
-                }
-            )
+            sessions.append(read_json(path))
+            if status == "resolved":
+                checks.append(
+                    {
+                        "assignment_id": assignment["assignment_id"],
+                        "session_id": recorder.snapshot()["session_id"],
+                        "case_hash": assignment["case_hash"],
+                        "artifact_hash": artifact,
+                        "accepted": True,
+                        "material_errors": 0,
+                        "assessor_id": "fixture-assessor",
+                        "independence_declared": False,
+                        "evidence_kind": "fixture",
+                    }
+                )
     return write_report(assignments, sessions, checks, out)
 
 
-def _verify(args) -> dict:
+def _submitted_context(assignment_path: Path, session_path: Path) -> tuple[dict, Session, Path]:
     from .web import submitted_artifact, validated_assignment
 
-    assignment, _ = validated_assignment(args.assignment)
-    raw = _json(args.session)
-    session = parse_session(raw)
-    snapshot = Recorder(args.session).snapshot()
-    for key in ("assignment_id", "case_id", "condition_id", "case_hash", "condition_hash"):
+    assignment, _ = validated_assignment(assignment_path)
+    session = parse_session(read_json(session_path))
+    state = derive(session)
+    for key in (
+        "assignment_id",
+        "case_id",
+        "condition_id",
+        "case_hash",
+        "condition_hash",
+        "source_hash",
+        "study_hash",
+        "evidence_kind",
+    ):
         if getattr(session, key) != assignment[key]:
             raise ValueError("session is not bound to the supplied assignment")
+    if session.reviewer_id != assignment["participant_id"]:
+        raise ValueError("session reviewer is not bound to the supplied assignment")
+    if state["status"] == "in_progress":
+        raise ValueError("submit the session before verification or assessment")
     artifact = submitted_artifact(
-        args.assignment.resolve(), assignment, snapshot.get("submitted_artifact_hash") or ""
+        assignment_path.resolve(), assignment, state["submitted_artifact_hash"] or ""
     )
-    if snapshot["status"] == "in_progress":
-        raise ValueError("submit the session before verification")
-    if args.assessor in {p.actor_id for p in session.participants} and args.independent:
-        raise ValueError("a session participant cannot declare independent assessment")
+    return assignment, session, artifact
+
+
+def _verify(args) -> dict:
+    assignment, session, artifact = _submitted_context(args.assignment, args.session)
     result = verify_artifact(
         Path(assignment["study_dir"]),
         assignment["case_id"],
@@ -211,8 +215,6 @@ def _verify(args) -> dict:
         allow_execution=args.allow_code_execution,
         assignment_id=assignment["assignment_id"],
         session_id=session.session_id,
-        assessor_id=args.assessor,
-        independence_declared=args.independent,
     )
     if result["case_hash"] != assignment["case_hash"]:
         raise ValueError("study case changed since assignment")
@@ -222,19 +224,7 @@ def _verify(args) -> dict:
 
 
 def _assess(args) -> dict:
-    from .web import submitted_artifact, validated_assignment
-
-    assignment, _ = validated_assignment(args.assignment)
-    session = parse_session(_json(args.session))
-    state = Recorder(args.session).snapshot()
-    for key in ("assignment_id", "case_id", "condition_id", "case_hash", "condition_hash"):
-        if getattr(session, key) != assignment[key]:
-            raise ValueError("session is not bound to the supplied assignment")
-    if state["status"] == "in_progress":
-        raise ValueError("assess only a finished session")
-    artifact = submitted_artifact(
-        args.assignment.resolve(), assignment, state["submitted_artifact_hash"] or ""
-    )
+    assignment, session, artifact = _submitted_context(args.assignment, args.session)
     if not args.rationale.strip() or args.material_errors < 0:
         raise ValueError("assessment needs a rationale and nonnegative material-error count")
     if args.accepted and args.material_errors:
@@ -246,7 +236,7 @@ def _assess(args) -> dict:
         "assignment_id": assignment["assignment_id"],
         "session_id": session.session_id,
         "case_hash": assignment["case_hash"],
-        "artifact_hash": _hash(artifact),
+        "artifact_hash": file_hash(artifact),
         "accepted": args.accepted,
         "verified_success": args.accepted,
         "material_errors": args.material_errors,
@@ -274,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     command = sub.add_parser(
         "prepare", help="Prepare one development task without exposing grader answers."
     )
-    command.add_argument("--study", type=Path, default=default_study_dir())
+    command.add_argument("--study", type=Path, default=None)
     command.add_argument("--case", required=True)
     command.add_argument("--condition", required=True)
     command.add_argument("--participant", required=True)
@@ -291,12 +281,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("--assignment", type=Path, required=True)
     command.add_argument("--session", type=Path, required=True)
-    command.add_argument("--assessor", required=True)
-    command.add_argument(
-        "--independent",
-        action="store_true",
-        help="Declare independence; not authenticated by this tool.",
-    )
     command.add_argument("--allow-code-execution", action="store_true")
     command.add_argument("--out", type=Path, required=True)
     command = sub.add_parser(
@@ -326,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("run", type=Path)
     command = sub.add_parser("validate-study", help="Validate frozen development study resources.")
-    command.add_argument("--study", type=Path, default=default_study_dir())
+    command.add_argument("--study", type=Path, default=None)
     args = parser.parse_args(argv)
     try:
         if args.command == "demo":
@@ -349,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "verify":
             result = _verify(args)
             print(
-                f"Task checks accepted={result['accepted']}; assessor declaration is not authenticated."
+                f"Automated task checks accepted={result['accepted']}; human assessment remains separate."
             )
         elif args.command == "assess":
             _assess(args)

@@ -4,31 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ScopeBench — human work through verified outcomes</title>
-  <meta name="description" content="Measure human checking, clarification and repair needed to turn AI-agent work into a verified, usable outcome.">
+  <meta name="description" content="A small research instrument for recording human checking, clarification and repair of AI-agent outputs.">
   <style>
     body { font: 1.1rem/1.6 system-ui, sans-serif; color: #142332; background: #f4f6f7; margin: 0; }
     main { max-width: 46rem; margin: 4rem auto; padding: 0 1.25rem; }
     h1 { line-height: 1.15; }
     a { color: #145a64; }
     .status { padding: 1rem; background: white; border-left: .25rem solid #145a64; }
-    code { overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
   <main>
     <h1>ScopeBench</h1>
-    <p>How much human work does an AI agent leave behind before a task is actually done?</p>
-    <p>Measure checking, clarification and repair through a verified, usable outcome.
-      The first instrument covers software-change review handoffs.</p>
-    <p class="status">Development instrument. Fixture timings test the software;
-      real human workload savings and independent evaluation remain unmeasured.</p>
-    <p><a href="https://github.com/petrakol/ScopeBench#readme">Get started with the offline demo</a></p>
+    <p>Measure the human work needed to turn an AI agent's output into a verified, usable result.</p>
+    <p class="status">A development instrument with five tiny Python-function fixtures.
+      No observed human study or measured model results yet.</p>
     <ul>
-      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/studies/software_handoff_v1/protocol.md">Study protocol</a></li>
-      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/research/report.md">Current evidence</a></li>
-      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/research/north_star.md">Research direction</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench#readme">Try the offline accounting example</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/RESEARCH.md">Research design and evidence</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/REPRODUCING.md">Record work and reproduce a report</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/studies/software_handoff_v1/protocol.md">Frozen development protocol</a></li>
     </ul>
-    <p>Try <code>scopebench handoff demo --out handoff-demo</code> after installation.</p>
   </main>
 </body>
 </html>

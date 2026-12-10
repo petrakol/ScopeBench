@@ -40,22 +40,11 @@ jobs:
           uv lock --check
           uv sync --frozen --extra dev --python '${{ matrix.python-version }}'
 
-      # Frozen study candidates are inputs, including deliberately flawed code.
-      # Check application code without formatting or repairing those inputs.
-      - name: Lint, format and type-check the complete application
-        run: |
-          uv run --frozen --extra dev python -m ruff check scopebench scripts tests
-          uv run --frozen --extra dev python -m ruff format --check scopebench scripts tests
-          uv run --frozen --extra dev python -m mypy scopebench
+      - name: Run the canonical application and study checks
+        run: make check
 
-      - name: Run the complete active test suite
-        run: uv run --frozen --extra dev python -m pytest -q
-
-      - name: Verify frozen study and reproduce fixture report offline
-        run: |
-          uv run --frozen scopebench handoff validate-study
-          uv run --frozen scopebench handoff demo --out handoff-results
-          uv run --frozen scopebench handoff replay handoff-results
+      - name: Reproduce fixture accounting offline
+        run: make demo DEMO_OUT=handoff-results
 
       - name: Preserve diagnostic report
         uses: actions/upload-artifact@v4
@@ -65,6 +54,4 @@ jobs:
           if-no-files-found: error
 
       - name: Build and verify the installed package outside checkout
-        run: |
-          uv run --frozen --extra dev python -m pip wheel . --no-deps --wheel-dir dist
-          uv run --frozen --extra dev python scripts/check_wheel.py dist/scopebench-*.whl
+        run: make wheel-check

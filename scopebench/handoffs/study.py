@@ -269,7 +269,6 @@ def prepare_assignment(
     condition_id: str,
     participant_id: str,
     out_dir: Path,
-    role: str = "reviewer",
 ) -> dict[str, Any]:
     if not IDENTIFIER.fullmatch(participant_id):
         raise ValueError("participant IDs must be pseudonymous simple identifiers")
@@ -290,10 +289,8 @@ def prepare_assignment(
         "condition_hash": digest({"condition": condition_id, "packet": packet}),
         "study_hash": study["study_hash"],
         "participant_id": participant_id,
-        "role": role,
         "study_dir": str(study["study_dir"]),
         "artifact_path": "workspace/solution.py",
-        "participant_path": "participant.json",
         "evidence_kind": "observed",
     }
     (root / "assignment.json").write_text(json.dumps(assignment, indent=2) + "\n")

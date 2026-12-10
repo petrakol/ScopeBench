@@ -43,7 +43,6 @@ class Assignment(BaseModel):
     case_hash: str = Field(pattern=SHA)
     condition_hash: str = Field(pattern=SHA)
     participant_id: str = Field(min_length=1)
-    role: str = "reviewer"
     evidence_kind: EvidenceKind = "observed"
     study_hash: str | None = None
     source_hash: str | None = Field(default=None, pattern=SHA)
