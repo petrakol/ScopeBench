@@ -404,6 +404,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     command = sub.add_parser(
+        "quickstart", help="Create, replay and open a clearly labeled synthetic demo."
+    )
+    command.add_argument(
+        "--out",
+        type=Path,
+        default=Path(".scopebench-runs/demo"),
+        help="Parent directory for a fresh demo; existing runs are kept.",
+    )
+    command.add_argument(
+        "--no-open", action="store_true", help="Save the preview without opening a browser."
+    )
+    command = sub.add_parser(
         "demo", help="Create an offline fixture-only report; no observed human data."
     )
     command.add_argument("--out", type=Path, default=Path("handoff-demo"))
@@ -526,7 +538,11 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--study", type=Path, default=None)
     args = parser.parse_args(argv)
     try:
-        if args.command == "demo":
+        if args.command == "quickstart":
+            from .quickstart import quickstart
+
+            quickstart(args.out, open_browser=not args.no_open)
+        elif args.command == "demo":
             demo(args.out, args.study)
             print(
                 f"Fixture-only demonstration saved to {args.out}; no human measurements or model runs."

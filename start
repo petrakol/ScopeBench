@@ -1,0 +1,181 @@
+#!/bin/sh
+# First run needs only the standard macOS/Linux shell tools and curl.
+set -eu
+
+scopebench_uv_version=0.13.13
+scopebench_python_version=3.11.18
+scopebench_tmp=
+scopebench_command=0
+
+fail() {
+    printf '\nScopeBench stopped: %s\nNext step: %s\n' "$1" "$2" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'HELP'
+Usage: ./start [--no-open] [--out PATH]
+       ./start -- <scopebench arguments>
+
+Prepare a private, locked runtime and open the authored demonstration report.
+Python, pip and uv do not need to be installed first. First setup needs internet
+access; no API key or paid model call is used. Targets: macOS and Linux.
+
+  --no-open     Print the report path without opening a browser.
+  --out PATH    Put each new demo in a unique folder beneath PATH.
+  --            Run another scopebench command, such as -- handoff --help.
+  --help        Show this help without installing anything.
+
+Relative output paths start at this checkout. Tools stay in .scopebench-tools;
+existing .venv files and demo runs are preserved. No shell profile changes.
+HELP
+}
+
+validate_quickstart() {
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --no-open) shift ;;
+            --out)
+                [ "$#" -ge 2 ] && [ -n "$2" ] ||
+                    fail '--out needs a parent directory.' 'Run ./start --out PATH.'
+                case "$2" in --*) fail '--out needs a parent directory.' 'Run ./start --out PATH.' ;; esac
+                shift 2
+                ;;
+            *) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    --)
+        shift
+        [ "$#" -gt 0 ] || fail 'No scopebench command supplied.' 'Run ./start -- handoff --help.'
+        scopebench_command=1
+        ;;
+    *) validate_quickstart "$@"; set -- handoff quickstart "$@" ;;
+esac
+
+scopebench_root=$(CDPATH= cd -P "$(dirname "$0")" && pwd) ||
+    fail 'Cannot find this checkout.' 'Run start from a complete ScopeBench checkout.'
+cd "$scopebench_root" || fail 'Cannot open this checkout.' 'Check access to the checkout folder.'
+[ -f pyproject.toml ] && [ -f uv.lock ] ||
+    fail 'The checkout is incomplete.' 'Run git pull --ff-only from the ScopeBench checkout.'
+
+case "$(uname -s)" in
+    Darwin|Linux) ;;
+    *) fail 'This launcher supports macOS and Linux.' 'Use the manual setup in CONTRIBUTING.md on another platform.' ;;
+esac
+
+scopebench_tools="$scopebench_root/.scopebench-tools"
+scopebench_uv_dir="$scopebench_tools/uv-$scopebench_uv_version"
+scopebench_uv="$scopebench_uv_dir/uv"
+
+cleanup() {
+    if [ -n "$scopebench_tmp" ]; then
+        rm -rf "$scopebench_tmp"
+    fi
+}
+trap cleanup 0
+trap 'printf "\nScopeBench interrupted. Run ./start to retry.\n" >&2; exit 130' INT
+trap 'printf "\nScopeBench interrupted. Run ./start to retry.\n" >&2; exit 143' TERM HUP
+
+progress() {
+    if [ "$scopebench_command" -eq 0 ]; then
+        printf '\n[%s/3] %s\n' "$1" "$2"
+    fi
+}
+
+is_pinned_uv() {
+    scopebench_found_version=$("$1" --version 2>/dev/null) || return 1
+    case "$scopebench_found_version" in
+        "uv $scopebench_uv_version"|"uv $scopebench_uv_version ("*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+progress 1 "Preparing uv $scopebench_uv_version"
+for scopebench_path in "$scopebench_tools" "$scopebench_uv_dir" \
+    "$scopebench_tools/runtime" "$scopebench_tools/python" "$scopebench_tools/cache"; do
+    [ ! -L "$scopebench_path" ] ||
+        fail "Local setup path is a symbolic link: $scopebench_path" 'Move the linked setup path aside, then run ./start again.'
+done
+
+if [ -e "$scopebench_uv" ]; then
+    is_pinned_uv "$scopebench_uv" ||
+        fail "The local uv is not version $scopebench_uv_version." "Move $scopebench_uv_dir aside, then run ./start again."
+elif scopebench_path_uv=$(command -v uv) && is_pinned_uv "$scopebench_path_uv"; then
+    scopebench_uv="$scopebench_path_uv"
+else
+    scopebench_curl=$(command -v curl) ||
+        fail 'curl is needed to download the local setup tool.' 'Install curl with your operating system package manager, then run ./start again.'
+    mkdir -p "$scopebench_tools" ||
+        fail 'Cannot create the local tools folder.' 'Make this checkout writable, then run ./start again.'
+    scopebench_tmp=$(mktemp -d "$scopebench_tools/.bootstrap.XXXXXXXX") ||
+        fail 'Cannot create a temporary setup folder.' 'Check available disk space and checkout permissions, then run ./start again.'
+    # Astral documents versioned URLs and unmanaged installs: no PATH/profile edits.
+    # https://docs.astral.sh/uv/getting-started/installation/
+    # https://docs.astral.sh/uv/reference/installer/
+    if ! "$scopebench_curl" --proto '=https' --tlsv1.2 -fsSL \
+        --connect-timeout 15 --max-time 120 \
+        "https://astral.sh/uv/$scopebench_uv_version/install.sh" \
+        -o "$scopebench_tmp/install.sh"; then
+        fail 'Could not download uv. Setup has not continued.' 'Check your internet connection, then run ./start again.'
+    fi
+    # Bound the installer's own binary download as well as the script download.
+    mkdir "$scopebench_tmp/bin" ||
+        fail 'Cannot prepare the local download helper.' 'Check available disk space and checkout permissions, then run ./start again.'
+    if ! cat > "$scopebench_tmp/bin/curl" <<'CURL'
+#!/bin/sh
+exec "$SCOPEBENCH_INSTALL_CURL" --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 "$@"
+CURL
+    then
+        fail 'Cannot write the local download helper.' 'Check available disk space and checkout permissions, then run ./start again.'
+    fi
+    chmod 700 "$scopebench_tmp/bin/curl" ||
+        fail 'Cannot run the local download helper.' 'Check checkout permissions, then run ./start again.'
+    if ! UV_UNMANAGED_INSTALL="$scopebench_tmp/installed" UV_NO_MODIFY_PATH=1 \
+        SCOPEBENCH_INSTALL_CURL="$scopebench_curl" TMPDIR="$scopebench_tmp" \
+        PATH="$scopebench_tmp/bin:$PATH" sh "$scopebench_tmp/install.sh"; then
+        fail 'Could not install uv. Setup has not continued.' 'Check your internet connection and available disk space, then run ./start again.'
+    fi
+    is_pinned_uv "$scopebench_tmp/installed/uv" ||
+        fail "The downloaded tool is not uv $scopebench_uv_version." 'Run ./start again; if this persists, report the version mismatch in a GitHub issue.'
+    mkdir -p "$scopebench_uv_dir" ||
+        fail 'Cannot create the local uv folder.' 'Make this checkout writable, then run ./start again.'
+    # A same-filesystem link publishes the complete binary without replacing an
+    # existing file, including when two launchers finish downloading together.
+    if ! ln "$scopebench_tmp/installed/uv" "$scopebench_uv" 2>/dev/null; then
+        is_pinned_uv "$scopebench_uv" ||
+            fail 'Cannot save the local uv tool.' "Check $scopebench_uv_dir and run ./start again."
+    fi
+    cleanup
+    scopebench_tmp=
+fi
+
+# These settings belong to this process only. Keep other activated environments,
+# Python search paths and developer dependencies outside the demo's runtime.
+unset VIRTUAL_ENV CONDA_PREFIX PYTHONHOME PYTHONPATH
+UV_PROJECT_ENVIRONMENT="$scopebench_tools/runtime"
+UV_PYTHON_INSTALL_DIR="$scopebench_tools/python"
+UV_CACHE_DIR="$scopebench_tools/cache"
+UV_WORKING_DIR="$scopebench_root"
+UV_HTTP_CONNECT_TIMEOUT=15
+UV_HTTP_TIMEOUT=60
+UV_HTTP_RETRIES=1
+export UV_PROJECT_ENVIRONMENT UV_PYTHON_INSTALL_DIR UV_CACHE_DIR UV_WORKING_DIR
+export UV_HTTP_CONNECT_TIMEOUT UV_HTTP_TIMEOUT UV_HTTP_RETRIES
+
+progress 2 "Preparing Python $scopebench_python_version and the locked runtime"
+if ! "$scopebench_uv" python install --no-bin "$scopebench_python_version"; then
+    fail 'Python setup failed. The demo has not started.' 'Check your internet connection and available disk space, then run ./start again.'
+fi
+if ! "$scopebench_uv" sync --frozen --no-dev --managed-python \
+    --python "$scopebench_python_version" --project "$scopebench_root"; then
+    fail 'The locked runtime could not be prepared. The demo has not started.' 'Check the setup error above, then run ./start again.'
+fi
+
+progress 3 'Creating and replaying the authored demonstration'
+# Preserve the CLI exit status and its own actionable diagnostics.
+"$scopebench_uv" run --frozen --no-dev --no-sync --managed-python \
+    --python "$scopebench_python_version" --project "$scopebench_root" scopebench "$@"

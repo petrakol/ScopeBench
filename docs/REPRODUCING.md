@@ -2,35 +2,57 @@
 
 ## Install and inspect the fixture example
 
-Use a new checkout and isolated environment. The quickstart follows development
-main; a named release is only a pinned reproduction target once actually
-published. Record the source/build receipt with any observation.
+Start with the [README launch commands](../README.md#run-the-offline-demo).
+Use the existing-checkout option if the repository is already on your machine;
+you do not need to clone it again. The launcher installs its own pinned tools and
+runtime environment under the ignored `.scopebench-tools/` directory. It leaves
+your `.venv`, shell profile and existing evidence alone.
+
+Each `./start` creates a fresh directory under `.scopebench-runs/demo/`, verifies
+its saved accounting with an offline replay, and opens `index.html`. The terminal
+prints the exact paths. That HTML is a reading aid outside the evidence bundle;
+`evidence/report.md`, `evidence/report.json` and `evidence/manifest.json` hold the
+actual report and its reproduction bindings. The example contains one fixture
+condition with a completed, an unresolved and a missing assignment. Invented
+timings and outcomes demonstrate accounting, not an observed study or a
+handoff-policy comparison. Missing effort stays unknown and failed work counts.
+
+Use the same launcher for the commands in this guide. It resolves paths from the
+checkout root and does not require `uv` on your shell's PATH:
 
 ```bash
-git clone https://github.com/petrakol/ScopeBench.git
-cd ScopeBench
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install uv==0.13.13
-uv sync --frozen --extra dev --python 3.11.18
-uv run --frozen scopebench handoff validate-study
-uv run --frozen scopebench handoff demo --out .scopebench-runs/demo
-uv run --frozen scopebench handoff replay .scopebench-runs/demo
+./start -- handoff validate-study
+./start -- handoff --help
 ```
 
-Manual acceptance covers Linux on Python 3.10.22 and 3.11.18. Windows/macOS have not received
-native acceptance; do not treat a Windows locking implementation or activation
-example as proof of platform support. Choose an accepted environment for pilot
-collection, or validate the needed platform first.
-The repository owner requires manual-only verification; no GitHub Actions run.
-Keep the exact source/build, commands and observed results with manual evidence.
+To replay an existing demo, copy the printed replay command. Replace
+`PATH_TO_EVIDENCE` below with that run's actual `evidence` directory:
 
-Open `.scopebench-runs/demo/report.md` and `report.json`. The fixture example
-contains one condition with a completed, an unresolved and a missing assignment.
-Its invented timings and outcomes exercise accounting; they are not observations
-or a handoff-policy comparison. Missing effort stays unknown and failed work
-still counts. Output files/bundles are create-only; use fresh paths for another
-run. A failed operation must not be repaired by overwriting prior evidence.
+```bash
+./start -- handoff replay "PATH_TO_EVIDENCE"
+```
+
+The first setup downloads tools and dependencies. The example and replay use no
+model service. The quickstart follows development main; a named release is only
+a pinned reproduction target once actually published. Keep the exact source,
+commands, environment and results with any manual acceptance evidence.
+
+Manual application acceptance covers Linux on Python 3.10.22 and 3.11.18.
+The launcher targets macOS and Linux; native macOS acceptance remains pending,
+and no Windows launcher is provided. Choose an accepted environment for pilot
+collection, or validate the needed platform first. Verification is manual-only;
+no GitHub Actions run.
+
+## Setup recovery
+
+| What you see | Next step |
+|---|---|
+| `destination path 'ScopeBench' already exists` | Use the README's existing-checkout commands inside your repository. Keep the existing directory. |
+| `python: command not found` or `uv: command not found` after following older instructions | Update the checkout and run `./start`; it supplies both tools without shell activation. |
+| Git refuses `pull --ff-only` | Stop at Git's message. Preserve your edits and resolve the local branch before updating; the launcher never resets or stashes your work. |
+| A tool or dependency download fails | Check the connection or proxy, then rerun the same command. Setup stops at the failed step and keeps earlier demo runs. |
+| The report does not open automatically | Open the printed `index.html` file yourself, or use `./start --no-open` on a headless machine. |
+| An output directory already exists with the older `handoff demo --out` command | Choose a fresh path. `./start` allocates a new run automatically. |
 
 Current session v2 and report/manifest v3 have explicit version boundaries.
 Reproduce session v1/report v2 with [the pinned 0.6.2 source](ARCHIVE.md).
@@ -48,8 +70,8 @@ the private identity mapping elsewhere. A blank plan is not a protected study.
 Prepare one development assignment and start the local recorder:
 
 ```bash
-uv run --frozen scopebench handoff prepare --case clamp_correct --condition ordinary --participant REVIEWER --out .scopebench-runs/work
-uv run --frozen scopebench handoff review --assignment .scopebench-runs/work/assignment.json
+./start -- handoff prepare --case clamp_correct --condition ordinary --participant REVIEWER --out .scopebench-runs/work
+./start -- handoff review --assignment .scopebench-runs/work/assignment.json
 ```
 
 The default preparation is useful for instrumentation; it leaves work scope
@@ -86,8 +108,8 @@ anybody or deliver packets automatically.
 Seal intended assignments before collection with the local run owner:
 
 ```bash
-uv run --frozen scopebench handoff run-init --assignment .scopebench-runs/work/assignment.json --out .scopebench-runs/pilot
-uv run --frozen scopebench handoff status .scopebench-runs/pilot
+./start -- handoff run-init --assignment .scopebench-runs/work/assignment.json --out .scopebench-runs/pilot
+./start -- handoff status .scopebench-runs/pilot
 ```
 
 Repeat `--assignment` for every intended assignment, including those that may
@@ -143,7 +165,7 @@ are fed back for repair; the blind assessor is not an unlimited answer oracle.
 After submission, run fixed checks only on code trusted for this environment:
 
 ```bash
-uv run --frozen scopebench handoff verify --assignment .scopebench-runs/work/assignment.json --session .scopebench-runs/work/session.json --allow-code-execution --out .scopebench-runs/pilot/checks/automated.json
+./start -- handoff verify --assignment .scopebench-runs/work/assignment.json --session .scopebench-runs/work/session.json --allow-code-execution --out .scopebench-runs/pilot/checks/automated.json
 ```
 
 Execution requires opt-in. Restricted syntax/builtins, an empty environment and
@@ -160,7 +182,7 @@ and quality determination rather than treating every non-pass as a task defect.
 Prepare an assessor-only packet:
 
 ```bash
-uv run --frozen scopebench handoff assessor-packet --assignment .scopebench-runs/work/assignment.json --session .scopebench-runs/work/session.json --out .scopebench-runs/assessment
+./start -- handoff assessor-packet --assignment .scopebench-runs/work/assignment.json --session .scopebench-runs/work/session.json --out .scopebench-runs/assessment
 ```
 
 It contains `packet.json`, `submitted_solution.py` and `criteria.template.json`.
@@ -191,8 +213,8 @@ earlier rating is not silently applied to a repaired later candidate.
 For the sealed run:
 
 ```bash
-uv run --frozen scopebench handoff report --run .scopebench-runs/pilot --out .scopebench-runs/report
-uv run --frozen scopebench handoff replay .scopebench-runs/report
+./start -- handoff report --run .scopebench-runs/pilot --out .scopebench-runs/report
+./start -- handoff replay .scopebench-runs/report
 ```
 
 The original explicit `--assignments`, `--sessions` and `--verifications` inputs
@@ -230,7 +252,7 @@ mapping out of Git. `.gitignore` is a convenience, not a publication review.
 The export owner requires explicit permission for observed evidence:
 
 ```bash
-uv run --frozen scopebench handoff export --report .scopebench-runs/report --work-root .scopebench-runs --permission permission.json --out public-export
+./start -- handoff export --report .scopebench-runs/report --work-root .scopebench-runs --permission permission.json --out public-export
 ```
 
 The permission receipt has this shape. These deliberately inactive values must

@@ -247,8 +247,41 @@ def check_wheel(wheel: Path) -> None:
         assert condition["unresolved"] == 1 and condition["missing_sessions"] == 1
         assert condition["total_active_human_minutes"] is None
         run([str(command), "handoff", "replay", str(reports)], cwd=root, env=env)
+
+        # Exercise the first-run command from the installed wheel, including its
+        # packaged presentation resource and repeat-safe output allocation.
+        previews = root / "first run previews"
+        quickstart = [
+            str(command),
+            "handoff",
+            "quickstart",
+            "--no-open",
+            "--out",
+            str(previews),
+        ]
+        run(quickstart, cwd=root, env=env)
+        first_runs = list(previews.glob("*/index.html"))
+        assert len(first_runs) == 1, first_runs
+        first = first_runs[0].parent
+        preview = (first / "index.html").read_text(encoding="utf-8")
+        assert "<html" in preview.lower() and "fixture" in preview.lower()
+        evidence = first / "evidence"
+        run([str(command), "handoff", "replay", str(evidence)], cwd=root, env=env)
+        first_bytes = {
+            path.relative_to(first): path.read_bytes()
+            for path in first.rglob("*")
+            if path.is_file()
+        }
+        run(quickstart, cwd=root, env=env)
+        assert len(list(previews.glob("*/index.html"))) == 2
+        assert first_bytes == {
+            path.relative_to(first): path.read_bytes()
+            for path in first.rglob("*")
+            if path.is_file()
+        }
     print(
-        "Wheel inventory, clean runtime installation, real local HTTP, trusted checks and replay passed."
+        "Wheel inventory, clean runtime installation, real local HTTP, trusted checks, "
+        "replay and repeat-safe quickstart passed."
     )
 
 
