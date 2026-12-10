@@ -41,7 +41,7 @@ jobs:
           uv sync --frozen --extra dev --python '${{ matrix.python-version }}'
 
       - name: Run the canonical application and study checks
-        run: make check
+        run: make check TEST_ARGS=
 
       - name: Reproduce fixture accounting offline
         run: make demo DEMO_OUT=handoff-results

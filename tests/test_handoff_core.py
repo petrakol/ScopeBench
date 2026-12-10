@@ -76,6 +76,28 @@ def condition(report):
     return report["conditions"][0]
 
 
+def test_recorder_rejects_duplicate_keys_without_rewriting_history(tmp_path):
+    plan = assignment()
+    recorder = create(tmp_path, plan)
+    ambiguous = recorder.path.read_text().replace(
+        '"assignment_id":', '"assignment_id": "different-assignment", "assignment_id":', 1
+    )
+    recorder.path.write_text(ambiguous)
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        Recorder(recorder.path)
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        recorder.start(plan["participant_id"], "review", at=100)
+    assert recorder.path.read_text() == ambiguous
+
+
+def test_recorder_rejects_nonobject_session_without_mutation(tmp_path):
+    recorder = create(tmp_path, assignment())
+    recorder.path.write_text("null")
+    with pytest.raises(ValueError, match="session input must be a JSON object"):
+        recorder.start("p1", "review", at=100)
+    assert recorder.path.read_text() == "null"
+
+
 def test_counts_all_roles_concurrent_work_preparation_and_overhead_separately(tmp_path):
     plan = assignment()
     rec = create(

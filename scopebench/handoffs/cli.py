@@ -182,7 +182,10 @@ def _submitted_context(assignment_path: Path, session_path: Path) -> tuple[dict,
     from .web import submitted_artifact, validated_assignment
 
     assignment, _ = validated_assignment(assignment_path)
-    session = parse_session(read_json(session_path))
+    value = read_json(session_path)
+    if not isinstance(value, dict):
+        raise ValueError("session input must be a JSON object")
+    session = parse_session(value)
     state = derive(session)
     for key in (
         "assignment_id",

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import shutil
+import socket
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 from scopebench.handoffs import cli
@@ -34,6 +39,126 @@ def action(c, app, operation, **kwargs):
         json={"action": operation, **kwargs},
         headers={"X-ScopeBench-Token": app.state.token},
     )
+
+
+@pytest.fixture
+def local_http(tmp_path):
+    """Exercise the actual socket boundary with event-based startup and teardown."""
+    directory = prepared(tmp_path)
+    app = create_app(directory / "assignment.json")
+    ready = threading.Event()
+    failures = []
+
+    class ReadyServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            ready.set()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        server = ReadyServer(
+            uvicorn.Config(app, log_level="error", access_log=False, timeout_graceful_shutdown=1)
+        )
+
+        def serve():
+            try:
+                server.run(sockets=[listener])
+            except BaseException as error:
+                failures.append(error)
+            finally:
+                ready.set()
+
+        def request(method, path, payload=None, headers=None):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                connection.request(
+                    method,
+                    path,
+                    body=json.dumps(payload) if payload is not None else None,
+                    headers={"Content-Type": "application/json", **(headers or {})},
+                )
+                response = connection.getresponse()
+                return SimpleNamespace(
+                    status=response.status,
+                    headers=dict(response.getheaders()),
+                    body=response.read().decode("utf-8"),
+                )
+            finally:
+                connection.close()
+
+        thread = threading.Thread(target=serve, name="handoff-http-test", daemon=True)
+        thread.start()
+        try:
+            assert ready.wait(3), "local server did not become ready"
+            assert server.started and not failures, failures
+            yield SimpleNamespace(
+                request=request,
+                directory=directory,
+                token=app.state.token,
+                origin=f"http://127.0.0.1:{port}",
+            )
+        finally:
+            server.should_exit = True
+            thread.join(3)
+            if thread.is_alive():
+                server.force_exit = True
+                thread.join(2)
+            assert not thread.is_alive(), "local server did not shut down"
+            assert not failures, failures
+
+
+def test_real_http_rejects_untrusted_mutations_without_recording_work(local_http):
+    http = local_http
+    page = http.request("GET", "/")
+    assert page.status == 200
+    assert page.headers["cache-control"] == "no-store"
+    assert page.headers["x-content-type-options"] == "nosniff"
+    for headers in (
+        {},
+        {"X-ScopeBench-Token": "wrong-token"},
+        {"X-ScopeBench-Token": http.token, "Origin": "https://unrelated.example"},
+        {"X-ScopeBench-Token": http.token, "Host": "unrelated.example"},
+    ):
+        response = http.request(
+            "POST",
+            "/api/action",
+            {"action": "start", "actor_id": "reviewer", "activity": "review"},
+            headers,
+        )
+        assert response.status == 403
+    state = http.request("GET", "/api/state")
+    assert state.status == 200
+    assert json.loads(state.body)["session"]["events"] == []
+
+
+def test_real_http_submits_the_exact_recorded_artifact(local_http):
+    http = local_http
+    headers = {"X-ScopeBench-Token": http.token, "Origin": http.origin}
+
+    def send(action, **fields):
+        return http.request("POST", "/api/action", {"action": action, **fields}, headers)
+
+    started = send("start", actor_id="reviewer", activity="review")
+    assert started.status == 200
+    assert json.loads(started.body)["session"]["active"][0]["actor_id"] == "reviewer"
+    assert send("submit", status="resolved").status == 400
+    assert send("pause", actor_id="reviewer").status == 200
+    result = send("submit", status="resolved")
+    assert result.status == 200
+    session = json.loads(result.body)["session"]
+    content = (http.directory / "workspace/solution.py").read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    assert session["status"] == "resolved" and session["timing_complete"]
+    assert session["submitted_artifact_hash"] == digest
+    assert (http.directory / "artifacts" / f"{digest}.py").read_bytes() == content
+    persisted = json.loads((http.directory / "session.json").read_text())
+    assert persisted["assignment_id"] == session["assignment_id"]
+    assert persisted["events"] == session["events"]
+    assert send("start", actor_id="reviewer", activity="review").status == 400
+    final = json.loads(http.request("GET", "/api/state").body)["session"]
+    assert final["events"] == session["events"]
 
 
 def test_local_mutations_require_host_origin_and_token(tmp_path):
