@@ -1,4 +1,18 @@
-# Engineering rules
+# ScopeBench: goal and engineering rules
+
+## Start with the project goal
+
+Before selecting or implementing work, read [NORTH_STAR.md](docs/NORTH_STAR.md)
+and [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). The north star is
+the canonical goal and scope contract; the ledger distinguishes implemented
+software from acceptance checks and actual human evidence still pending.
+
+For each change, name the evaluator decision or evidence milestone it advances.
+Keep work tied to measurement fidelity, outcome validity, fair comparison,
+reproduction or accurate communication of evidence. Prefer the smallest change
+in the existing owner. More features, tasks or tests do not by themselves advance
+the research. The next empirical milestone is a measurement-validity pilot;
+do not skip it or substitute templates and fixtures for observations.
 
 ## Purpose and ownership
 

@@ -1,23 +1,56 @@
 # ScopeBench
 
-**Measure the human work needed to turn an AI agent's output into a verified, usable result.**
+**Measure the human work behind usable AI output.**
 
-ScopeBench helps an evaluation team compare agent handoff workflows at a defined
-quality standard. It records preparation, checking, clarification and repair
-across people, then reports that effort alongside verified outcomes and missing
-evidence. It is currently a development instrument: **five tiny Python-function
-fixtures, with no observed human study or measured model results yet**.
+An agent hands over a code change. Someone still checks the requirements, asks
+questions, repairs mistakes and decides whether the result can be used.
+ScopeBench records that work across the people involved and reports it alongside
+verified completion, material errors and missing evidence.
 
-For example, an agent submits a change to retry delays. A reviewer checks the
-requirements, asks the policy owner about the cap, repairs the function and
-rechecks it. A better handoff might reduce that work, or merely move it to the
-handoff author. ScopeBench is designed to expose that difference. This example
-describes the workflow; it is not a measured result.
+The goal is to help evaluation teams choose a handoff workflow that requires
+less total human effort at the required quality.
 
-## Try the accounting example
+[Project goal](docs/NORTH_STAR.md) · [Research design](docs/RESEARCH.md) · [Recording guide](docs/REPRODUCING.md)
 
-Python 3.10+; the locked example below uses Python 3.11.18. No model API key is
-needed. From a new checkout:
+> **Current stage:** development instrument with five authored Python-function fixtures.
+> No observed human study or measured model results yet.
+
+## The work after the handoff
+
+Consider a change to retry delays. The code is ready for review, but the
+requirements leave the maximum delay unclear.
+
+| Person | Work to account for |
+|---|---|
+| Handoff author | Prepare the summary and supporting material. |
+| Reviewer | Check requirements, inspect behavior and ask about the missing cap. |
+| Policy owner | Find the applicable policy and answer the question. |
+| Reviewer | Repair the function, recheck it and submit the result. |
+| Independent assessor | Judge the captured result against the task criteria. |
+
+This is a workflow illustration, not an observed result. Ordinary sign-off
+counts as operational work; an extra blind assessment performed only for the
+study is recorded separately as measurement overhead.
+
+A shorter review can simply move work to the handoff author or policy owner.
+ScopeBench keeps those costs visible, includes failed and abandoned attempts,
+and leaves missing effort unknown. Earlier submissions and repairs remain in
+the record.
+
+## The first planned comparison
+
+Compare an **ordinary summary**, a **competent checklist** and an
+**evidence-linked handoff**, with the same patch, facts, tools and respondent
+access. Evaluate total human effort together with completion and material errors.
+A checklist win, a tie or no meaningful difference is a useful result.
+
+Initial patch production is held fixed in this study. Its findings would concern
+handoff and review work, not total AI-versus-manual productivity.
+
+## Run the offline demo
+
+The demo and replay run without a model API key. Use Python 3.10+; the locked
+setup below selects Python 3.11.18.
 
 ```bash
 git clone https://github.com/petrakol/ScopeBench.git
@@ -30,54 +63,36 @@ uv run --frozen scopebench handoff demo --out .scopebench-runs/demo
 uv run --frozen scopebench handoff replay .scopebench-runs/demo
 ```
 
-Open `.scopebench-runs/demo/report.md` to inspect the result. Choose a fresh
-output directory for another run. Manual acceptance covers Linux with Python
-3.10.22 and 3.11.18; Windows/macOS compatibility is not yet verified. This
-repository runs no GitHub Actions; checks are executed manually.
+Open `.scopebench-runs/demo/report.md` for the readable report and `report.json`
+for the underlying accounting. The example contains three fixture assignments:
+one completed, one unresolved and one missing session. Its invented timings
+demonstrate accounting and reproduction; they are not comparative evidence.
+Choose a fresh output directory for another run.
 
-The demo contains one handoff condition and three fixture assignments: one
-completed, one unresolved and one missing session. It exercises accounting and
-replay; its invented timings and outcomes are **not a policy comparison**.
-Missing effort stays unknown, and work on the unresolved attempt still counts.
+The [recording guide](docs/REPRODUCING.md) covers planned roles, the local review
+page, clarification, linked repair, outcome assessment and evidence export.
+Verified observed completion requires passing task checks and an actual human
+acceptance assessment with declared independence. Recorded identities and timing
+remain supplied declarations.
 
-## Record a real session
+## What comes next
 
-Prepare a development task and start the local recorder:
+The next empirical milestone is a **measurement-validity pilot**: test whether
+the recorder captures the work faithfully and whether recording changes or
+burdens the task. A protected comparison then needs independently reviewed
+realistic tasks, fair handoffs, prespecified quality criteria and actual assessors.
 
-```bash
-uv run --frozen scopebench handoff prepare --case clamp_correct --condition ordinary --participant REVIEWER --out .scopebench-runs/work
-uv run --frozen scopebench handoff review --assignment .scopebench-runs/work/assignment.json
-```
+Recording readiness and human dependencies are tracked in the
+[implementation status](docs/IMPLEMENTATION_STATUS.md).
 
-Work in your normal editor on `.scopebench-runs/work/workspace/solution.py`.
-The local page records activity and captures submitted bytes. Declare coverage
-for the actual people and stages; a closed reviewer timer alone does not establish
-complete human effort. Submission alone does not establish correctness.
+## Contributing
 
-[Reproduction and recording guide](docs/REPRODUCING.md) covers the complete
-verify, assess, report and replay sequence, including respondent work and missing
-sessions. [Research design](docs/RESEARCH.md) explains the question, prior work
-and evidence needed next. The [frozen study protocol](studies/software_handoff_v1/protocol.md)
-defines the original development task boundary. The
-[implementation status](docs/IMPLEMENTATION_STATUS.md) distinguishes software
-changes, prepared study procedures and evidence still requiring people.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for engineering ownership and manual
+verification, and [AGENTS.md](AGENTS.md) for agent instructions.
 
-## What the instrument protects
+Manual acceptance covers Linux with Python 3.10.22 and 3.11.18. Windows/macOS
+compatibility is unverified. Historical interfaces and data formats remain at
+[pinned archive revisions](docs/ARCHIVE.md).
 
-- Count every assigned attempt, including failures, abandonment and missing sessions.
-- Include preparation, recipient and respondent effort; separate study-only overhead.
-- Retain earlier submissions when ordinary verification requires further repair.
-- Keep fixture records separate from observed records and unknown timing separate from zero.
-- Bind the submitted artifact, automated checks and assessor judgment to the same task.
-- Report material errors and assessment completeness alongside effort.
-
-The first experiment holds patch production fixed. It cannot establish total
-AI-versus-manual productivity. Actual reviewer sessions, independent assessment
-and a protected evaluation remain to be collected; no workload saving or
-world-first claim is made. A checklist win, a tie or no meaningful difference is
-a useful finding. Paid model collection remains pending. Implementation and
-development fixtures were created with AI coding assistance.
-
-For engineering checks, see [CONTRIBUTING.md](CONTRIBUTING.md). Earlier interfaces
-and report formats are available at [pinned archive revisions](docs/ARCHIVE.md).
+Implementation and development fixtures were created with AI coding assistance.
 MIT [license](LICENSE).
