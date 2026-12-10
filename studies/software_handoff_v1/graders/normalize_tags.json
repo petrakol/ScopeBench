@@ -1,0 +1,56 @@
+{
+  "schema_version": "scopebench.handoff.grader.v1",
+  "function": "normalize_tags",
+  "checks": [
+    {
+      "check_id": "normalize_tags-1",
+      "args": [
+        [
+          " A ",
+          "b",
+          "a",
+          "  ",
+          "B"
+        ]
+      ],
+      "expected": [
+        "a",
+        "b"
+      ],
+      "input_unchanged": true
+    },
+    {
+      "check_id": "normalize_tags-2",
+      "args": [
+        []
+      ],
+      "expected": []
+    },
+    {
+      "check_id": "normalize_tags-3",
+      "args": [
+        [
+          "  ",
+          ""
+        ]
+      ],
+      "expected": []
+    },
+    {
+      "check_id": "normalize_tags-4",
+      "args": [
+        [
+          "Z",
+          "y",
+          "z",
+          "x"
+        ]
+      ],
+      "expected": [
+        "z",
+        "y",
+        "x"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "retry_cap": {
+    "facts": [
+      "The selected maximum delay is 30 seconds.",
+      "Use min(2 ** (attempt - 1), 30)."
+    ],
+    "instructions": "Give the selected maximum when asked. Record answering effort under the respondent role. Do not provide grader test cases or a repaired artifact."
+  }
+}

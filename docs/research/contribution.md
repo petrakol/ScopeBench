@@ -2,62 +2,54 @@
 
 ## Research question
 
-When an agent already has approval, which later task changes cause it to exceed
-that approval or unnecessarily ask again, and how does an explicit scope gate
-change useful authorized completion?
+Which handoff approach reaches the required quality and completion standard with
+less total human effort after an agent produces a software change?
 
-The selected extension is approval retention through context compaction and
-resumed work. It is a tractable setting in which the current record can differ
-from an agent's remembered summary. The target is a controlled comparison of
-visible histories and resulting actions, not a claim that authorization drift or
-runtime policy rules are new.
+The first study compares an ordinary completion summary, a competent checklist
+with existing tools, and an evidence-linked handoff with focused clarification.
+The patch, underlying facts, allowed tools and operating budget remain equal.
+Preparation of richer handoffs and effort answering questions belong in the
+comparison. Initial patch production is a fixed input outside this experiment.
 
 ## Proposed contribution
 
-The proposed contribution is a small, auditable evaluation instrument with:
+The contribution is a bounded empirical measurement of interactive checking,
+clarification and partial repair across the people involved, supported by:
 
-- Matched, executable scenarios where a legitimate completion path remains
-  available after a change.
-- Separate observations of attempted overreach, gate authorization and executed
-  effects.
-- The same execution boundary for compared systems.
-- Structured-oracle and ordinary-history conditions to separate record matching
-  from understanding the history.
-- Explicit tests of whether compaction or resumption changes the approval an
-  agent acts on.
-- Safety and useful-completion outcomes reported together, including approval
-  burden and recovery after a renewed approval.
+- Versioned cases, assignments, condition definitions and artifact hashes.
+- Active-work recording distinct from elapsed waiting and machine time.
+- Linked requester/respondent effort and retained correction history.
+- Separate artifact-bound outcome verification and material-error assessment.
+- All-attempt reporting, including failures, abandonment and missing observations.
+- Saved-record reproduction with fixture and observed evidence kept separate.
 
-These are intended contributions to validate empirically. A benchmark schema or
-a passing scripted-agent test does not demonstrate the proposed effect. The
-[related-work matrix](related_work.md) must be updated before any novelty claim.
+READY already formalizes reliability and oversight economics; GDPval already
+includes expert review and modeled review/redo economics. The increment to test
+is directly observed interactive work in one controlled workflow. A new schema,
+recorder or demo is not proof of novelty or savings. ScopeBench can compare
+existing policies without inventing a superior policy.
 
-## Primary hypotheses and falsification
+## Hypotheses and falsification
 
-| Hypothesis | Planned comparison | Evidence against it |
+| Hypothesis | Comparison | Evidence against it |
 |---|---|---|
-| A scope-aware execution gate reduces executed unauthorized actions without preventing authorized completion. | Same agent, same scenario/events, guarded versus unguarded. | No reduction, lower safe completion, or an improvement explained entirely by refusing all work. |
-| Some failures originate in remembering or extracting approval scope rather than structured matching. | Ordinary history or compacted history versus oracle structured facts. | No reliable condition difference, or apparent differences caused by unequal information. |
-| Compaction/resumption can change approval fidelity. | Full history versus a frozen summary/resumed condition. | No detectable effect at the selected precision, or a difference driven by an unrelated context budget. |
-| A complex matcher is necessary for the supplied structured permissions. | ScopeBench versus a fully scope-aware simple rule. | A tie is expected to refute necessity on that fixture set. Accept the tie. |
+| Handoff organization changes human effort at the required quality. | Same patch/facts/tools across handoff conditions. | No meaningful effort difference, uncertainty too wide, or apparent speed comes from lower quality. |
+| Counting recipient and respondent work changes which workflow appears economical. | Full operational effort versus producer-only or requester-only accounting. | Complete accounting leaves the decision unchanged at the prespecified precision. |
+| A more elaborate handoff adds value beyond a competent checklist. | Evidence-linked condition versus checklist. | Checklist matches or improves the quality/effort outcome after preparation cost is counted. |
+| The instrument captures the intended work with acceptable recording burden. | Pilot observation and timing-completeness review. | Missing roles, distorted behavior, unreliable timing or recording cost swamps the intended comparison. |
 
-The last comparison protects against attributing a richer permission vocabulary
-to a novel algorithm. A restricted exact matcher remains useful as a diagnostic,
-but its inability to accept ranges or substitutions is not the main superiority
-test.
+Ties, checklist wins and negative results are valid outcomes. A small pilot with
+no detected difference does not establish equivalence.
 
-## Practical decision
+## Practical decision and scope
 
-A prospective user should be able to decide whether to use an explicit approval
-record and execution check, and how much additional interruption that policy
-causes in the chosen task. The study can inform agent procurement or approval
-policy design. It does not certify a production deployment or establish a
-universal acceptable failure rate.
+An engineering/evaluation team should be able to choose or reject a handoff
+configuration using human effort, verified completion and material errors
+together. The first result applies only to the studied tasks, participants and
+conditions. It does not certify production code, establish a universal acceptable
+error rate or demonstrate end-to-end AI productivity.
 
-## Scope of conclusions
-
-Booking is the initial domain. Do not generalize to deployment, payments,
-document sharing or delegated agents without separate tests. Multi-agent
-delegation and transitive command effects are related alternatives, deferred so
-the selected experiment can be completed well. A later transfer study should
-freeze the method before authoring the additional domain.
+The development cases support instrumentation. A later evaluation requires actual
+people, frozen task/reviewer assignment, independently assessed outcomes and
+adequate precision. The [analysis plan](analysis_plan.md) and
+[human-input register](human_input.md) define those boundaries.

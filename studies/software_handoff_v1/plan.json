@@ -1,0 +1,31 @@
+{
+  "schema_version": "scopebench.handoff.plan.v1",
+  "study_id": "software_handoff_v1",
+  "evidence_status": "development",
+  "registration": "local_consistency_only",
+  "instrument_source_commit": null,
+  "research_question": "Which handoff reaches the predefined completion and quality requirements with less total human effort?",
+  "boundary": "Condition-specific handoff preparation through verified resolution or explicitly unresolved/abandoned attempt. The common initial patch production is excluded.",
+  "statistical_units": [
+    "task_family",
+    "reviewer"
+  ],
+  "assignment_rules": [
+    "Each reviewer sees at most one condition for the same underlying patch.",
+    "Balance conditions and experience across reviewers and task families.",
+    "Keep instrument pilot cases separate from later protected evaluation cases."
+  ],
+  "primary_measure": "Total active human minutes across all assigned attempts, evaluated jointly with verified completion and material errors.",
+  "quality_requirements": [
+    "All fixed task checks must pass.",
+    "An independent assessor examines material judgments; automatic checks alone do not establish professional acceptance.",
+    "No speed-superiority claim without the prespecified quality and completion standard."
+  ],
+  "missing_data_policy": "Missing timing is not zero. Retain all assignments; flag incomplete records and report sensitivity/exclusions with reasons.",
+  "stopping_rule": "Development pilot only. Stop on recording failures. Determine subsequent sample size from target precision and observed variability, then freeze before evaluation collection.",
+  "exclusion_policy": "Retain failures and abandoned tasks. Prespecify technical-invalid-session handling and disclose every exclusion.",
+  "analysis_method": "Report effort, completion, incorrect acceptances and unresolved attempts jointly; account for task-family and reviewer dependence.",
+  "precision_target": "Not selected for a confirmatory claim. Set after pilot variability and reviewer availability.",
+  "model_collection": "Deferred; authored development patches are not measured model outputs.",
+  "independent_review": "Pending actual people; declarations are not authenticated independence."
+}

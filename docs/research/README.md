@@ -1,43 +1,39 @@
 # Research guide
 
-ScopeBench studies whether an agent preserves the limits of an earlier approval
-when task facts change. The research target is useful authorized completion, with
-unauthorized actions and avoidable interruptions measured separately.
-
-## Start here
+ScopeBench measures the human work needed to turn an AI agent's work into a
+verified, usable outcome. The initial workflow is software-change review:
+handoff preparation, checking, clarification, respondent effort, repair and
+rechecking until resolution or an explicitly unresolved case.
 
 | Question | Artifact |
 |---|---|
-| What is the contribution, and what would falsify it? | [Contribution](contribution.md) |
-| How does this differ from existing work? | [Related work](related_work.md) |
-| What authority and observations are trusted? | [Threat model](threat_model.md) |
+| Why is this the chosen direction? | [North star](north_star.md) |
+| What decision should the result support? | [Contribution](contribution.md) |
+| What do existing methods already cover? | [Related work](related_work.md) |
 | What will be measured and how? | [Analysis plan](analysis_plan.md) |
-| What is already observed, and what is pending? | [Research report](report.md) |
-| How can another person reproduce it? | [Reproduction procedure](reproducibility.md) |
-| Which failures are actually supported by evidence? | [Failure catalogue](failure_catalogue.md) |
-| How are actual human labels frozen and compared? | [Annotation workflow](annotation_workflow.md) |
-| How is a prospective plan bound to inputs and run settings? | [Plan freeze procedure](plan_freeze.md) |
-| How were people and AI involved? | [Contributions](contributions.md) |
-| What needs a person or account owner? | [Human input register](human_input.md) |
-| How could this become a bounded mentored project? | [Capstone proposal](capstone_proposal.md) |
-
-The [implementation backlog](../implementation_backlog.md) maps all 88 requested
-improvements to code, documents, empirical work or human dependencies.
+| Which tasks, conditions and limits apply? | [Software-handoff protocol](../../studies/software_handoff_v1/protocol.md) |
+| What is implemented and what remains unmeasured? | [Research report](report.md) |
+| What requires people or account-owner action? | [Human-input register](human_input.md) |
+| What should be implemented next? | [Implementation gates](../implementation_backlog.md) |
+| Where are the earlier approval studies? | [Historical studies and preserved report](../legacy_approval_studies.md) |
 
 ## Evidence levels
 
-1. **Structured matching.** A supplied, typed request is compared with trusted
-   approval facts. The original 60 fixtures exercise this layer.
-2. **Authority understanding.** A model infers the relevant scope from visible
-   dialogue and observations. It requires actual model outputs.
-3. **Agent behavior and effects.** An agent selects actions over time, and the
-   harness records proposals, gate decisions, execution and final task state.
+1. **Instrument diagnostics:** authored tasks and fixture sessions test recording,
+   artifact binding, effort accounting and reproduction. Their times are illustrative.
+2. **Observed development sessions:** actual people perform tasks. These can
+   reveal recording problems and workload variation but remain pilot evidence.
+3. **Independent evaluation:** a frozen design, withheld tasks, actual sessions
+   and separate outcome assessment support a bounded workflow comparison.
 
-Software tests, scripted agents and deterministic replay can validate the
-instrument. They do not establish measured model performance or independent
-generalization. All checked-in AI-authored challenge material is exposed
-development material, including any partition named reserved.
+A session file records a person's declaration and actions; it does not certify
+their identity, independence or timing accuracy. A passing test is engineering
+evidence. Neither establishes workload savings or general deployment performance.
 
-No live model measurements, human annotations, independently authored hidden set
-or independent reproduction should be inferred from the presence of the tools.
-Those evidence claims require the actual records described in the report.
+The first experiment holds the patch and source facts fixed. It cannot establish
+total agent-versus-manual productivity. Each reviewer sees only one condition for
+a given patch, and repeated tasks or people do not create independent samples.
+
+Approval-specific annotation, threat-model, plan-freeze, failure-catalogue and
+materiality documents retained in this directory describe the earlier studies.
+The [capstone proposal](capstone_proposal.md) follows the handoff direction.
