@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scopebench.cli import main
+from scopebench.handoffs.study import prepare_assignment
 from scripts.check_wheel import verify_inventory
 
 
@@ -28,6 +29,30 @@ def test_unknown_command_is_rejected():
     with pytest.raises(SystemExit) as result:
         main(["unknown-workflow"])
     assert result.value.code == 2
+
+
+def test_verification_reports_a_nonobject_session_cleanly(tmp_path, capsys):
+    work = tmp_path / "work"
+    prepare_assignment(None, "clamp_correct", "ordinary", "reviewer", work)
+    session = work / "session.json"
+    session.write_text("null")
+    output = tmp_path / "checks.json"
+    with pytest.raises(SystemExit) as result:
+        main(
+            [
+                "handoff",
+                "verify",
+                "--assignment",
+                str(work / "assignment.json"),
+                "--session",
+                str(session),
+                "--out",
+                str(output),
+            ]
+        )
+    assert result.value.code == 2
+    assert "session input must be a JSON object" in capsys.readouterr().err
+    assert not output.exists()
 
 
 @pytest.fixture

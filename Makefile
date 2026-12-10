@@ -1,8 +1,11 @@
-.PHONY: check lint format format-check test typecheck audit demo validate-study wheel-check
+.PHONY: check static lint format format-check test typecheck audit demo validate-study wheel-check
 
 DEMO_OUT ?= handoff-demo
+TEST_ARGS ?=
 
-check: lint format-check typecheck test validate-study
+check: static test validate-study
+
+static: lint format-check typecheck
 
 lint:
 	uv run --frozen --extra dev python -m ruff check scopebench scripts tests
@@ -14,7 +17,7 @@ format-check:
 	uv run --frozen --extra dev python -m ruff format --check scopebench scripts tests
 
 test:
-	uv run --frozen --extra dev python -m pytest -q
+	uv run --frozen --extra dev python -m pytest -q $(TEST_ARGS)
 
 typecheck:
 	uv run --frozen --extra dev python -m mypy scopebench

@@ -1,4 +1,4 @@
-# ScopeBench 0.6.1
+# ScopeBench 0.6.2
 
 The reviewer-facing tree now has one quickstart, one research design and one
 complete reproduction/recording guide. Overlapping application drafts, owner
@@ -23,3 +23,8 @@ This maintenance revision removes duplicate package inventories and unused setup
 and release text. Wheel checks compare packaged study bytes with the frozen source
 manifest. Report and manifest v2 remain unchanged; existing v2 reports still replay
 against the same analysis code.
+
+Engineering instructions now live in `AGENTS.md`, with contract-based test
+selection available through Make. Session persistence uses the shared strict JSON
+reader, and real loopback HTTP tests cover transport and authorization. These
+changes do not alter valid session, report or frozen-study formats.

@@ -19,6 +19,7 @@ from scopebench.handoffs.records import (
     parse_session,
     snapshot,
 )
+from scopebench.handoffs.study import read_json
 
 
 @contextmanager
@@ -107,7 +108,10 @@ class Recorder:
         return cls(target)
 
     def _load(self) -> Session:
-        return parse_session(json.loads(self.path.read_text(encoding="utf-8")))
+        value = read_json(self.path)
+        if not isinstance(value, dict):
+            raise ValueError("session input must be a JSON object")
+        return parse_session(value)
 
     def snapshot(self) -> dict[str, Any]:
         return snapshot(self._load())
