@@ -1,84 +1,64 @@
 # Contributing to ScopeBench
 
-Thanks for contributing.
+ScopeBench measures human checking, clarification and repair through a verified
+software handoff. Keep changes tied to recording that work, establishing the
+outcome, making comparisons fair or reproducing evidence.
 
 ## Development setup
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -U pip
-pip install -e ".[dev]"
-```
-
-## Local quality gates
-
-Run the same checks used in CI before opening a PR:
+Use the committed lock instead of resolving a different environment:
 
 ```bash
-ruff check .
-ruff format --check .
-mypy scopebench
-pytest -q
-pytest --cov=scopebench --cov-report=term-missing
+python -m pip install uv==0.13.13
+uv sync --frozen --extra dev --python 3.11.18
 ```
 
-## Pre-commit hooks
+CI also checks Python 3.10.22. Record the runtime used for collected evidence.
 
-Install and run pre-commit locally:
+## Quality checks
 
 ```bash
-pre-commit install
-pre-commit run --all-files
+make lint
+uv run --frozen --extra dev python -m ruff format --check scopebench scripts tests
+make typecheck
+make test
+make validate-study
+make wheel-check
+make audit
 ```
 
-Configured hooks:
+The wheel check installs the package outside this checkout, validates the frozen
+study, prepares a task, and reproduces an offline fixture report. It also checks
+that the retired toolkit and its data have not returned to the package.
 
-- `ruff` + `ruff-format`
-- `check-yaml`
-- `end-of-file-fixer`
-- `trailing-whitespace`
-- `check-added-large-files`
+`make format` formats application code, scripts and tests. **Do not format,
+repair or regenerate frozen study inputs as an incidental cleanup.** Candidate
+patches intentionally include defects; their exact bytes are bound by
+`freeze_manifest.json`. Changes to study material need an explicit versioned
+study change and review, not merely an updated hash.
 
-## Test markers
-
-Use pytest markers to focus local runs:
-
-- `unit` for fast, isolated tests
-- `integration` for cross-module behavior
-- `slow` for longer-running checks
-
-Examples:
+## Pre-commit
 
 ```bash
-pytest -q -m unit
-pytest -q -m "not slow"
+make precommit-install
+make precommit-run
 ```
 
-## Useful commands
+Hooks exclude `studies/` so they cannot silently modify frozen candidates or
+data. The study validator in CI checks those resources separately.
 
-- `make setup` — install package with dev dependencies
-- `make lint` — run Ruff lint
-- `make format` — format code with Ruff
-- `make typecheck` — run mypy on `scopebench/`
-- `make test` — run tests
-- `make audit` — run `pip-audit`
-- `make otel-replay` — replay examples with optional OTel console spans
+## Working with records
 
-## CI and automation
+- Keep fixture and observed sessions separate. A fixture replay is not a human
+  measurement.
+- Count failed, abandoned and missing attempts; retain preparation and respondent
+  work.
+- Use a new result directory for each report. Preserve original events and add
+  corrections with reasons.
+- Keep independent human assessment separate from automatic task checks.
+- Never commit credentials or publish participant records without permission.
 
-- CI runs lint, format checks, tests, packaging smoke test, and mypy.
-- Dependency audits run in CI via `pip-audit`.
-- Dependabot is configured for Python and GitHub Actions updates.
-- PRs use a template that captures problem, approach, validation, risk, and rollback.
-
-## Documentation
-
-- Start from `docs/README.md` for a map of all guides.
-- Keep documentation updates alongside behavior changes when possible (CLI flags, API payloads, templates, or policy semantics).
-- For architecture-impacting changes, add or update an ADR in `docs/adr/`.
-
-## ADRs
-
-Use `docs/adr/template.md` for changes that affect architecture, policy thresholds,
-scoring semantics, or telemetry contracts.
+Run `scopebench handoff --help` for current commands. The
+[research guide](docs/research/README.md) describes the protocol, limitations and
+human dependencies. The [archive](docs/legacy_approval_studies.md) links to the
+retired toolkit at its preserved source revision.

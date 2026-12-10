@@ -1,32 +1,38 @@
-.PHONY: setup lint format test typecheck audit precommit-install precommit-run demo otel-replay
+.PHONY: setup lint format test typecheck audit precommit-install precommit-run demo validate-study wheel-check
 
 setup:
-	python -m pip install -U pip
-	python -m pip install -e ".[dev]"
+	python -m pip install uv==0.13.13
+	uv sync --frozen --extra dev
 
 lint:
-	ruff check .
+	uv run --frozen --extra dev python -m ruff check scopebench scripts tests
 
 format:
-	ruff format .
+	uv run --frozen --extra dev python -m ruff format scopebench scripts tests
 
 test:
-	pytest -q
+	uv run --frozen --extra dev python -m pytest -q
 
 typecheck:
-	mypy scopebench
+	uv run --frozen --extra dev python -m mypy scopebench
 
 audit:
-	pip-audit
+	uv export --quiet --locked --no-dev --no-emit-project --format requirements.txt --output-file /tmp/scopebench-runtime-requirements.txt
+	uv run --frozen --extra dev python -m pip_audit --require-hashes --disable-pip -r /tmp/scopebench-runtime-requirements.txt
 
 precommit-install:
-	pre-commit install
+	uv run --frozen --extra dev pre-commit install
 
 precommit-run:
-	pre-commit run --all-files
+	uv run --frozen --extra dev pre-commit run --all-files
 
 demo:
-	scopebench quickstart
+	uv run --frozen scopebench handoff demo --out handoff-demo
+	uv run --frozen scopebench handoff replay handoff-demo
 
-otel-replay:
-	python scripts/replay_examples.py --enable-console
+validate-study:
+	uv run --frozen scopebench handoff validate-study
+
+wheel-check:
+	uv run --frozen --extra dev python -m pip wheel . --no-deps --wheel-dir dist
+	uv run --frozen --extra dev python scripts/check_wheel.py dist/scopebench-*.whl

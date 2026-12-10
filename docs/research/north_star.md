@@ -44,4 +44,4 @@ and quality. A checklist winning or no meaningful difference is a valid result.
 
 Every new repository change should help capture human work, establish the usable
 outcome, make the comparison fair or reproduce the evidence. The earlier approval
-studies remain [historical studies](../legacy_approval_studies.md).
+studies are available through the [archive](../legacy_approval_studies.md).

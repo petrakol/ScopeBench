@@ -72,16 +72,9 @@ remain pending until the human evidence exists.
 
 ## Historical studies
 
-The original approval studies still have a separate deterministic verifier:
-
-```bash
-python scripts/verify_research_artifacts.py
-```
-
-Its pass establishes artifact consistency for those studies, not new workload
-evidence. See [historical studies](../legacy_approval_studies.md) for commands and
-the preserved report. Approval-specific plan-freeze and annotation procedures
-remain historical procedures, not the human-handoff protocol.
+The approval studies and their verifier are retired from the current package.
+Use the [pinned archive revision](../legacy_approval_studies.md) to reproduce
+their historical results. Those diagnostics are not human-workload evidence.
 
 ## Independent reproduction record
 

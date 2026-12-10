@@ -15,7 +15,7 @@ rechecking until resolution or an explicitly unresolved case.
 | What is implemented and what remains unmeasured? | [Research report](report.md) |
 | What requires people or account-owner action? | [Human-input register](human_input.md) |
 | What should be implemented next? | [Implementation gates](../implementation_backlog.md) |
-| Where are the earlier approval studies? | [Historical studies and preserved report](../legacy_approval_studies.md) |
+| Where are the retired toolkit and earlier results? | [Pinned archive](../legacy_approval_studies.md) |
 
 ## Evidence levels
 
@@ -34,6 +34,6 @@ The first experiment holds the patch and source facts fixed. It cannot establish
 total agent-versus-manual productivity. Each reviewer sees only one condition for
 a given patch, and repeated tasks or people do not create independent samples.
 
-Approval-specific annotation, threat-model, plan-freeze, failure-catalogue and
-materiality documents retained in this directory describe the earlier studies.
-The [capstone proposal](capstone_proposal.md) follows the handoff direction.
+The superseded toolkit and its procedures are available at the pinned archive
+revision, outside the current runtime. The [capstone proposal](capstone_proposal.md)
+follows the handoff direction.
