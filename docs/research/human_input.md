@@ -30,6 +30,6 @@ set. A real observed pilot can validate recording usability without establishing
 a population effect. An assessor can declare independence without the software
 authenticating it. Preserve those distinctions when status changes.
 
-Historical approval annotation and user-materiality procedures remain available
-for those studies; they are not prerequisites for declaring the new human study
-complete or substitutes for task performance and outcome assessment.
+Historical approval procedures remain available through the
+[archive](../legacy_approval_studies.md). They are not shipped in the current
+package and cannot substitute for task performance and outcome assessment.

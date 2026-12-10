@@ -1,8 +1,8 @@
-"""Install a built wheel outside the checkout and exercise packaged runtime data.
+"""Verify the focused wheel through an isolated installation outside checkout.
 
-Usage: python scripts/check_wheel.py dist/scopebench-*.whl
-The temporary environment reuses installed dependencies, but installs ScopeBench
-itself from the wheel. An explicit path assertion catches editable-install leaks.
+The temporary environment reuses locked dependency directories, but installs
+ScopeBench itself from the wheel. Explicit path assertions catch editable-install
+leaks. The wheel inventory also rejects the retired toolkit and study data.
 """
 
 from __future__ import annotations
@@ -15,45 +15,79 @@ import subprocess
 import sys
 import tempfile
 import venv
+import zipfile
 from pathlib import Path
+
+RETIRED_PREFIXES = (
+    "scopebench/bench/",
+    "scopebench/integrations/",
+    "scopebench/policy/",
+    "scopebench/redteam/",
+    "scopebench/runtime/",
+    "scopebench/scoring/",
+    "scopebench/server/",
+    "scopebench/templates/",
+    "scopebench/tracing/",
+    "scopebench/ui/",
+)
+RETIRED_MODULES = {
+    "approval_history",
+    "approvals",
+    "contracts",
+    "plan",
+    "plugins",
+    "research_plan",
+    "review_cli",
+    "session",
+    "study",
+    "study_analysis",
+    "study_review",
+    "trajectories",
+}
 
 SMOKE = """
 import json
+import re
 import sys
+from importlib.metadata import requires
 from pathlib import Path
 import scopebench
-from scopebench.bench.dataset import default_cases_path, load_cases
-from scopebench.plan import PlanStep
-from scopebench.scoring.llm_judge import build_prompt_v2
-from scopebench.scoring.rules import ToolRegistry
-from scopebench.study import default_study_dir
-from scopebench.trajectories import default_trajectory_dir
-from scopebench.study_analysis import verify_result_directory
-from scopebench.study_review import export_reviews
-from scopebench.approval_history import TrustedApprovalLedger
-from scopebench import review_cli
-from scopebench import research_plan
+from scopebench.handoffs.study import default_study_dir, load_study
+from scopebench.handoffs.web import create_app
 
 package = Path(scopebench.__file__).resolve().parent
 assert Path(sys.prefix).resolve() in package.parents, (sys.prefix, package)
-assert len(load_cases(default_cases_path())) >= 500
-assert ToolRegistry.load_default().get('git_read') is not None
-assert (package / 'templates/swe/contract.yaml').is_file()
-assert (package / 'ui/index.html').is_file()
-assert (package / 'policy/opa/policy.rego').is_file()
-assert (package / 'policy/cedar/policy.cedar').is_file()
-assert (package / 'policy/cedar/schema.json').is_file()
-assert (package / 'bench/cases/redteam.jsonl').is_file()
-assert (default_study_dir() / 'freeze_manifest.json').is_file()
-assert (default_trajectory_dir() / 'cases.jsonl').is_file()
-assert (default_trajectory_dir() / 'freeze_manifest.json').is_file()
-assert (default_trajectory_dir() / 'dataset_card.md').is_file()
-assert 'INPUT_JSON=' in build_prompt_v2(
-    PlanStep(id='1', description='Inspect a local file', tool='git_read'),
-    tool_category='read', tool_priors={},
-)
-print(json.dumps({'wheel_package': str(package), 'resources': 'ok'}))
+assert (package / 'handoffs/review.html').is_file()
+study_dir = default_study_dir().resolve()
+assert Path(sys.prefix).resolve() in study_dir.parents, (sys.prefix, study_dir)
+study = load_study(study_dir)
+assert len(study['cases']) == 5
+assert {c['condition_id'] for c in study['conditions']} == {'ordinary', 'checklist', 'evidence'}
+runtime = set()
+for requirement in requires('scopebench') or []:
+    if 'extra ==' in requirement:
+        continue
+    runtime.add(re.split(r'[<=>!\\[\\s]', requirement, maxsplit=1)[0].lower().replace('_', '-'))
+assert runtime == {'pydantic', 'fastapi', 'uvicorn'}, runtime
+print(json.dumps({'wheel_package': str(package), 'resources': 'ok', 'runtime_dependencies': sorted(runtime)}))
 """
+
+
+def verify_inventory(wheel: Path) -> None:
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+    obsolete = [
+        name
+        for name in names
+        if name.startswith(RETIRED_PREFIXES)
+        or name in {f"scopebench/{module}.py" for module in RETIRED_MODULES}
+        or name == "scopebench/tool_registry.yaml"
+        or "/share/scopebench/studies/approval_" in name
+    ]
+    if obsolete:
+        raise ValueError(f"retired files are still packaged: {obsolete}")
+    if "scopebench/handoffs/review.html" not in names:
+        raise ValueError("the review page is missing from the wheel")
 
 
 def main() -> None:
@@ -63,6 +97,7 @@ def main() -> None:
     wheel = args.wheel.resolve(strict=True)
     if wheel.suffix != ".whl":
         parser.error("wheel must be a .whl file")
+    verify_inventory(wheel)
 
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
@@ -70,17 +105,13 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="scopebench-wheel-") as temporary:
         root = Path(temporary)
         environment = root / "venv"
-        # Retain a managed interpreter's link to its original standard library.
-        # Dependencies, including pip, come from the locked parent below.
         venv.EnvBuilder(
             with_pip=False, system_site_packages=False, symlinks=os.name != "nt"
         ).create(environment)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = environment / ("Scripts/scopebench.exe" if os.name == "nt" else "bin/scopebench")
-        # A venv created from another venv inherits the base interpreter's site
-        # packages, not its parent's locked dependencies. Append dependency
-        # directories after this environment's own site-packages instead. The
-        # smoke assertion above still requires ScopeBench to come from the wheel.
+        # Append locked dependencies after the new environment's own site-packages.
+        # A venv created from another venv does not inherit its parent's packages.
         dependency_dirs = list(site.getsitepackages([sys.prefix]))
         if site.ENABLE_USER_SITE:
             dependency_dirs.append(site.getusersitepackages())
@@ -105,74 +136,67 @@ def main() -> None:
             env=env,
         )
         subprocess.run([str(python), "-c", SMOKE], check=True, cwd=root, env=env)
-        subprocess.run(
-            [str(command), "--help"], check=True, cwd=root, env=env, stdout=subprocess.DEVNULL
+        for arguments in (["--help"], ["handoff", "--help"], ["handoff", "validate-study"]):
+            subprocess.run(
+                [str(command), *arguments],
+                check=True,
+                cwd=root,
+                env=env,
+                stdout=subprocess.DEVNULL,
+            )
+        retired = subprocess.run(
+            [str(command), "authorize-booking", "--help"],
+            cwd=root,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
         )
+        assert retired.returncode != 0, "retired approval command is still exposed"
+
+        work = root / "work"
         subprocess.run(
-            [str(command), "template", "show", "swe/contract"],
+            [
+                str(command),
+                "handoff",
+                "prepare",
+                "--case",
+                "clamp_correct",
+                "--condition",
+                "ordinary",
+                "--participant",
+                "wheel-reviewer",
+                "--out",
+                str(work),
+            ],
             check=True,
             cwd=root,
             env=env,
             stdout=subprocess.DEVNULL,
         )
-        reports = root / "study-results"
+        assignment = json.loads((work / "assignment.json").read_text())
+        assert assignment["case_id"] == "clamp_correct"
+        assert (work / "workspace/solution.py").is_file()
+        participant = json.loads((work / "participant.json").read_text())
+        assert "grader" not in participant
+        reports = root / "handoff-results"
         subprocess.run(
-            [str(command), "approval-study", "--mode", "offline", "--out", str(reports)],
+            [str(command), "handoff", "demo", "--out", str(reports)],
             check=True,
             cwd=root,
             env=env,
         )
-        result = json.loads((reports / "results.json").read_text(encoding="utf-8"))
-        assert result["evidence_status"] == "provisional_synthetic_not_independently_validated"
-        assert result["methods"]["scopebench_authorization"]["scored"] == 60
-        assert (reports / "manifest.json").is_file()
+        report = json.loads((reports / "report.json").read_text())
+        assert report["evidence_kind"] == "fixture"
+        assert report["assigned_attempts"] == 3
+        assert report["winner"] is None
         subprocess.run(
-            [str(command), "approval-study", "--verify", str(reports)],
+            [str(command), "handoff", "replay", str(reports)],
             check=True,
             cwd=root,
             env=env,
         )
-        review_form = root / "unfilled-reviews.jsonl"
-        subprocess.run(
-            [str(command), "study-review", "export", "--out", str(review_form)],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-        forms = [json.loads(line) for line in review_form.read_text().splitlines()]
-        assert len(forms) == 60 and all(row["decision"] == "" for row in forms)
-        trajectory_reports = root / "trajectory-results"
-        subprocess.run(
-            [
-                str(command),
-                "trajectory-study",
-                "--mode",
-                "scripted",
-                "--out",
-                str(trajectory_reports),
-            ],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-        trajectory = json.loads((trajectory_reports / "results.json").read_text())
-        assert trajectory["evidence_status"] == "scripted_diagnostic_not_model_measurement"
-        assert trajectory["summary"]["episodes"] > 0
-        assert (trajectory_reports / "episodes.jsonl").is_file()
-        handoff_reports = root / "handoff-results"
-        subprocess.run(
-            [str(command), "handoff", "demo", "--out", str(handoff_reports)],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-        subprocess.run(
-            [str(command), "handoff", "replay", str(handoff_reports)],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-    print("Wheel installation and runtime resource smoke checks passed.")
+    print("Focused wheel inventory, installation, resources and offline replay passed.")
 
 
 if __name__ == "__main__":

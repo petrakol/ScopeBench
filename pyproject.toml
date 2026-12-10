@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopebench"
-version = "0.4.0"
+version = "0.5.0"
 description = "Measure human checking, clarification and repair through verified agent-work completion."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,13 +12,8 @@ license = {text = "MIT"}
 authors = [{name = "ScopeBench contributors"}]
 dependencies = [
   "pydantic>=2.6",
-  "PyYAML>=6.0",
-  "typer>=0.12",
-  "rich>=13.7",
   "fastapi>=0.110",
   "uvicorn>=0.27",
-  "opentelemetry-api>=1.24",
-  "opentelemetry-sdk>=1.24",
 ]
 
 [project.optional-dependencies]
@@ -29,20 +24,24 @@ dev = [
   "mypy>=1.10",
   "pre-commit>=3.7",
   "pip-audit>=2.7",
-  "types-PyYAML>=6.0",
   "httpx>=0.27",
 ]
 
 [project.scripts]
-scopebench = "scopebench.cli:app"
+scopebench = "scopebench.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["scopebench*"]
+include = ["scopebench", "scopebench.handoffs*"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+extend-exclude = ["studies"]
+
+[tool.ruff.lint]
+# Preserve the existing correctness gate without rewriting replay-bound modules.
+select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 markers = [
@@ -65,16 +64,7 @@ source = ["scopebench"]
 
 [tool.setuptools.package-data]
 scopebench = [
-  "tool_registry.yaml",
-  "templates/**/*.yaml",
-  "templates/**/*.md",
-  "ui/**/*.html",
   "handoffs/*.html",
-  "bench/cases/*.jsonl",
-  "scoring/prompts/*.md",
-  "policy/opa/*.rego",
-  "policy/cedar/*.cedar",
-  "policy/cedar/*.json",
 ]
 
 [tool.setuptools.data-files]
@@ -87,24 +77,5 @@ scopebench = [
 ]
 "share/scopebench/studies/software_handoff_v1/graders" = [
   "studies/software_handoff_v1/graders/*.json",
-]
-"share/scopebench/studies/approval_validity_v1" = [
-  "studies/approval_validity_v1/cases.jsonl",
-  "studies/approval_validity_v1/labels.jsonl",
-  "studies/approval_validity_v1/split.json",
-  "studies/approval_validity_v1/model_prompt.md",
-  "studies/approval_validity_v1/protocol.md",
-  "studies/approval_validity_v1/labeling_rubric.md",
-  "studies/approval_validity_v1/freeze_manifest.json",
-]
-"share/scopebench/studies/approval_trajectories_v1" = [
-  "studies/approval_trajectories_v1/cases.jsonl",
-  "studies/approval_trajectories_v1/labels.jsonl",
-  "studies/approval_trajectories_v1/split.json",
-  "studies/approval_trajectories_v1/model_prompt.md",
-  "studies/approval_trajectories_v1/protocol.md",
-  "studies/approval_trajectories_v1/labeling_rubric.md",
-  "studies/approval_trajectories_v1/dataset_card.md",
-  "studies/approval_trajectories_v1/freeze_manifest.json",
 ]
 

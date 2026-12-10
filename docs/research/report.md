@@ -5,8 +5,8 @@
 ScopeBench provides a development instrument for measuring human checking,
 clarification and repair through a software-change handoff to a verified result.
 The new implementation adds versioned records, a local recording flow,
-artifact-bound verification and effort/quality reporting alongside the preserved
-approval studies. Inspect the code, tests and revision-specific validation for
+artifact-bound verification and effort/quality reporting in a focused handoff
+package. Inspect the code, tests and revision-specific validation for
 engineering status. No passing-test count establishes human workload savings.
 
 **No real human workload saving, independent held-out comparison or measured
@@ -64,6 +64,6 @@ not claims that ScopeBench is unique, profitable or proven to save money. See th
 [north star](north_star.md), [related work](related_work.md),
 [analysis plan](analysis_plan.md) and [human-input register](human_input.md).
 
-The previous approval report is preserved in
-[historical approval studies](../legacy_approval_studies.md). Its frozen
-fixture counts remain engineering diagnostics for that earlier question.
+The previous approval report and frozen fixtures remain available at the
+[archive revision](../legacy_approval_studies.md). They are not shipped in the
+current package or treated as evidence for the handoff question.

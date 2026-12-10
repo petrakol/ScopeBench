@@ -107,18 +107,18 @@ The owner will arrange independent reviewers later and has kept paid model
 collection pending. The [human-input register](docs/research/human_input.md)
 tracks those dependencies without treating prepared tooling as evidence.
 
-## Existing studies and verification
+## Development and earlier versions
 
-The original approval-validity and simulated booking studies remain available,
-with frozen results and compatibility tests. Their approval counters and
-simulated clocks do not measure human handoff effort. See
-[historical approval studies](docs/legacy_approval_studies.md) and the
-[legacy toolkit reference](docs/toolkit_reference.md).
+Version 0.5.0 removes the superseded approval, policy and plan-risk toolkit.
+The current package contains the handoff instrument and its study resources.
+Old commands and imports are intentionally retired; their last compatible source
+and original results remain in the [archive](docs/legacy_approval_studies.md).
+The `scopebench handoff …` interface and handoff study paths are retained.
 
 ```bash
 python -m pip install -e ".[dev]"
 python -m pytest -q
-python scripts/verify_research_artifacts.py
+scopebench handoff validate-study
 ```
 
 Local validation and hosted CI are separate evidence. Hosted jobs have previously

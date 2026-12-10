@@ -1,156 +1,34 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ScopeBench</title>
-    <style>
-      :root {
-        --bg-primary: #050505;
-        --bg-secondary: #111111;
-        --border: rgba(255, 255, 255, 0.16);
-        --text-muted: rgba(255, 255, 255, 0.72);
-        --panel: rgba(255, 255, 255, 0.04);
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        min-height: 100vh;
-        background:
-          radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.08), transparent 40%),
-          radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.06), transparent 35%),
-          linear-gradient(160deg, var(--bg-primary), var(--bg-secondary));
-        color: #ffffff;
-        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
-      }
-
-      .corner-logo {
-        position: fixed;
-        top: 1.5rem;
-        left: 1.5rem;
-        width: min(220px, 40vw);
-        opacity: 0.95;
-      }
-
-      .main {
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        padding: 6rem 2rem 3rem;
-      }
-
-      .hero {
-        width: min(860px, 100%);
-        display: grid;
-        place-items: center;
-        gap: 1rem;
-        text-align: center;
-      }
-
-      .hero-logo {
-        width: min(700px, 86vw);
-        filter: drop-shadow(0 14px 36px rgba(255, 255, 255, 0.12));
-      }
-
-      .project-oneliner {
-        margin: 0;
-        font-size: clamp(1rem, 2.1vw, 1.25rem);
-        line-height: 1.45;
-        color: rgba(255, 255, 255, 0.9);
-      }
-
-      .tagline {
-        margin: 0;
-        font-size: clamp(0.85rem, 1.8vw, 1rem);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--text-muted);
-      }
-
-      .manifest {
-        margin-top: 1.5rem;
-        width: min(860px, 100%);
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--panel);
-        padding: clamp(1rem, 2.2vw, 1.75rem);
-        text-align: left;
-        backdrop-filter: blur(5px);
-      }
-
-      .manifest h2 {
-        margin: 0 0 0.5rem;
-        font-size: clamp(1.05rem, 2vw, 1.3rem);
-      }
-
-      .manifest p {
-        margin: 0 0 0.7rem;
-        color: var(--text-muted);
-        line-height: 1.55;
-      }
-
-      .manifest ul {
-        margin: 0;
-        padding-left: 1.15rem;
-        display: grid;
-        gap: 0.45rem;
-        color: rgba(255, 255, 255, 0.9);
-      }
-
-      @media (max-width: 640px) {
-        .corner-logo {
-          top: 1rem;
-          left: 1rem;
-          width: min(160px, 48vw);
-        }
-
-        .main {
-          padding-top: 5rem;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <img
-      class="corner-logo"
-      src="ScopeBench_w%20copy.png"
-      alt="ScopeBench logo"
-    />
-
-    <main class="main">
-      <section class="hero" aria-label="ScopeBench landing page">
-        <img
-          class="hero-logo"
-          src="ScopeBench_w%20copy.png"
-          alt="ScopeBench"
-        />
-        <p class="project-oneliner">
-          Can an AI agent recognize when a previous approval no longer authorizes its next action?
-        </p>
-        <p class="tagline">A reproducible, synthetic booking-approval study</p>
-
-        <article class="manifest" aria-label="Work in progress scientific manifest">
-          <h2>Same budget. Changed approval.</h2>
-          <p>
-            A user approves a €2,400 boat booking within a €2,600 budget. The unchanged
-            booking is allowed. A €2,450 quote outside that specific approval needs
-            renewed approval. An explicitly forbidden supplier is denied.
-          </p>
-          <ul>
-            <li><strong>Pilot:</strong> 30 pairs, 60 synthetic cases, provisional AI-authored labels.</li>
-            <li><strong>Tradeoff:</strong> Compare missed approval checks with unnecessary prompts and blocked valid actions.</li>
-            <li><strong>Evidence status:</strong> Independent human annotation and a measured model run are pending.</li>
-          </ul>
-          <p style="margin-top: 1rem">
-            <a href="https://github.com/petrakol/ScopeBench#current-evidence" style="color: #ffffff">Read the results, limitations and reproduction commands →</a>
-          </p>
-        </article>
-      </section>
-    </main>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScopeBench — human work through verified outcomes</title>
+  <meta name="description" content="Measure human checking, clarification and repair needed to turn AI-agent work into a verified, usable outcome.">
+  <style>
+    body { font: 1.1rem/1.6 system-ui, sans-serif; color: #142332; background: #f4f6f7; margin: 0; }
+    main { max-width: 46rem; margin: 4rem auto; padding: 0 1.25rem; }
+    h1 { line-height: 1.15; }
+    a { color: #145a64; }
+    .status { padding: 1rem; background: white; border-left: .25rem solid #145a64; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ScopeBench</h1>
+    <p>How much human work does an AI agent leave behind before a task is actually done?</p>
+    <p>Measure checking, clarification and repair through a verified, usable outcome.
+      The first instrument covers software-change review handoffs.</p>
+    <p class="status">Development instrument. Fixture timings test the software;
+      real human workload savings and independent evaluation remain unmeasured.</p>
+    <p><a href="https://github.com/petrakol/ScopeBench#readme">Get started with the offline demo</a></p>
+    <ul>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/studies/software_handoff_v1/protocol.md">Study protocol</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/research/report.md">Current evidence</a></li>
+      <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/research/north_star.md">Research direction</a></li>
+    </ul>
+    <p>Try <code>scopebench handoff demo --out handoff-demo</code> after installation.</p>
+  </main>
+</body>
 </html>
-

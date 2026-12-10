@@ -1,8 +1,8 @@
 # Implementation and evidence gates
 
 The north star is measured human work to a verified, usable outcome. Progress is
-one credible handoff study, not a feature count. The earlier 88-item approval map
-is preserved through the [historical studies](legacy_approval_studies.md).
+one credible handoff study, not a feature count. The superseded toolkit is
+available through the [archive](legacy_approval_studies.md).
 
 ## Engineering delivery
 
@@ -12,7 +12,7 @@ is preserved through the [historical studies](legacy_approval_studies.md).
 | Development cases and records | Five small tasks; versioned artifacts, assignments, condition hashes, participant/work/outcome records | Participant packs exclude declared grader inputs; wrong artifacts and mismatched records are rejected. |
 | Record actual work | Local review page, per-actor active work, pauses/recovery, clarification and retained corrections | Missing or interrupted recording stays visible; different people's concurrent work is included without overlapping one person's intervals. |
 | Verification and analysis | Artifact-bound checks, assessor records, all-attempt effort/quality report and saved-input reproduction | Failures, absent sessions and unknown timing cannot disappear from denominators or become zero. |
-| Packaging and compatibility | CLI, resources, installed-wheel smoke check and CI verification | New commands work outside the checkout; approval APIs, tests and frozen records remain supported. |
+| Packaging and compatibility | CLI, resources, installed-wheel smoke check and CI verification | Handoff commands and resources work outside the checkout; saved handoff reports remain reproducible against their recorded source. |
 
 Implementation surfaces are available in `scopebench/handoffs/` and
 `studies/software_handoff_v1/`. Their presence means prepared tooling, not
@@ -40,8 +40,9 @@ deferred and the owner will arrange reviewers later. See the
 
 ## Scope and stopping decisions
 
-Preserve the approval toolkit as historical compatible functionality. Do not add
-broad dashboards, unrelated templates, plugins or a large synthetic corpus to
+The current tree contains the handoff instrument; earlier toolkit interfaces
+are retired and archived. Do not add broad dashboards, unrelated templates,
+plugins or a large synthetic corpus to
 signal progress. Reuse an existing evaluation runtime where it supplies the task
 execution need. New work must improve measurement validity, outcome verification,
 fair comparison or reproduction.
