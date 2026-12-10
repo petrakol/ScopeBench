@@ -82,7 +82,7 @@ def verify_artifact(
     grader = read_json(grader_path)
     if grader.get("schema_version") != "scopebench.handoff.grader.v1":
         raise ValueError("unknown grader schema")
-    checks = [{"check_id": check["check_id"], "passed": False} for check in grader["checks"]]
+    checks: list[dict[str, Any]] = []
     error = None
     try:
         result = subprocess.run(

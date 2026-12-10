@@ -5,9 +5,9 @@ evidence. The [research protocol](docs/RESEARCH.md) defines the intended scope.
 
 ## Setup and checks
 
+Start with the [isolated, locked setup in README](README.md#try-the-accounting-example), then run:
+
 ```bash
-python -m pip install uv==0.13.13
-uv sync --frozen --extra dev --python 3.11.18
 make check
 make wheel-check
 make audit
@@ -16,6 +16,7 @@ make audit
 `make check` is the same lint, format, typing, test and study-validation path used
 by CI. CI also runs Python 3.10.22. The wheel check exercises the installed package
 outside the checkout. The dependency audit uses the locked runtime requirements.
+The wheel's study resources must match the source freeze manifest byte for byte.
 
 Use `make format` for application code. **Do not format or repair frozen study
 inputs incidentally.** Candidate patches include deliberate defects and their

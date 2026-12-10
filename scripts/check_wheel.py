@@ -8,6 +8,7 @@ leaks. The wheel inventory allows only the application and its frozen developmen
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import site
@@ -33,27 +34,6 @@ PACKAGE_FILES = {
         "study",
         "verification",
         "web",
-    )
-}
-STUDY_FILES = {
-    "assignments.template.json",
-    "cases.json",
-    "conditions.json",
-    "dataset_card.md",
-    "freeze_manifest.json",
-    "plan.json",
-    "protocol.md",
-    "respondent_packets.json",
-    "rubric.md",
-} | {
-    f"{directory}/{case}.{extension}"
-    for directory, extension in (("candidates", "py"), ("graders", "json"))
-    for case in (
-        "clamp_correct",
-        "normalize_tags",
-        "pagination_offset",
-        "retry_cap",
-        "stable_unique",
     )
 }
 
@@ -89,6 +69,13 @@ print(json.dumps({'wheel_package': str(package), 'resources': 'ok', 'runtime_dep
 
 
 def verify_inventory(wheel: Path) -> None:
+    manifest_path = (
+        Path(__file__).resolve().parents[1] / "studies/software_handoff_v1/freeze_manifest.json"
+    )
+    manifest_bytes = manifest_path.read_bytes()
+    study_files = json.loads(manifest_bytes)["files"] | {
+        "freeze_manifest.json": hashlib.sha256(manifest_bytes).hexdigest()
+    }
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     metadata = {name.split("/", 1)[0] for name in names if name.endswith(".dist-info/WHEEL")}
@@ -96,7 +83,7 @@ def verify_inventory(wheel: Path) -> None:
         raise ValueError("expected one ScopeBench distribution")
     distribution = next(iter(metadata)).removesuffix(".dist-info")
     study_prefix = f"{distribution}.data/data/share/scopebench/studies/software_handoff_v1/"
-    allowed = PACKAGE_FILES | {study_prefix + name for name in STUDY_FILES}
+    allowed = PACKAGE_FILES | {study_prefix + name for name in study_files}
     unexpected = {
         name
         for name in names
@@ -107,6 +94,10 @@ def verify_inventory(wheel: Path) -> None:
         raise ValueError(
             f"wheel inventory differs: unexpected={sorted(unexpected)}, missing={sorted(missing)}"
         )
+    with zipfile.ZipFile(wheel) as archive:
+        for name, expected in study_files.items():
+            if hashlib.sha256(archive.read(study_prefix + name)).hexdigest() != expected:
+                raise ValueError(f"frozen study resource differs from source: {name}")
 
 
 def main() -> None:

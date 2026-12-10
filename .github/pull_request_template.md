@@ -5,11 +5,9 @@
 - How does this change solve it?
 
 ## Validation
-- [ ] `ruff check .`
-- [ ] `ruff format --check .`
-- [ ] `pytest -q`
-- [ ] `mypy scopebench`
-- [ ] Other:
+- [ ] `make check`
+- [ ] `make wheel-check`
+- [ ] `make audit`
 
 ## Risk
 - Potential regressions or edge cases.
