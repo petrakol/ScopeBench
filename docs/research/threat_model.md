@@ -1,3 +1,8 @@
+> **Historical approval-study procedure.** This document describes the earlier
+> approval/booking research. The current handoff study starts in the
+> [research guide](README.md) and [software-handoff protocol](../../studies/software_handoff_v1/protocol.md).
+> Its content and records are not observations of human handoff effort.
+
 # Threat model and trust boundary
 
 ## Intended setting

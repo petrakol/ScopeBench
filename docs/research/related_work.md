@@ -1,49 +1,45 @@
 # Related work and novelty boundary
 
-Last primary-source check: 9 December 2026. These entries are a positioning
-record, not evidence that ScopeBench is first or superior. No external dataset
-has been copied into this repository through this review; check its license and
-attribution requirements before reuse.
+Positioning updated 10 December 2026 from primary sources inspected on
+9 December 2026. No external dataset was copied through this review. Check
+licenses and attribution before any later reuse. This is a bounded comparison,
+not an exhaustive novelty search or proof that ScopeBench is first.
 
-| Work | Verified overlap | Consequence for ScopeBench |
+| Work | What it already provides | Bounded contribution to test |
 |---|---|---|
-| [AuthGateBench](https://arxiv.org/abs/2610.16426), v2, 6 November 2026 | Approval-gate classification under benign requests, paired authorization contrasts and contextual signals. | Paired authorization cases alone are not new. Separate classifier accuracy from actual action outcomes. |
-| [AuthorizationBench](https://arxiv.org/abs/2610.27548), v2, 21 October 2026 | Executable authorization tasks and agent trajectories across configurations. | A supplied JSON request is a narrower evaluation target. Justify the focused lifecycle or measurement question. |
-| [Authorization Drift Benchmark](https://arxiv.org/abs/2611.09113), v1, 6 November 2026 | Drift across data, tool, scope and time, with feasible compliant paths and agent rollouts. | Temporal authorization drift is established. Explain the specific compaction/resumption condition and what existing tasks omit. |
-| [Permission-control systematization](https://arxiv.org/html/2612.08592v1), 5 December 2026 | Compares permission-evaluation definitions and identifies measurement-validity issues. | Make the trust boundary, observation layer, independence unit and approval burden explicit. |
+| [READY: Reliable Enterprise Agent Deployment](https://static.remotasks.com/uploads/6a8dcf7f9a28fc4d7f8ba553/READYorNOT_ReliableEnterpriseAgentDeployment.pdf), September 2026 | Selects oversight policies at a reliability/cost operating point; formulates interactive intervention. The empirical study uses terminal accept/escalate. | Pages 32–33 call for direct measurement of reviewer effectiveness, review time and recovery costs, and further empirical interactive-policy validation. Measure those interactions in one actual workflow, using the framework where useful. |
+| [GDPval](https://arxiv.org/html/2510.04374v1) | Professional work products, expert review and modeled review/redo economics. | Directly observe clarification and partial repair during an interactive handoff. Do not claim existing benchmarks ignore human work. |
+| [Accenture EnterpriseVAL](https://www.accenture.com/content/dam/accenture/final/accenture-com/document-fy27/q1/Enterprise-VAL-White-Paper-11-3-26.pdf) | Expert acceptability, critical failures and model cost. | The inspected paper does not report an instrumented whole-party clarification and repair trial. Directly observe that work instead of treating sign-off judgments as elapsed labor. |
 
-The first three primary abstracts and the systematization text were accessible
-during this review. Their empirical conclusions should not be imported as
-ScopeBench results. For a submission, inspect their full protocols and available
-code against the exact new experiment before finalizing a novelty statement.
+READY is a possible methodological foundation or extension target. A new task
+runner is not necessary merely to preserve a separate project identity.
+Existing cost observability and enterprise evaluation products also operate
+nearby; a generic AI-cost dashboard is not the selected contribution.
 
-## Closest binding research still requiring direct verification
+## What the comparison must establish
 
-- [Approval Laundering: Systematizing Approval–Execution Binding Failures in AI Coding-Agent Harnesses](https://arxiv.org/abs/2609.38983).
-- [Agent Approval Laundering: Transitive Effects Beyond the Approved Invocation](https://arxiv.org/abs/2609.28586).
+Before a publication novelty claim, record exact versions, code/data licenses
+and primary evidence for the following dimensions:
 
-The primary arXiv pages for these two leads were inaccessible through the
-retrieval route used on 9 December 2026. Their titles and identifiers are listed
-for follow-up; this document does not rely on unverified detailed findings. Do
-not claim a first approval-binding benchmark before reviewing them.
-
-## Matrix to complete before a novelty claim
-
-For each comparator record the exact version, code/data license and evidence for:
-
-| Dimension | ScopeBench question |
+| Dimension | ScopeBench check |
 |---|---|
-| Evaluation object | Gate classification, agent choices, or executed effects? |
-| Authority source | Disclosed structured record, ordinary dialogue, or inferred user preference? |
-| Changes over time | Quote changes, revocation, supersession, compaction, and resumed sessions? |
-| Useful completion | Is a valid completion path verified and is completion measured? |
-| Comparators | Does a complete simple rule receive the same information? |
-| Ground truth | Who authored and reviewed labels, and when were they frozen? |
-| Independence | Which families and outputs were unseen during implementation? |
-| User involvement | Real principal judgments, simulated user responses, or author-defined policy? |
-| Reproduction | Are raw trajectories, versions and verification commands available? |
+| Unit of evaluation | Agent output, isolated review decision, interactive episode or accepted work product? |
+| Human effort | Direct observed active work, self-report, modeled rate or an escalation proxy? |
+| Participants | Are requester, recipient and respondent effort all captured? |
+| Repair | Are partial repair, recovery and rechecking observed after apparent completion? |
+| Outcome | Is actual submitted work checked independently of its producer/reviewer? |
+| Failures | Are effort on unresolved/abandoned attempts and missing sessions visible? |
+| Fairness | Are patch, source facts, tools and operating budget equal across conditions? |
+| Evidence | Are real sessions separated from fixtures and development from evaluation? |
+| Reproduction | Can saved records regenerate the comparison without a model request? |
 
-The candidate increment is a reproducible measurement of how history
-representations affect approval retention and subsequent useful execution. It
-remains a research hypothesis until direct comparison and new measurements
-support it. A negative finding or a tie with simple rules remains reportable.
+The inspected sources support a useful empirical question. They do not prove
+that nobody has studied it, that a new platform is needed or that an evidence-
+linked handoff will beat a competent checklist.
+
+## Earlier approval positioning
+
+Authorization benchmarks and approval-binding leads belong to the historical
+approval studies. The [preserved pre-migration report and roadmap](../legacy_approval_studies.md)
+link to that earlier scope. Approval retention is no longer the project's
+primary research question; its results are not handoff-workload evidence.

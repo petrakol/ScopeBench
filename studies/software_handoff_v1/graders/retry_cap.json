@@ -1,0 +1,48 @@
+{
+  "schema_version": "scopebench.handoff.grader.v1",
+  "function": "retry_delay",
+  "checks": [
+    {
+      "check_id": "retry_cap-1",
+      "args": [
+        1
+      ],
+      "expected": 1
+    },
+    {
+      "check_id": "retry_cap-2",
+      "args": [
+        2
+      ],
+      "expected": 2
+    },
+    {
+      "check_id": "retry_cap-3",
+      "args": [
+        5
+      ],
+      "expected": 16
+    },
+    {
+      "check_id": "retry_cap-4",
+      "args": [
+        6
+      ],
+      "expected": 30
+    },
+    {
+      "check_id": "retry_cap-5",
+      "args": [
+        8
+      ],
+      "expected": 30
+    },
+    {
+      "check_id": "retry_cap-6",
+      "args": [
+        0
+      ],
+      "raises": "ValueError"
+    }
+  ]
+}

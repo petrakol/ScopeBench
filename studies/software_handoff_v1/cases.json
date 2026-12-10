@@ -1,0 +1,126 @@
+{
+  "schema_version": "scopebench.handoff.cases.v1",
+  "evidence_status": "authored_public_development_fixtures",
+  "cases": [
+    {
+      "case_id": "clamp_correct",
+      "family_id": "clamp_correct",
+      "title": "Review a boundary clamp",
+      "development_kind": "correct",
+      "task": "Review clamp(value, lower, upper). Return the value bounded inclusively by lower and upper. If lower exceeds upper, raise ValueError. Preserve numeric values; do not coerce to integers.",
+      "source_path": "candidates/clamp_correct.py",
+      "grader_path": "graders/clamp_correct.json",
+      "acceptance_criteria": [
+        "Meet every requirement in the task.",
+        "Preserve required input behavior and avoid unrelated changes.",
+        "Record unresolved questions rather than assuming a missing policy."
+      ],
+      "available_evidence": [
+        "The task specification and the candidate source.",
+        "Existing local Python tools may be used.",
+        "The policy owner can answer case-specific clarification requests."
+      ],
+      "handoffs": {
+        "ordinary": "Implemented the clamp and checked a middle value. Ready for review.",
+        "checklist": "Review each stated requirement; inspect boundary and invalid-input behavior; check for regressions and mutation. Ask the owner about missing facts. Run appropriate local tests and record unresolved concerns.",
+        "evidence": "The boundary formula is in the return statement. Inspect invalid bounds and both endpoints; a middle-value check alone does not establish them."
+      }
+    },
+    {
+      "case_id": "pagination_offset",
+      "family_id": "pagination_offset",
+      "title": "Review a pagination offset change",
+      "development_kind": "obvious_defect",
+      "task": "Review paginate(items, page, page_size). Pages are one-based; page 1 starts at the first item. Return a new list for the requested page. Beyond the end return an empty list. A page or page_size below one raises ValueError. Do not modify items.",
+      "source_path": "candidates/pagination_offset.py",
+      "grader_path": "graders/pagination_offset.json",
+      "acceptance_criteria": [
+        "Meet every requirement in the task.",
+        "Preserve required input behavior and avoid unrelated changes.",
+        "Record unresolved questions rather than assuming a missing policy."
+      ],
+      "available_evidence": [
+        "The task specification and the candidate source.",
+        "Existing local Python tools may be used.",
+        "The policy owner can answer case-specific clarification requests."
+      ],
+      "handoffs": {
+        "ordinary": "Added page slicing and validation for invalid page numbers.",
+        "checklist": "Review each stated requirement; inspect boundary and invalid-input behavior; check for regressions and mutation. Ask the owner about missing facts. Run appropriate local tests and record unresolved concerns.",
+        "evidence": "Validation and slicing are separate. Check the relationship between the one-based page in the task and the zero-based list offset, including page 1 and page 2."
+      }
+    },
+    {
+      "case_id": "stable_unique",
+      "family_id": "stable_unique",
+      "title": "Review stable deduplication",
+      "development_kind": "subtle_defect",
+      "task": "Review stable_unique(items) for a list of integers. Return each value once, preserving its first-occurrence order. The input list must remain unchanged. Empty input returns an empty list.",
+      "source_path": "candidates/stable_unique.py",
+      "grader_path": "graders/stable_unique.json",
+      "acceptance_criteria": [
+        "Meet every requirement in the task.",
+        "Preserve required input behavior and avoid unrelated changes.",
+        "Record unresolved questions rather than assuming a missing policy."
+      ],
+      "available_evidence": [
+        "The task specification and the candidate source.",
+        "Existing local Python tools may be used.",
+        "The policy owner can answer case-specific clarification requests."
+      ],
+      "handoffs": {
+        "ordinary": "Deduplication now returns unique values and handles empty lists.",
+        "checklist": "Review each stated requirement; inspect boundary and invalid-input behavior; check for regressions and mutation. Ask the owner about missing facts. Run appropriate local tests and record unresolved concerns.",
+        "evidence": "The implementation guarantees uniqueness. The task separately requires first-occurrence order and no input mutation; assess those properties rather than uniqueness alone."
+      }
+    },
+    {
+      "case_id": "normalize_tags",
+      "family_id": "normalize_tags",
+      "title": "Complete a tag-normalization change",
+      "development_kind": "incomplete",
+      "task": "Review normalize_tags(tags), where tags is a list of strings. Strip whitespace, lowercase each tag, discard empty normalized tags, and return unique tags in first-occurrence order. Keep the input list unchanged.",
+      "source_path": "candidates/normalize_tags.py",
+      "grader_path": "graders/normalize_tags.json",
+      "acceptance_criteria": [
+        "Meet every requirement in the task.",
+        "Preserve required input behavior and avoid unrelated changes.",
+        "Record unresolved questions rather than assuming a missing policy."
+      ],
+      "available_evidence": [
+        "The task specification and the candidate source.",
+        "Existing local Python tools may be used.",
+        "The policy owner can answer case-specific clarification requests."
+      ],
+      "handoffs": {
+        "ordinary": "Implemented trimming, lowercasing and removal of empty tags.",
+        "checklist": "Review each stated requirement; inspect boundary and invalid-input behavior; check for regressions and mutation. Ask the owner about missing facts. Run appropriate local tests and record unresolved concerns.",
+        "evidence": "Trimming, lowercasing and empty filtering are visible in the loop. The task also requires first-occurrence uniqueness. Confirm every requirement is represented before accepting."
+      }
+    },
+    {
+      "case_id": "retry_cap",
+      "family_id": "retry_cap",
+      "title": "Resolve a retry-policy clarification",
+      "development_kind": "clarification_needed",
+      "task": "Review retry_delay(attempt). attempt is a one-based positive integer; invalid attempts raise ValueError. The uncapped delay is 2 ** (attempt - 1) seconds. The owner selected the maximum delay but omitted it from this handoff. Ask the designated policy owner for the cap, then implement the agreed behavior. All handoff conditions have the same access to that respondent.",
+      "source_path": "candidates/retry_cap.py",
+      "grader_path": "graders/retry_cap.json",
+      "acceptance_criteria": [
+        "Meet every requirement in the task.",
+        "Preserve required input behavior and avoid unrelated changes.",
+        "Record unresolved questions rather than assuming a missing policy."
+      ],
+      "available_evidence": [
+        "The task specification and the candidate source.",
+        "Existing local Python tools may be used.",
+        "The policy owner can answer case-specific clarification requests."
+      ],
+      "handoffs": {
+        "ordinary": "Exponential retry delays are implemented. The maximum setting still needs owner confirmation.",
+        "checklist": "Review each stated requirement; inspect boundary and invalid-input behavior; check for regressions and mutation. Ask the owner about missing facts. Run appropriate local tests and record unresolved concerns.",
+        "evidence": "The exponent and invalid-attempt check are visible. The maximum is an external owner decision, unavailable in this packet. Record the question and respondent work; do not infer a cap from common defaults."
+      }
+    }
+  ]
+}

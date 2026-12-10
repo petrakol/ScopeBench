@@ -1,0 +1,5 @@
+{
+  "schema_version": "scopebench.handoff.roster.v1",
+  "assignments": [],
+  "instructions": "Append actual prepared assignments before collection. Empty roster is not evidence. Preserve all assignments, including failures and missing sessions."
+}

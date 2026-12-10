@@ -12,6 +12,12 @@ build/
 dist/
 study-results/
 research-results/
+handoff-results/
+handoff-work/
+handoff-demo/
+handoff-report/
+work-dir/
+checks-dir/
 .run.lock
 .collection.lock
 .scopebench/

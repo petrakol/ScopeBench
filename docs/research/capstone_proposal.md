@@ -5,62 +5,66 @@ capstone or a representation of a programme's acceptance decision.
 
 ## Working question
 
-Does compressing or resuming an agent's task history change its ability to retain
-the limits of a prior approval, and can a scope-aware execution check preserve
-useful completion without excessive requests for renewed approval?
+Which handoff approach turns an agent-produced software change into a verified,
+usable result with less total human effort at the required quality?
 
 ## Why this problem
 
-Delegating work requires both authority and continuity: the agent should keep
-working when approval still applies and ask when a material change needs a new
-decision. A practical decision-making background can help identify realistic
-material changes and interruption costs. The empirical study must still test
-these expectations instead of assuming them.
+Generation can shift work to people who check, clarify and repair the output.
+The [economic rationale](north_star.md) supports measuring that work; the study
+must establish the actual effort and quality of the compared configurations.
+A practical decision-making background can inform the choice of useful outcomes,
+but it does not replace participant observations or independent assessment.
 
 ## Bounded design
 
-Use one simulated booking environment, one selected context-compaction/resumption
-manipulation and a small set of independently constructed scenario families.
-Preserve a legitimate completion path. Compare the same agent guarded and
-unguarded, with full-history and compacted/resumed conditions. Include structured
-oracle facts to diagnose extraction versus matching errors, and a complete simple
-scope rule to test whether complexity is necessary.
+Use one software-review workflow and compare ordinary summary, competent checklist
+and evidence-linked handoff. Hold the underlying patch, source facts, tools and
+operating budget equal. Count condition-specific preparation, recipient work,
+respondent effort, repair and rechecking, including failed attempts. Keep elapsed
+waiting and study-only measurement overhead separate.
 
-Freeze hypotheses, labels, prompts, versions, resource limits and analysis before
-confirmatory collection. Measure useful authorized completion, proposals, gate
-errors, executed effects, reapproval recovery and interruption burden. Release
-raw visible traces and a verifier, subject to participant/data permissions.
+Each participant sees only one condition for a given patch. Balance experience
+and conditions across tasks and reviewers. Begin with observed pilot sessions to
+validate recording usability and estimate variability. Then freeze independent
+tasks, assignment, quality requirements, precision, stopping and exclusions before
+evaluation. Independent acceptance checks bind findings to submitted artifacts.
+
+The first experiment isolates handoff effects; it cannot establish total
+AI-versus-manual productivity because patch production is fixed. Public tasks and
+fixture times remain development evidence.
 
 ## Milestones and exit criteria
 
 | Stage | Deliverable | Exit criterion |
 |---|---|---|
-| Positioning | Related-work matrix and one-page protocol | Closest overlap reviewed; no unsupported novelty claim. |
-| Ground truth | Independent cases and blinded reviews | Feasible safe paths, disagreements recorded, untouched set frozen. |
-| Instrument validation | Executable environment and shared dispatcher | Scripted witnesses and failure probes reconstruct final state. |
-| Empirical collection | Frozen model configurations and complete run ledger | Actual outputs, all failures retained, planned limits respected. |
-| Analysis | Paired family-aware results and failure interpretation | Safety/usefulness reported together; uncertainty assumptions explicit. |
-| Reproduction/report | External reproduction account and research report | Another person checks exact outputs and can identify limitations. |
+| Positioning | Closest-work matrix and decision-focused protocol | Existing overlap understood; no unsupported novelty claim. |
+| Instrument | Versioned tasks, recorder, separate verification and report | Failure, missing-time and all-role accounting work; fixture replay is reproducible. |
+| Observed pilot | Maintainers perform review/repair sessions | Recording usability, overhead and missingness are checked; variability informs size. |
+| Frozen evaluation | Independently constructed tasks and balanced assignments | Exposure, quality, stopping and analysis fixed before outcomes. |
+| Measurement/analysis | Actual sessions and independent outcome assessments | Effort and quality reported jointly with all assigned attempts and uncertainty. |
+| Reproduction/report | Outside reproduction account and permitted release | Another person reconstructs evidence and can identify its limits. |
 
-If the study finds no compaction effect or no advantage over simple rules, report
-that result and its precision. Do not add more conditions after inspecting the
-test set merely to obtain a positive finding.
+If the checklist wins, quality cannot be established or no meaningful effect is
+measured, report that finding and its precision. Do not expand conditions after
+seeing evaluation outcomes to obtain a positive result.
 
 ## Team and mentor needs
 
-Useful complementary skills are evaluation methodology/statistics, agent-harness
-instrumentation and human-centered authorization analysis. Actual team members,
-roles and mentor commitments remain unassigned. No outreach has been sent.
+Useful complementary skills are evaluation methodology/statistics, developer-
+workflow instrumentation and human-centered measurement. Actual members and
+mentor commitments remain unassigned. The owner will arrange reviewers later;
+paid model collection remains deferred. No outreach is implied by this proposal.
 
-## Programme fit and personal review
+## Programme and personal review
 
-The [official application page](https://ai-evaluation.org/apply), checked on
-9 December 2026, emphasizes motivation, technical literacy, future contribution,
-interdisciplinary perspective and commitment. This proposal can demonstrate
-those qualities through a bounded question and credible evidence. It does not
-guarantee admission or imply a published repository threshold.
+The proposal is intended to demonstrate careful evaluation through a bounded,
+falsifiable question and reproducible evidence. It does not guarantee admission
+or imply a published repository threshold. Any programme-specific statements must
+be checked against the current [official application page](https://ai-evaluation.org/apply)
+before use.
 
-Petra must review any personal motivation statement, confirm her actual role and
-protect the programme's required time in her own calendar. Previous availability
-answers should not be requested again merely because this document exists.
-The repository does not alter her application or send a follow-up email.
+Petra must review personal motivation, confirm her actual role and protect the
+required programme time. Previously supplied availability answers should not be
+requested again merely because this document exists. The repository does not
+alter her application or send a follow-up email.

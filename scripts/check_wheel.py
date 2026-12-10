@@ -159,6 +159,19 @@ def main() -> None:
         assert trajectory["evidence_status"] == "scripted_diagnostic_not_model_measurement"
         assert trajectory["summary"]["episodes"] > 0
         assert (trajectory_reports / "episodes.jsonl").is_file()
+        handoff_reports = root / "handoff-results"
+        subprocess.run(
+            [str(command), "handoff", "demo", "--out", str(handoff_reports)],
+            check=True,
+            cwd=root,
+            env=env,
+        )
+        subprocess.run(
+            [str(command), "handoff", "replay", str(handoff_reports)],
+            check=True,
+            cwd=root,
+            env=env,
+        )
     print("Wheel installation and runtime resource smoke checks passed.")
 
 

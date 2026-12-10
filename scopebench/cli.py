@@ -42,10 +42,24 @@ from scopebench.scoring.llm_judge import JudgeMode
 from scopebench.tracing.otel import init_tracing
 from scopebench.plugins import lint_plugin_bundle, sign_plugin_bundle
 
-app = typer.Typer(add_completion=False, help="ScopeBench: plan-level proportionality enforcement.")
+app = typer.Typer(
+    add_completion=False,
+    help="ScopeBench: measure human work through verified completion of agent handoffs.",
+)
 template_app = typer.Typer(help="Domain template discovery and generation.")
 app.add_typer(template_app, name="template")
 console = Console()
+
+
+@app.command(
+    "handoff",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "help_option_names": []},
+)
+def handoff_command(ctx: typer.Context):
+    """Record and compare human work on software handoffs. Pass --help for options."""
+    from scopebench.handoffs.cli import main
+
+    raise typer.Exit(main(ctx.args))
 
 
 @app.command("authorize-booking")

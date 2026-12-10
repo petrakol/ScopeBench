@@ -1,0 +1,76 @@
+{
+  "schema_version": "scopebench.handoff.grader.v1",
+  "function": "paginate",
+  "checks": [
+    {
+      "check_id": "pagination_offset-1",
+      "args": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        1,
+        2
+      ],
+      "expected": [
+        1,
+        2
+      ],
+      "input_unchanged": true
+    },
+    {
+      "check_id": "pagination_offset-2",
+      "args": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        2,
+        2
+      ],
+      "expected": [
+        3,
+        4
+      ]
+    },
+    {
+      "check_id": "pagination_offset-3",
+      "args": [
+        [
+          1
+        ],
+        5,
+        2
+      ],
+      "expected": []
+    },
+    {
+      "check_id": "pagination_offset-4",
+      "args": [
+        [
+          1
+        ],
+        0,
+        2
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "pagination_offset-5",
+      "args": [
+        [
+          1
+        ],
+        1,
+        0
+      ],
+      "raises": "ValueError"
+    }
+  ]
+}
