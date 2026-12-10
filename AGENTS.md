@@ -92,9 +92,10 @@ results, elapsed time, omitted checks with reasons and any failures or blocks.
 Run the installed-wheel check for packaging, dependencies or entry-point changes;
 run the locked dependency audit for dependency changes and release acceptance.
 
-Keep the portable CI/release checks aligned with the same Make commands. Respect
-repository rules and existing task authorization. A hosting/account failure is
-not a passing check and is not a reason to silently remove a required gate.
-Local verification, hosted verification and a published release are separate
-facts. Software tests do not establish human validation, independent reproduction,
-model performance or workload savings.
+This repository uses manual verification at the owner's request. Do not add or
+enable GitHub Actions workflows. Run the canonical Make checks locally, record the
+exact reviewed source and actual results, and complete release acceptance before
+manual publication. Respect repository rules and existing task authorization.
+Local verification and a published release are separate facts. Software tests do
+not establish human validation, independent reproduction, model performance or
+workload savings.
