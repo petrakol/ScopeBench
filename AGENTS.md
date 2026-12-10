@@ -24,6 +24,12 @@ not an observed human study.
 - Keep writes atomic, captured artifact bytes immutable and original events
   intact. Add corrections with reasons. Resume the recorded operation explicitly;
   reopening or restarting must not silently count uncertain downtime.
+- Treat a submitted candidate, ordinary operational acceptance and a blind
+  study-only assessment as separate events. Retain linked submissions and repair
+  work under one assignment; do not turn an assessor into an undeclared oracle.
+- Complete effort requires declared coverage of every planned operational person
+  and stage, including preparation and response. Unknown coverage is not zero.
+  Coverage, correcting-operator identity and independence remain declarations.
 - Keep fixture and observed data, automatic checks and human acceptance, active
   effort and elapsed delay, and errors and unknown outcomes distinct. Count work
   on failed, abandoned and missing attempts. Missing effort or assessment is not
@@ -81,6 +87,9 @@ or the size of an old audit. The command and owner map live in
   smallest dataset that crosses the boundary. Test writes with actual writes.
   Close servers, sockets and other resources; restore inherited settings exactly.
   Preserve isolation and bounds when parallelizing, not just apparent speed.
+- Exercise compound writes and uncertain request retries through their actual
+  mutation owner. Preserve an operation receipt or refuse a stale revision;
+  a failed response must not conceal a committed change.
 - Give each behavior one clear owner and assert observable outcomes at the lowest
   layer exercising its contract. Avoid source-text tests unless source is itself
   the contract. Measure paired workloads before making performance claims.
@@ -92,10 +101,11 @@ results, elapsed time, omitted checks with reasons and any failures or blocks.
 Run the installed-wheel check for packaging, dependencies or entry-point changes;
 run the locked dependency audit for dependency changes and release acceptance.
 
-This repository uses manual verification at the owner's request. Do not add or
-enable GitHub Actions workflows. Run the canonical Make checks locally, record the
-exact reviewed source and actual results, and complete release acceptance before
-manual publication. Respect repository rules and existing task authorization.
-Local verification and a published release are separate facts. Software tests do
-not establish human validation, independent reproduction, model performance or
-workload savings.
+The repository owner requires manual-only verification: do not add, restore or
+trigger GitHub Actions workflows. Do not configure automatic Dependabot updates;
+those updates also create GitHub Actions jobs. Run the same Make checks manually and record
+the exact reviewed source, commands, environments, results and elapsed time.
+Respect repository rules and existing task authorization. Failed or unavailable
+checks remain failed or unavailable; manual verification and an actually
+published release are separate facts. Software tests do not establish human
+validation, independent reproduction, model performance or workload savings.

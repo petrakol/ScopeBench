@@ -1,41 +1,421 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ScopeBench · Review task</title>
-<style>
-:root{font:16px/1.5 system-ui,sans-serif;color:#142332;background:#f4f6f7}*{box-sizing:border-box}main{max-width:1080px;margin:32px auto;padding:0 20px}h1{font-size:28px;line-height:1.2}h2{font-size:19px;margin-top:0}.tag{color:#405463;font-size:13px;font-weight:650}.card{background:white;border:1px solid #d5dfe3;border-radius:12px;padding:20px;margin:16px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{display:grid;gap:5px;font-size:14px}select,input,textarea,button{font:inherit;border:1px solid #aebcc4;border-radius:7px;padding:9px}button{background:#145a64;color:white;cursor:pointer}button.secondary{background:white;color:#18323c}button:disabled{opacity:.5;cursor:default}textarea{width:100%;min-height:84px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#f4f6f7;padding:12px;border-radius:7px}small,.muted{color:#526774}.warning{background:#fff3d4;border:1px solid #e5bf61;padding:12px;border-radius:8px}.error{color:#9e1b1b;font-weight:650}#message{min-height:26px}#status{font-weight:650}ul{padding-left:22px}.timer{font-variant-numeric:tabular-nums}details{margin-top:12px}summary{cursor:pointer}a{color:#145a64}@media(max-width:720px){.grid{grid-template-columns:1fr}main{margin:20px auto}.controls>*{flex:1}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ScopeBench · Review task</title>
+  <style>
+    :root { font: 16px/1.5 system-ui,sans-serif; color: #142332; background: #f4f6f7; }
+    * { box-sizing: border-box; }
+    main { max-width: 1080px; margin: 32px auto; padding: 0 20px; }
+    h1 { font-size: 28px; line-height: 1.2; }
+    h2 { font-size: 19px; margin-top: 0; }
+    .tag { color: #405463; font-size: 13px; font-weight: 650; }
+    .card { background: white; border: 1px solid #d5dfe3; border-radius: 12px; padding: 20px; margin: 16px 0; }
+    .grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
+    select,input,textarea,button { font: inherit; border: 1px solid #aebcc4; border-radius: 7px; padding: 9px; max-width: 100%; }
+    select { min-width: 0; }
+    button { background: #145a64; color: white; cursor: pointer; }
+    button.secondary { background: white; color: #18323c; }
+    button:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 3px solid #b46900; outline-offset: 3px; }
+    textarea { width: 100%; min-height: 84px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; background: #f4f6f7; padding: 12px; border-radius: 7px; }
+    code { overflow-wrap: anywhere; }
+    small,.muted { color: #526774; }
+    .warning { background: #fff3d4; border: 1px solid #e5bf61; padding: 12px; border-radius: 8px; margin: 12px 0; }
+    .error { color: #9e1b1b; font-weight: 650; }
+    #message { min-height: 26px; }
+    #status { font-weight: 650; }
+    ul { padding-left: 22px; }
+    .timer { font-variant-numeric: tabular-nums; }
+    details { margin-top: 12px; }
+    summary { cursor: pointer; }
+    a { color: #145a64; }
+    [hidden] { display: none !important; }
+    @media(max-width:720px) {
+      .grid { grid-template-columns: minmax(0,1fr); }
+      main { margin: 20px auto; padding: 0 14px; }
+      .controls > * { flex: 1 1 140px; }
+    }
+  </style>
 </head>
-<body><main>
-<div class="tag">SCOPEBENCH · LOCAL REVIEW SESSION</div>
-<h1 id="title">Loading assigned task…</h1>
-<p>Work in your normal editor and terminal. Record active work for each participant, pause unrelated interruptions, then submit the prepared file. Submission is not independent verification.</p>
-<p id="message" role="status" aria-live="polite"></p>
-<div id="recovery" class="warning" hidden>This session was interrupted. Recover it before continuing. Uncertain time will be flagged, and downtime will not be counted. <button id="recover">Recover session</button></div>
-<div id="incomplete" class="warning" hidden>Timing is incomplete. Keep this limitation in the report; do not treat missing effort as zero.</div>
-<section class="card"><div class="controls">
-<label>Participant<select id="actor"></select></label>
-<label>Work stage<select id="activity"><option value="review">Read / review</option><option value="preparation">Prepare handoff</option><option value="verification">Verify</option><option value="clarification">Ask / clarify</option><option value="response">Answer question</option><option value="repair">Repair</option><option value="recheck">Recheck</option><option value="measurement">Study-only measurement</option></select></label>
-<button id="start">Start stage</button><button id="pause" class="secondary">Pause participant</button><button id="refresh" class="secondary">Refresh artifact</button>
-</div><p id="status"></p><ul id="active" class="timer"></ul><small>Stage changes require pausing first. Different participants may work concurrently. Another person answering a question needs their own recorded time.</small></section>
-<div class="grid"><section class="card"><h2>Task</h2><p id="task"></p><h2>Acceptance criteria</h2><pre id="criteria"></pre><h2>Handoff</h2><pre id="handoff"></pre><h2>Available evidence</h2><pre id="evidence"></pre></section>
-<section class="card"><h2>Prepared source</h2><p><code id="artifact-name"></code> — edit this file in the assignment workspace.</p><pre id="artifact"></pre><small>The submitted hash binds the result to this file's current bytes.</small></section></div>
-<section class="card"><h2>Clarification</h2><label>Question<textarea id="question" placeholder="What information is missing?"></textarea></label><p><button id="ask">Record question</button></p><label>Question to answer<select id="question-id"></select></label><label>Answer<textarea id="answer" placeholder="Record the response and time the respondent's work separately."></textarea></label><p><button id="answer-button">Record answer</button></p><ul id="interactions"></ul><small>Respondent facts, if supplied, are in the separate researcher packet. Grader answers are never shown here.</small></section>
-<section class="card"><h2>Finish</h2><p>Pause every active participant before submitting. Use unresolved or abandoned when the task was not completed; the effort still counts.</p><div class="controls"><label>Outcome<select id="outcome"><option value="resolved">Ready for independent assessment</option><option value="unresolved">Unresolved</option><option value="abandoned">Abandoned</option></select></label><button id="submit">Submit artifact</button></div></section>
-<section class="card"><details><summary>Correct a timing interval</summary><p>Corrections retain the original event record and a reason. Use UTC epoch seconds from the saved session file.</p><div class="controls"><label>Interval ID<input id="interval"></label><label>Start<input id="correct-start" type="number" step="any"></label><label>End<input id="correct-end" type="number" step="any"></label></div><label>Reason<input id="reason"></label><p><button id="correct" class="secondary">Record correction</button></p></details></section>
-<p class="muted">This page records declared activity. It cannot certify participant identity, independence or truthful timing. No model API is used.</p>
-</main><script>
-const token='__SESSION_TOKEN__';let current=null;const $=id=>document.getElementById(id);const text=v=>typeof v==='string'?v:JSON.stringify(v,null,2);
-function note(msg,error=false){$('message').textContent=msg;$('message').className=error?'error':'';}
-function show(data){current=data;const s=data.session,p=data.participant,old=$('actor').value;$('title').textContent=p.title||'Assigned review';$('task').textContent=p.task||'';$('handoff').textContent=text(p.handoff||'');$('criteria').textContent=text(p.acceptance_criteria||'See task specification');$('evidence').textContent=text(p.available_evidence||'');$('artifact').textContent=data.artifact;$('artifact-name').textContent=data.artifact_name;$('status').textContent=`${s.status} · ${s.evidence_kind} · ${s.assignment_id}`;$('recovery').hidden=!data.recovery_required;$('incomplete').hidden=s.timing_complete!==false;
-$('actor').replaceChildren();for(const actor of s.participants){const o=document.createElement('option');o.value=actor.actor_id;o.textContent=`${actor.actor_id} (${actor.role})`;$('actor').append(o);}if([...$('actor').options].some(o=>o.value===old))$('actor').value=old;
-$('active').replaceChildren();for(const a of s.active||[]){const li=document.createElement('li');li.textContent=`${a.actor_id}: ${a.activity} — active since ${new Date(a.start*1000).toLocaleTimeString()}`;$('active').append(li);}
-$('interactions').replaceChildren();const prior=$('question-id').value;$('question-id').replaceChildren();for(const e of s.interactions||[]){const li=document.createElement('li');li.textContent=`${e.actor_id}: ${e.text}`;$('interactions').append(li);if(e.event_type==='question'){const o=document.createElement('option');o.value=e.event_id;o.textContent=e.text;$('question-id').append(o);}}if([...$('question-id').options].some(o=>o.value===prior))$('question-id').value=prior;
-const ended=s.status!=='in_progress';for(const id of ['start','pause','ask','answer-button','submit'])$(id).disabled=ended||data.recovery_required;$('correct').disabled=data.recovery_required;
-}
-async function refresh(){try{const r=await fetch('/api/state');if(!r.ok)throw Error('Could not read the saved session');show(await r.json());}catch(e){note(e.message,true);}}
-async function act(action,extra={}){try{const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-ScopeBench-Token':token},body:JSON.stringify({action,actor_id:$('actor').value,...extra})});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));show(d);note(action==='submit'?'Artifact submitted. Independent verification is still required.':'Saved.');return true;}catch(e){note(e.message,true);return false;}}
-$('start').onclick=()=>act('start',{activity:$('activity').value});$('pause').onclick=()=>act('pause');$('recover').onclick=()=>act('recover');$('refresh').onclick=refresh;$('ask').onclick=async()=>{if(await act('question',{text:$('question').value}))$('question').value='';};$('answer-button').onclick=async()=>{if(await act('answer',{question_id:$('question-id').value,text:$('answer').value}))$('answer').value='';};$('submit').onclick=()=>act('submit',{status:$('outcome').value});$('correct').onclick=()=>act('correct',{interval_id:$('interval').value,start:Number($('correct-start').value),end:Number($('correct-end').value),reason:$('reason').value});
-setInterval(async()=>{if(!current||current.recovery_required)return;for(const a of current.session.active||[]){try{const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-ScopeBench-Token':token},body:JSON.stringify({action:'heartbeat',actor_id:a.actor_id})});if(!r.ok)note('Heartbeat could not be saved. Check the recorder before continuing.',true);}catch(e){note('Recorder unavailable; pause work and reconnect before continuing.',true);}}},10000);act('attach');
-</script></body></html>
+<body>
+<main id="main" aria-busy="true">
+  <div class="tag">SCOPEBENCH · LOCAL REVIEW SESSION</div>
+  <h1 id="title">Loading assigned task…</h1>
+  <p>Start recording before reading the task. Work in your normal editor, and pause unrelated interruptions. Every person records their own work. Submission is a recorded claim, not independent verification.</p>
+  <p id="message" role="status" aria-live="polite" tabindex="-1">Connecting to the saved session…</p>
+  <div id="recovery" class="warning" hidden>
+    A restart or another page interrupted this recording. Recover before continuing; uncertain time stays incomplete.
+    <button id="recover" disabled>Recover session</button>
+  </div>
+  <div id="reconnect" class="warning" hidden>
+    The recorder restarted or this page lost its session token. Reload to reconnect; unsent text will stay in this tab.
+    <button id="reload">Reload and reconnect</button>
+  </div>
+  <div id="uncertain" class="warning" hidden>
+    The last action's response was lost. Keep work paused until its saved result is reconciled.
+    <button id="retry">Reconcile last action</button>
+  </div>
+  <div id="incomplete" class="warning" hidden>Timing is incomplete. Missing effort is unknown, not zero. Check the planned work and coverage below.</div>
+
+  <section class="card" aria-labelledby="recording-heading">
+    <h2 id="recording-heading">Record work</h2>
+    <p id="execution-contract" class="muted"></p>
+    <div class="controls">
+      <label>Participant<select id="actor" disabled></select></label>
+      <label>Work stage<select id="activity" disabled>
+        <option value="review">Read / review</option><option value="preparation">Prepare handoff</option>
+        <option value="verification">Operational verification</option><option value="clarification">Ask / clarify</option>
+        <option value="response">Answer question</option><option value="repair">Repair</option>
+        <option value="recheck">Recheck</option><option value="measurement">Study-only measurement</option>
+      </select></label>
+      <button id="start" disabled>Start stage</button>
+      <button id="pause" class="secondary" disabled>Pause participant</button>
+      <button id="switch" class="secondary" disabled>Switch stage</button>
+      <button id="refresh" class="secondary" disabled>Refresh saved state</button>
+    </div>
+    <p id="status"></p><ul id="active" class="timer"></ul>
+    <small>Different people may work concurrently. Heartbeats are recovery checkpoints, not proof of attention. Save your file before pausing or submitting.</small>
+  </section>
+
+  <div id="task-panels" class="grid" hidden>
+    <section class="card">
+      <h2>Task</h2><p id="task"></p>
+      <h2>Acceptance criteria</h2><pre id="criteria"></pre>
+      <h2>Handoff</h2><pre id="handoff"></pre>
+      <h2>Available evidence</h2><pre id="evidence"></pre>
+    </section>
+    <section class="card">
+      <h2 id="artifact-heading">Working source</h2>
+      <p><code id="artifact-name"></code></p>
+      <p id="artifact-warning" class="warning" hidden></p>
+      <pre id="artifact"></pre>
+      <small id="artifact-note">Edit the prepared file in your normal editor.</small>
+    </section>
+  </div>
+
+  <section id="questions-panel" class="card" hidden>
+    <h2>Clarification</h2>
+    <label>Question<textarea id="question" placeholder="What information is missing?"></textarea></label>
+    <p><button id="ask" disabled>Record question</button></p>
+    <label>Unanswered question for this participant<select id="question-id" disabled></select></label>
+    <label>Answer<textarea id="answer" placeholder="Record the response; time the respondent's work separately."></textarea></label>
+    <p><button id="answer-button" disabled>Record answer</button></p>
+    <ul id="interactions"></ul>
+    <small>Only the designated respondent receives the separate owner packet. This page does not contact anyone.</small>
+  </section>
+
+  <section class="card">
+    <h2>Work coverage</h2>
+    <p id="scope-status"></p><ul id="requirements"></ul>
+    <p>For the participant and stage selected above, declare whether all required work was recorded. A zero or not-applicable declaration needs a reason; this remains a self-declaration.</p>
+    <div class="controls"><label>Coverage<select id="coverage-status" disabled>
+      <option value="unknown">Unknown / incomplete</option><option value="recorded">Required work recorded</option>
+      <option value="not_applicable">Not applicable / legitimate zero</option>
+    </select></label><label>Reason<input id="coverage-reason" autocomplete="off"></label>
+      <button id="coverage" class="secondary" disabled>Record coverage</button></div>
+  </section>
+
+  <section class="card">
+    <h2>Submit a candidate</h2>
+    <p>Pause everyone first. Record unresolved or abandoned work honestly; its effort still counts.</p>
+    <div class="controls"><label>Disposition<select id="outcome" disabled>
+      <option value="">Choose a disposition</option><option value="resolved">Ready for independent assessment</option>
+      <option value="unresolved">Unresolved</option><option value="abandoned">Abandoned</option>
+    </select></label><label>Reason / remaining blocker<input id="finish-reason" autocomplete="off"></label>
+      <button id="submit" disabled>Submit captured artifact</button></div>
+    <div id="receipt" hidden><h2>Saved submission</h2><pre id="receipt-text"></pre>
+      <p>Fixed checks and actual independent human assessment remain separate. Use the facilitator's status/assessment workflow; no accepted badge is created by this button.</p>
+      <label>Reason to resume normal verification or repair<input id="reopen-reason" autocomplete="off"></label>
+      <p><button id="reopen" class="secondary" disabled>Resume operational work</button></p>
+      <small>Resume only the operational work permitted by the study protocol. A blind study audit is not an unlimited repair oracle. Earlier submissions remain unchanged.</small>
+    </div>
+  </section>
+
+  <section class="card"><details>
+    <summary>Correct a recorded interval</summary>
+    <p>Choose an interval. Original events stay intact; the selected participant supplies this correction.</p>
+    <label>Recorded interval<select id="interval" disabled></select></label>
+    <div class="controls"><label>Start, local time<input id="correct-start" type="datetime-local" step="0.001"></label>
+      <label>End, local time<input id="correct-end" type="datetime-local" step="0.001"></label></div>
+    <p id="correction-delta" class="muted"></p>
+    <label>Reason<input id="reason" autocomplete="off"></label>
+    <p><button id="correct" class="secondary" disabled>Record correction</button></p>
+  </details></section>
+  <p class="muted">This page records declared activity. It cannot certify identity, independence or truthful timing. No model API is used.</p>
+</main>
+<script>
+  'use strict';
+  const token = '__SESSION_TOKEN__';
+  const clientId = crypto.randomUUID();
+  const $ = id => document.getElementById(id);
+  const asText = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  let current = null;
+  let busy = false;
+  let uncertainOperation = null;
+  let staleToken = false;
+  let lastInterval = null;
+
+  function note(message, error = false) {
+    $('message').textContent = message;
+    $('message').className = error ? 'error' : '';
+    if (error) $('message').focus({preventScroll: true});
+  }
+
+  function option(value, label) {
+    const node = document.createElement('option');
+    node.value = value;
+    node.textContent = label;
+    return node;
+  }
+
+  function replaceOptions(element, values, previous) {
+    element.replaceChildren(...values);
+    if ([...element.options].some(item => item.value === previous)) element.value = previous;
+  }
+
+  function activeActor() {
+    return current?.session.active.find(item => item.actor_id === $('actor').value);
+  }
+
+  function eligibleQuestions() {
+    const interactions = current?.session.interactions || [];
+    const answered = new Set(interactions.filter(e => e.event_type === 'answer').map(e => e.reference_id));
+    return interactions.filter(e => e.event_type === 'question' && !answered.has(e.event_id) && e.actor_id !== $('actor').value);
+  }
+
+  function controls() {
+    const unavailable = !current || busy || staleToken || !!uncertainOperation;
+    const recovery = current?.recovery_required;
+    const ended = current?.session.status !== 'in_progress';
+    const active = activeActor();
+    const working = !!active && active.activity !== 'measurement';
+    $('main').setAttribute('aria-busy', String(busy || !current));
+    for (const id of ['actor','activity','refresh','outcome','coverage-status','interval']) $(id).disabled = unavailable;
+    const measurement = $('activity').value === 'measurement';
+    $('start').disabled = unavailable || recovery || (ended && !measurement) || !!active;
+    $('pause').disabled = unavailable || recovery || !active || (ended && active.activity !== 'measurement');
+    $('switch').disabled = unavailable || recovery || ended || !active || active.activity === $('activity').value;
+    $('ask').disabled = unavailable || recovery || ended || !working || !$('question').value.trim();
+    $('question-id').disabled = unavailable || !eligibleQuestions().length;
+    $('answer-button').disabled = unavailable || recovery || ended || !working || !$('question-id').value || !$('answer').value.trim();
+    $('submit').disabled = unavailable || recovery || ended || current?.session.active.length > 0 || !$('outcome').value || !$('finish-reason').value.trim() || ($('outcome').value === 'resolved' && current?.artifact == null);
+    $('recover').disabled = unavailable || !recovery;
+    $('correct').disabled = unavailable || recovery || !$('interval').value || !$('reason').value.trim() || !$('correct-start').value || !$('correct-end').value;
+    $('coverage').disabled = unavailable || recovery || !!active || measurement || !$('coverage-reason').value.trim();
+    $('reopen').disabled = unavailable || recovery || !ended || current?.session.active.length > 0 || !$('reopen-reason').value.trim();
+    $('retry').disabled = busy || staleToken || !uncertainOperation;
+    $('uncertain').hidden = !uncertainOperation;
+    $('reconnect').hidden = !staleToken;
+  }
+
+  function renderInteractions() {
+    const interactions = current.session.interactions || [];
+    const list = [];
+    for (const question of interactions.filter(e => e.event_type === 'question')) {
+      const item = document.createElement('li');
+      const response = interactions.find(e => e.event_type === 'answer' && e.reference_id === question.event_id);
+      item.textContent = `Question · ${question.actor_id}: ${question.text}`;
+      const answer = document.createElement('p');
+      answer.textContent = response ? `Answer · ${response.actor_id}: ${response.text}` : 'Unanswered';
+      item.append(answer);
+      list.push(item);
+    }
+    $('interactions').replaceChildren(...list);
+    replaceOptions($('question-id'), eligibleQuestions().map(e => option(e.event_id, e.text)), $('question-id').value);
+  }
+
+  function localDate(seconds) {
+    const value = new Date(seconds * 1000);
+    return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
+  }
+
+  function selectInterval() {
+    const interval = current?.session.intervals.find(item => item.interval_id === $('interval').value);
+    if (interval && lastInterval !== interval.interval_id) {
+      $('correct-start').value = localDate(interval.start);
+      $('correct-end').value = localDate(interval.end);
+      lastInterval = interval.interval_id;
+    }
+    const start = Date.parse($('correct-start').value) / 1000;
+    const end = Date.parse($('correct-end').value) / 1000;
+    $('correction-delta').textContent = interval && Number.isFinite(start) && Number.isFinite(end) ?
+      `Recorded: ${(interval.duration_seconds ?? interval.end - interval.start).toFixed(2)} seconds. Proposed: ${(end - start).toFixed(2)} seconds.` : '';
+    controls();
+  }
+
+  function show(data) {
+    if (current && data.session.session_id !== current.session.session_id) {
+      staleToken = true;
+      note('The recorder now serves another session. Check the assignment before reloading; this page will not switch its recording context.', true);
+      controls();
+      return;
+    }
+    if (current && data.session.session_id === current.session.session_id && data.session.revision < current.session.revision) return;
+    current = data;
+    const session = data.session;
+    const packet = data.participant;
+    const started = session.events.some(e => e.event_type === 'start' && e.activity !== 'measurement');
+    $('title').textContent = started ? packet.title || 'Assigned review' : 'Assigned review · ready to start';
+    $('task-panels').hidden = !started;
+    $('questions-panel').hidden = !started;
+    $('task').textContent = packet.task || '';
+    $('criteria').textContent = asText(packet.acceptance_criteria || 'See task specification');
+    $('handoff').textContent = asText(packet.handoff || '');
+    $('evidence').textContent = asText(packet.available_evidence || '');
+    $('execution-contract').textContent = packet.execution_contract || 'Development tasks use bounded pure Python functions. Fixed checks are not an OS security sandbox.';
+    $('artifact').textContent = data.artifact ?? 'No readable artifact is available.';
+    $('artifact-name').textContent = data.artifact_name;
+    $('artifact-heading').textContent = data.artifact_source === 'submitted' ? 'Captured submitted source' : 'Working source';
+    $('artifact-note').textContent = data.artifact_source === 'submitted' ? 'These are the immutable submitted bytes. Later workspace edits are not this submission.' : 'Edit this file in the assignment workspace. Refresh to see saved changes.';
+    $('artifact-warning').hidden = !data.artifact_error;
+    $('artifact-warning').textContent = data.artifact_error || '';
+    $('status').textContent = `${session.status} · ${session.evidence_kind} · revision ${session.revision}`;
+    $('recovery').hidden = !data.recovery_required;
+    $('incomplete').hidden = session.timing_complete !== false;
+    replaceOptions($('actor'), session.participants.map(p => option(p.actor_id, `${p.actor_id} (${p.role})`)), $('actor').value);
+    $('active').replaceChildren(...session.active.map(a => {
+      const item = document.createElement('li');
+      item.textContent = `${a.actor_id}: ${a.activity} — active since ${new Date(a.start * 1000).toLocaleTimeString()}`;
+      return item;
+    }));
+    renderInteractions();
+    $('scope-status').textContent = session.work_scope_declared ? 'Planned work scope is declared. Coverage below remains self-recorded evidence.' : 'The work scope has not been declared. Total human effort remains unknown; the researcher must plan roles and stages before an empirical comparison.';
+    if (session.unplanned_work?.length) $('scope-status').textContent += ` Unplanned work was recorded (${session.unplanned_work.map(item => `${item.actor_id}: ${item.activity}`).join('; ')}). Retain this deviation; coverage declarations do not make that time complete.`;
+    $('requirements').replaceChildren(...(session.work_requirements || []).map(requirement => {
+      const item = document.createElement('li');
+      const declarations = session.coverage || session.work_coverage || [];
+      const declaration = Array.isArray(declarations) ? declarations.find(e => e.actor_id === requirement.actor_id && e.activity === requirement.activity) : null;
+      item.textContent = `${requirement.actor_id} · ${requirement.activity}: ${declaration?.coverage || 'not declared'}`;
+      return item;
+    }));
+    replaceOptions($('interval'), session.intervals.map(i => option(i.interval_id, `${i.actor_id} · ${i.activity} · ${new Date(i.start * 1000).toLocaleTimeString()} · ${(i.duration_seconds ?? i.end - i.start).toFixed(2)}s${i.corrected ? ' · corrected' : ''}`)), $('interval').value);
+    selectInterval();
+    const ended = session.status !== 'in_progress';
+    $('receipt').hidden = !ended;
+    $('receipt-text').textContent = ended ? asText({
+      disposition: session.status,
+      submission_id: session.submission_id || session.submissions?.at(-1)?.submission_id || 'See saved record',
+      artifact_hash: session.submitted_artifact_hash || 'No submitted artifact',
+      timing_complete: session.timing_complete,
+      recorded_operational_seconds_by_actor: Object.fromEntries(session.participants.map(actor => [actor.actor_id,
+        Math.round(session.intervals.filter(interval => interval.actor_id === actor.actor_id && interval.activity !== 'measurement').reduce((total, interval) => total + (interval.duration_seconds ?? interval.end - interval.start), 0) * 100) / 100])),
+      effort_coverage: session.timing_complete ? 'Declared complete' : 'Recorded lower bound; missing work is unknown',
+      reason: session.terminal_reason || 'not supplied',
+      independent_assessment: 'Not established by submission',
+    }) : '';
+    controls();
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch('/api/state');
+      const data = await response.json();
+      if (!response.ok) throw Error(data.detail?.message || 'Could not read the saved session');
+      show(data);
+      return true;
+    } catch (error) {
+      note(`${error.message}. Pause work and reconnect before continuing.`, true);
+      return false;
+    }
+  }
+
+  async function send(operation, quiet = false) {
+    if (busy) return false;
+    busy = true;
+    controls();
+    try {
+      const response = await fetch('/api/action', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-ScopeBench-Token': token},
+        body: JSON.stringify(operation),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const detail = data.detail;
+        if (detail?.state) show(detail.state);
+        if (detail?.code === 'session_token_expired') staleToken = true;
+        uncertainOperation = null;
+        if (response.status === 409) await refresh();
+        throw {confirmed: true, message: typeof detail === 'string' ? detail : detail?.message || 'The action was not saved'};
+      }
+      uncertainOperation = null;
+      show(data);
+      if (operation.action === 'question' && $('question').value === operation.text) $('question').value = '';
+      if (operation.action === 'answer' && $('answer').value === operation.text) $('answer').value = '';
+      if (!quiet) note(operation.action === 'submit' ? 'Candidate captured. Independent verification is still required.' : `${operation.actor_id || 'Session'} · ${operation.action} saved.`);
+      return true;
+    } catch (error) {
+      if (!error.confirmed) uncertainOperation = operation;
+      note(error.message || 'The action response was lost. Reconcile the saved result before continuing.', true);
+      return false;
+    } finally {
+      busy = false;
+      controls();
+    }
+  }
+
+  function act(action, extra = {}, quiet = false) {
+    if (busy || uncertainOperation || staleToken) return Promise.resolve(false);
+    return send({action, actor_id: $('actor').value, client_id: clientId,
+      operation_id: crypto.randomUUID(), expected_revision: current?.session.revision, ...extra}, quiet);
+  }
+
+  $('start').onclick = () => act('start', {activity: $('activity').value});
+  $('pause').onclick = () => act('pause');
+  $('switch').onclick = () => act('switch', {activity: $('activity').value});
+  $('recover').onclick = () => act('recover');
+  $('refresh').onclick = refresh;
+  $('retry').onclick = () => uncertainOperation && send(uncertainOperation);
+  $('ask').onclick = () => act('question', {text: $('question').value});
+  $('answer-button').onclick = () => act('answer', {question_id: $('question-id').value, text: $('answer').value});
+  $('submit').onclick = () => act('submit', {status: $('outcome').value, reason: $('finish-reason').value});
+  $('reopen').onclick = () => act('reopen', {reason: $('reopen-reason').value});
+  $('coverage').onclick = () => act('coverage', {activity: $('activity').value, coverage: $('coverage-status').value, reason: $('coverage-reason').value});
+  $('correct').onclick = () => {
+    const start = Date.parse($('correct-start').value) / 1000;
+    const end = Date.parse($('correct-end').value) / 1000;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return note('Choose a valid start and end for the selected interval.', true);
+    act('correct', {interval_id: $('interval').value, start, end, reason: $('reason').value});
+  };
+  $('actor').onchange = () => { if (current) renderInteractions(); controls(); };
+  $('interval').onchange = selectInterval;
+  for (const id of ['question','answer','activity','question-id','coverage-reason','reason','outcome','finish-reason','reopen-reason']) $(id).addEventListener('input', controls);
+  for (const id of ['correct-start','correct-end']) $(id).addEventListener('input', selectInterval);
+
+  $('reload').onclick = () => {
+    if (current) {
+      const drafts = Object.fromEntries(['question','answer','finish-reason','reopen-reason','coverage-reason','reason'].map(id => [id, $(id).value]));
+      sessionStorage.setItem(`scopebench-drafts:${current.session.session_id}`, JSON.stringify(drafts));
+    }
+    location.reload();
+  };
+
+  async function connect() {
+    if (!await act('attach', {client_id: clientId})) return;
+    const key = `scopebench-drafts:${current.session.session_id}`;
+    try {
+      const drafts = JSON.parse(sessionStorage.getItem(key) || '{}');
+      for (const id of ['question','answer','finish-reason','reopen-reason','coverage-reason','reason']) if (typeof drafts[id] === 'string') $(id).value = drafts[id];
+      sessionStorage.removeItem(key);
+    } catch (_) { sessionStorage.removeItem(key); }
+    note(current.recovery_required ? 'Recover the interrupted session before continuing.' : 'Connected. Start a stage before reading the task.');
+    controls();
+  }
+
+  setInterval(async () => {
+    if (!current || busy || uncertainOperation || staleToken) return;
+    if (current.recovery_required) { await refresh(); return; }
+    for (const participant of [...current.session.active]) {
+      if (!await act('heartbeat', {actor_id: participant.actor_id}, true)) return;
+    }
+    await refresh();
+  }, 10000);
+  connect();
+</script>
+</body>
+</html>

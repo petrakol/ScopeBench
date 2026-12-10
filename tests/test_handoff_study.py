@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,8 +15,11 @@ from scopebench.handoffs.study import (
     load_study,
     participant_view,
     prepare_assignment,
+    read_json,
     respondent_view,
 )
+from scopebench.handoffs.outcomes import parse_outcome
+from scopebench.handoffs.storage import atomic_bundle, atomic_new_json
 from scopebench.handoffs.verification import verify_artifact
 
 
@@ -202,3 +206,243 @@ def test_malformed_worker_result_is_an_instrument_error(tmp_path: Path, monkeypa
     assert result["verification_status"] == "error"
     assert result["material_errors"] == 0
     assert not result["accepted"]
+
+
+@pytest.mark.parametrize("token", ["1e309", "-1e309", "NaN", "Infinity", "-Infinity"])
+def test_strict_reader_rejects_all_nonfinite_forms_before_publication(tmp_path, token):
+    path = tmp_path / "input.json"
+    original = '{"nested": [{"value": ' + token + "}]}"
+    path.write_text(original, encoding="utf-8")
+    with pytest.raises(ValueError, match="nonfinite"):
+        read_json(path)
+    assert path.read_text(encoding="utf-8") == original
+    path.write_text('{"finite": 1e30}', encoding="utf-8")
+    assert read_json(path) == {"finite": 1e30}
+
+
+@pytest.mark.parametrize(
+    "resource,mutate",
+    [
+        ("respondent_packets.json", lambda value: []),
+        ("conditions.json", lambda value: {**value, "controls": [None]}),
+        ("cases.json", lambda value: {**value, "cases": [None]}),
+        ("graders/clamp_correct.json", lambda value: {**value, "checks": []}),
+        (
+            "graders/clamp_correct.json",
+            lambda value: {**value, "checks": [{"check_id": "x", "args": {}, "expected": 1}]},
+        ),
+    ],
+)
+def test_nested_invalid_study_is_refused_before_assignment(study_copy, tmp_path, resource, mutate):
+    path = study_copy / resource
+    path.write_text(json.dumps(mutate(read_json(path))), encoding="utf-8")
+    freeze_study(study_copy, overwrite=True)
+    target = tmp_path / "invalid-assignment"
+    with pytest.raises(ValueError):
+        prepare_assignment(study_copy, "clamp_correct", "ordinary", "reviewer", target)
+    assert not target.exists()
+
+
+def test_null_handoff_and_missing_clarification_packet_are_refused(study_copy):
+    path = study_copy / "cases.json"
+    cases = read_json(path)
+    cases["cases"][0]["handoffs"]["ordinary"] = None
+    path.write_text(json.dumps(cases), encoding="utf-8")
+    freeze_study(study_copy, overwrite=True)
+    with pytest.raises(ValueError, match="handoff"):
+        load_study(study_copy)
+    cases["cases"][0]["handoffs"]["ordinary"] = "Ordinary handoff"
+    path.write_text(json.dumps(cases), encoding="utf-8")
+    (study_copy / "respondent_packets.json").write_text("{}", encoding="utf-8")
+    freeze_study(study_copy, overwrite=True)
+    with pytest.raises(ValueError, match="clarification case requires"):
+        load_study(study_copy)
+
+
+def test_correct_ordinary_dict_idiom_is_supported(tmp_path):
+    source = tmp_path / "solution.py"
+    source.write_text(
+        "def stable_unique(items):\n    return list(dict.fromkeys(items))\n", encoding="utf-8"
+    )
+    result = verify_artifact(None, "stable_unique", source, allow_execution=True)
+    assert result["accepted"]
+    assert result["error_kind"] is None
+    assert (
+        "dict.fromkeys"
+        in participant_view(load_study(), "stable_unique", "ordinary")["execution_contract"]
+    )
+
+
+@pytest.mark.parametrize(
+    "source,error_kind",
+    [
+        ("def clamp(:", "source_syntax"),
+        ("import os\ndef clamp(value, lower, upper): return value", "unsupported_syntax"),
+        ("not_the_function = 1", "source_execution"),
+    ],
+)
+def test_checker_failure_categories_leave_quality_unknown(tmp_path, source, error_kind):
+    path = tmp_path / "solution.py"
+    path.write_text(source, encoding="utf-8")
+    result = verify_artifact(None, "clamp_correct", path, allow_execution=True)
+    assert result["error_kind"] == error_kind
+    assert result["verification_status"] == "error"
+    assert result["material_errors"] == 0
+    assert not result["quality_determined"]
+    assert not result["accepted"]
+
+
+def test_worker_launch_failure_is_a_recorded_unknown(tmp_path, monkeypatch):
+    source = tmp_path / "solution.py"
+    source.write_text("def clamp(value, lower, upper): return value", encoding="utf-8")
+
+    def failed_launch(*args, **kwargs):
+        raise OSError("private host details must not be copied")
+
+    monkeypatch.setattr("scopebench.handoffs.verification.subprocess.run", failed_launch)
+    result = verify_artifact(None, "clamp_correct", source, allow_execution=True)
+    assert result["error_kind"] == "worker_launch"
+    assert "private host" not in result["error"]
+    assert result["material_errors"] == 0
+
+
+def test_automated_summary_cannot_contradict_its_results(tmp_path):
+    study = load_study()
+    source = study["study_dir"] / "candidates/clamp_correct.py"
+    result = verify_artifact(None, "clamp_correct", source, allow_execution=True)
+    assert parse_outcome(result).verified_success
+    assert result["grader_hash"] and result["verifier_hash"] and result["worker_hash"]
+    with pytest.raises(ValueError, match="inventory"):
+        parse_outcome({**result, "expected_check_count": 999})
+    with pytest.raises(ValueError, match="ordered inventory"):
+        parse_outcome({**result, "checks": []})
+    with pytest.raises(ValueError, match="quality"):
+        parse_outcome({**result, "quality_determined": False})
+    with pytest.raises(ValueError, match="unsupported outcome schema"):
+        parse_outcome({**result, "schema_version": "scopebench.handoff.verification.v999"})
+
+
+def test_preparation_failure_never_publishes_partial_assignment(tmp_path, monkeypatch):
+    from scopebench.handoffs import study
+
+    target = tmp_path / "assignment"
+    original = study.atomic_new_json
+
+    def fail_assignment(path, value):
+        if path.name == "assignment.json":
+            raise OSError("injected write failure")
+        original(path, value)
+
+    monkeypatch.setattr(study, "atomic_new_json", fail_assignment)
+    with pytest.raises(OSError, match="injected"):
+        prepare_assignment(None, "clamp_correct", "ordinary", "reviewer", target)
+    assert not target.exists()
+    assert not list(tmp_path.glob(".scopebench-assignment-stage-*"))
+    monkeypatch.setattr(study, "atomic_new_json", original)
+    prepare_assignment(None, "clamp_correct", "ordinary", "reviewer", target)
+    assert (target / "assignment.json").is_file()
+
+
+def test_atomic_new_record_keeps_existing_and_refuses_bad_encoding(tmp_path):
+    path = tmp_path / "record.json"
+    with pytest.raises(ValueError):
+        atomic_new_json(path, {"invalid": float("inf")})
+    assert not path.exists()
+    atomic_new_json(path, {"original": 1})
+    before = path.read_bytes()
+    with pytest.raises(FileExistsError):
+        atomic_new_json(path, {"replacement": 2})
+    assert path.read_bytes() == before
+    assert not list(tmp_path.glob(".scopebench-evidence-*"))
+
+
+def test_record_write_failure_and_racing_publication_never_leave_partial_final(
+    tmp_path, monkeypatch
+):
+    from scopebench.handoffs import storage
+
+    path = tmp_path / "record.json"
+    original = storage.os.fsync
+
+    def failed_flush(*args):
+        raise OSError("injected flush failure")
+
+    monkeypatch.setattr(storage.os, "fsync", failed_flush)
+    with pytest.raises(OSError, match="injected"):
+        atomic_new_json(path, {"writer": 0})
+    assert not path.exists()
+    assert not list(tmp_path.glob(".scopebench-evidence-*"))
+    monkeypatch.setattr(storage.os, "fsync", original)
+
+    def publish(value):
+        try:
+            atomic_new_json(path, {"writer": value})
+            return True
+        except FileExistsError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(publish, [1, 2])) == [False, True]
+    assert read_json(path) in [{"writer": 1}, {"writer": 2}]
+    assert not list(tmp_path.glob(".scopebench-evidence-*"))
+
+
+def test_two_bundle_publishers_preserve_exactly_one_complete_result(tmp_path):
+    target = tmp_path / "run"
+
+    def publish(value):
+        def build(stage):
+            atomic_new_json(stage / "a.json", {"writer": value})
+            atomic_new_json(stage / "b.json", {"writer": value})
+
+        try:
+            atomic_bundle(target, build)
+            return True
+        except FileExistsError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(publish, [1, 2]))
+    assert sorted(results) == [False, True]
+    assert read_json(target / "a.json") == read_json(target / "b.json")
+    before = sorted(path.name for path in target.iterdir())
+    with pytest.raises(FileExistsError):
+        atomic_bundle(target, lambda stage: None)
+    assert sorted(path.name for path in target.iterdir()) == before
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(FileExistsError):
+        atomic_bundle(empty, lambda stage: atomic_new_json(stage / "evidence.json", {}))
+    assert list(empty.iterdir()) == []
+
+
+def test_failed_freeze_replacement_preserves_old_manifest(study_copy, monkeypatch):
+    path = study_copy / "freeze_manifest.json"
+    before = path.read_bytes()
+
+    def fail_replace(*args):
+        raise OSError("injected publication failure")
+
+    monkeypatch.setattr("scopebench.handoffs.storage.os.replace", fail_replace)
+    with pytest.raises(OSError, match="injected"):
+        freeze_study(study_copy, overwrite=True)
+    assert path.read_bytes() == before
+    assert not list(study_copy.glob(".scopebench-authoring-*"))
+
+
+def test_new_study_identity_and_utf8_source_are_bound_without_rewriting_v1(study_copy, tmp_path):
+    path = study_copy / "plan.json"
+    plan = read_json(path)
+    plan["study_id"] = "software_handoff_pilot_v2"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    source = study_copy / "candidates/clamp_correct.py"
+    source.write_text("# café / výsledok\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+    freeze_study(study_copy, overwrite=True, study_id=plan["study_id"])
+    assert load_study(study_copy)["study_id"] == plan["study_id"]
+    target = tmp_path / "assignment"
+    assignment = prepare_assignment(study_copy, "clamp_correct", "ordinary", "reviewer", target)
+    assert assignment["study_id"] == plan["study_id"]
+    assert assignment["schema_version"] == "scopebench.handoff.assignment.v2"
+    assert (target / "workspace/solution.py").read_bytes() == source.read_bytes()
+    assert not assignment["work_scope_declared"]
+    assert load_study()["study_id"] == "software_handoff_v1"

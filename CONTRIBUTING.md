@@ -21,6 +21,7 @@ an ordinary PR merge does not by itself require full release acceptance.
 | Study inputs, participant packets, frozen resource bindings and fixed code checks | `tests/test_handoff_study.py`; add affected interface cases for preparation, verification or assessment. |
 | Local HTTP boundary, recording controls, submission, CLI collection and replay | `tests/test_handoff_interface.py`; include core or study cases when their contracts change. |
 | Root command dispatch and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
+| Reviewed-release source/version/tag rules | `tests/test_release.py`; exercise the manual publication guard with temporary metadata/repositories, never a real publication. |
 
 Select named tests within these owners when the behavior is bounded. Extend the
 existing owner instead of creating another broad audit suite. For example:
@@ -60,21 +61,56 @@ interrupted check passed.
 ```bash
 make check
 make wheel-check
+make package-check
 make audit
 ```
 
-`make check` remains the complete application and frozen-study acceptance path
-used by CI. It runs static checks and the full test suite by default. Choose it
+`make check` is the complete manual application and frozen-study acceptance
+path. It runs static checks and the full test suite by default. Choose it
 for release acceptance or shared changes whose affected contracts cannot be
 bounded, and record that reason before running it. `make check TEST_ARGS="..."`
 runs the same static/study checks with only the stated pytest selection; report
-it as focused acceptance, not a full-suite pass. CI also checks Python 3.10.22.
+it as focused acceptance, not a full-suite pass. For full acceptance, also run
+the complete tests on Python 3.10.22 and record both interpreter results.
 
 Run `make validate-study` for study inputs or their loader. `make wheel-check`
-installs outside the checkout and proves packaged resources match the source
-freeze manifest. Run `make audit` when dependencies or their lock change and for
-release acceptance. Hosted workflow availability is separate from local results;
-record blocked checks rather than disabling them to make a PR appear green.
+checks an installed wheel with only the declared locked runtime dependencies;
+`make package-check` also rebuilds from the source distribution. Both preserve
+the frozen-resource boundary. Run `make audit` when dependencies or their lock
+change and for release acceptance, covering each supported dependency branch.
+The owner requires manual-only verification. Do not create, restore or trigger
+GitHub Actions or automatic Dependabot updates, which also create Actions jobs.
+Workflow files and automatic update configuration have been removed. Record
+manual checks against the exact reviewed source; a PR
+does not acquire acceptance evidence merely by having no automated checks.
+
+For the distinct locked dependency branches, run the audit manually in each
+supported interpreter:
+
+```bash
+uv run --isolated --frozen --extra dev --python 3.10.22 python scripts/audit_dependencies.py
+uv run --isolated --frozen --extra dev --python 3.11.18 python scripts/audit_dependencies.py
+```
+
+Before a manual release, record the exact source SHA, complete test/static,
+demo/replay, both dependency-audit and package-check results, runtime versions
+and artifact checksums. Verify source/version/tag consistency with the manual
+release guard and publish only those reviewed artifacts. Do not replace an
+existing tag or release, and do not describe an unsigned receipt as authenticated
+proof. A failed manual check remains a failed check.
+
+On Python 3.11+, the manual helpers accept explicit arguments. Replace
+`FULL_REVIEWED_SHA` with the actual reviewed commit and keep the referenced
+verification notes with the results:
+
+```bash
+python scripts/release_guard.py request --version 0.7.0 --tag v0.7.0 --target-sha FULL_REVIEWED_SHA
+python scripts/release_receipt.py --target-sha FULL_REVIEWED_SHA --version 0.7.0 --out-dir dist --verification-reference local-checks.md dist/scopebench-0.7.0-py3-none-any.whl dist/scopebench-0.7.0.tar.gz uv.lock
+```
+
+The guard validates source/version/tag/notes consistency without publishing. The
+receipt records supplied verification references and checksums; it does not prove
+that the checks ran. Actual publication is a separate manual operation.
 
 Finish implementation before final verification. Report actual commands,
 selected coverage, results, elapsed time, omitted checks with reasons and any
@@ -90,7 +126,32 @@ version and review.
 Keep fixtures separate from observed sessions. Retain all assigned attempts,
 including failed, abandoned and missing work, and count preparation and respondent
 effort. Add timing corrections with reasons; do not overwrite original events.
-Only publish participant records with permission. Never commit credentials.
+Only publish participant records with permission. Never commit credentials. Keep
+collection under the ignored `.scopebench-runs/` root or outside the checkout;
+publish only a deliberately reviewed export. See the [safe reporting and
+recording boundary](docs/REPRODUCING.md#privacy-and-safe-failure-reports).
+
+## Optional native-browser acceptance
+
+Use an acceptance environment containing the locked project dependencies,
+Playwright and an actual native Chromium executable. Playwright/Chromium are not
+runtime dependencies. Record their versions and run the focused synthetic journey:
+
+```bash
+python scripts/check_browser.py --chromium /absolute/path/to/chromium --out .scopebench-runs/browser-check
+```
+
+The command exercises the actual controls and writes a receipt plus desktop/mobile
+screenshots. Inspect those screenshots and the affected focus/keyboard behavior;
+geometry assertions alone do not prove appearance. `--headed` is available when
+the acceptance machine has a graphical display. The fixture is synthetic and
+never human-study evidence.
+
+For this implementation pass the native browser could not launch: the installed
+Chromium path was a wrapper without its binary, an official download returned
+403, and the cloud browser could not reach the workspace's loopback server.
+The script is authored but unexecuted. API tests and JavaScript syntax checks
+passed separately; native interaction and visual acceptance remain pending.
 
 Reports use fresh output directories. For a repeat demonstration, choose another
 directory with `make demo DEMO_OUT=another-demo`. Follow

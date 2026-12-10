@@ -15,17 +15,46 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from scopebench.handoffs import cli
+from scopebench.handoffs import cli, recorder as recording, web
 from scopebench.handoffs.cli import demo, main, replay_report
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.study import default_study_dir, prepare_assignment
 from scopebench.handoffs.web import create_app
 
 
-def prepared(tmp_path):
+def prepared(tmp_path, respondent=None, extra_participants=None):
     directory = tmp_path / "work"
-    prepare_assignment(default_study_dir(), "clamp_correct", "ordinary", "reviewer", directory)
+    participants = [{"actor_id": "reviewer", "role": "reviewer"}]
+    if respondent:
+        participants.append({"actor_id": respondent, "role": "respondent"})
+    participants.extend(extra_participants or [])
+    prepare_assignment(
+        default_study_dir(),
+        "clamp_correct",
+        "ordinary",
+        "reviewer",
+        directory,
+        participants=participants,
+    )
     return directory
+
+
+def criteria_arguments(directory):
+    packet = json.loads((directory / "participant.json").read_text())
+    path = directory / "test-criteria.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "criterion_id": criterion,
+                    "satisfied": True,
+                    "rationale": "Fixture criterion checked",
+                }
+                for criterion in packet["criterion_ids"]
+            ]
+        )
+    )
+    return ["--criteria", str(path)]
 
 
 def client(directory, respondent=None):
@@ -150,7 +179,7 @@ def test_real_http_submits_the_exact_recorded_artifact(local_http):
     session = json.loads(result.body)["session"]
     content = (http.directory / "workspace/solution.py").read_bytes()
     digest = hashlib.sha256(content).hexdigest()
-    assert session["status"] == "resolved" and session["timing_complete"]
+    assert session["status"] == "resolved" and not session["timing_complete"]
     assert session["submitted_artifact_hash"] == digest
     assert (http.directory / "artifacts" / f"{digest}.py").read_bytes() == content
     persisted = json.loads((http.directory / "session.json").read_text())
@@ -182,7 +211,7 @@ def test_local_mutations_require_host_origin_and_token(tmp_path):
 
 
 def test_records_both_sides_of_clarification_and_bound_submission(tmp_path):
-    directory = prepared(tmp_path)
+    directory = prepared(tmp_path, respondent="respondent")
     c, app = client(directory, "respondent")
     assert action(c, app, "start", actor_id="reviewer", activity="clarification").status_code == 200
     result = action(c, app, "question", actor_id="reviewer", text="Which boundary is inclusive?")
@@ -205,7 +234,7 @@ def test_records_both_sides_of_clarification_and_bound_submission(tmp_path):
         == hashlib.sha256((directory / "workspace/solution.py").read_bytes()).hexdigest()
     )
     assert len(session["intervals"]) == 2
-    assert session["timing_complete"]
+    assert not session["timing_complete"]  # No declared complete work scope was supplied.
 
 
 def test_refresh_and_process_restart_require_explicit_recovery(tmp_path):
@@ -251,7 +280,7 @@ def test_offline_demo_is_fixture_only_and_replays_immutable_records(tmp_path):
     demo(out)
     report = replay_report(out)
     assert report["evidence_kind"] == "fixture"
-    assert report["schema_version"] == "scopebench.handoff.report.v2"
+    assert report["schema_version"] == "scopebench.handoff.report.v3"
     assert report["assigned_attempts"] == 3
     assert len(report["conditions"]) == 1
     condition = report["conditions"][0]
@@ -279,8 +308,8 @@ def test_replay_depends_on_analysis_source_not_collection_ui(tmp_path, monkeypat
     out = tmp_path / "demo"
     demo(out)
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v2"
-    assert set(manifest["analysis_code"]) == {"analysis.py", "records.py"}
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v3"
+    assert set(manifest["analysis_code"]) == {"analysis.py", "records.py", "outcomes.py"}
     assert "review.html" in manifest["collection_code"]
     # A moved source directory with a changed page still has identical analysis.
     source = tmp_path / "source"
@@ -402,6 +431,7 @@ def test_verify_requires_execution_opt_in_and_assess_is_distinct(tmp_path):
                 "--rationale",
                 "Acceptance criteria checked against source and tests",
                 "--independent",
+                *criteria_arguments(directory),
                 "--out",
                 str(tmp_path / "human.json"),
             ]
@@ -493,6 +523,7 @@ def test_assessor_cannot_declare_independence_from_own_session(tmp_path):
                 "--accepted",
                 "--rationale",
                 "Self assessment",
+                *criteria_arguments(directory),
                 "--out",
                 str(tmp_path / "human.json"),
             ]
@@ -524,6 +555,7 @@ def test_saved_submission_survives_later_workspace_edits(tmp_path):
                 "--accepted",
                 "--rationale",
                 "Reviewed recorded submission",
+                *criteria_arguments(directory),
                 "--out",
                 str(tmp_path / "assessment.json"),
             ]
@@ -531,6 +563,10 @@ def test_saved_submission_survives_later_workspace_edits(tmp_path):
         == 0
     )
     assert json.loads((tmp_path / "assessment.json").read_text())["artifact_hash"] == digest
+    preview = c.get("/api/state").json()
+    assert preview["artifact_source"] == "submitted"
+    assert preview["artifact"] != "Edited after submission"
+    assert hashlib.sha256(preview["artifact"].encode()).hexdigest() == digest
 
 
 @pytest.mark.parametrize("value", [None, 1])
@@ -564,3 +600,241 @@ def test_replay_rejects_nonobject_manifest_with_a_cli_error(tmp_path, capsys, va
         main(["replay", str(tmp_path)])
     assert result.value.code == 2
     assert "report manifest must be a JSON object" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("assignment_id", "another-assignment"),
+        ("study_hash", "1" * 64),
+        ("source_hash", "1" * 64),
+        ("evidence_kind", "fixture"),
+    ],
+)
+def test_existing_session_must_match_every_assignment_binding(tmp_path, field, value):
+    directory = prepared(tmp_path)
+    client(directory)
+    path = directory / "session.json"
+    record = json.loads(path.read_text())
+    record[field] = value
+    original = json.dumps(record)
+    path.write_text(original)
+    with pytest.raises(ValueError, match="disagree|binding"):
+        create_app(directory / "assignment.json")
+    assert path.read_text() == original
+
+
+@pytest.mark.parametrize("field", ["assignment_id", "session_id"])
+def test_replaced_session_cannot_receive_an_open_pages_mutation(tmp_path, field):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    path = directory / "session.json"
+    record = json.loads(path.read_text())
+    record[field] = "replacement-session"
+    original = json.dumps(record)
+    path.write_text(original)
+    response = action(c, app, "start", actor_id="reviewer", activity="review")
+    assert response.status_code == 409
+    assert path.read_text() == original
+    assert c.get("/api/state").status_code == 409
+
+
+def test_failed_capture_does_not_commit_a_hidden_pause(tmp_path, monkeypatch):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    original = (directory / "session.json").read_bytes()
+
+    def failed_capture(*args):
+        raise OSError("capture storage unavailable")
+
+    monkeypatch.setattr(web, "checkpoint_artifact", failed_capture)
+    response = action(c, app, "pause", actor_id="reviewer")
+    assert response.status_code == 400
+    assert (directory / "session.json").read_bytes() == original
+    assert c.get("/api/state").json()["session"]["active"]
+
+
+def test_failed_event_commit_retains_prior_history_and_complete_blob(tmp_path, monkeypatch):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    original = (directory / "session.json").read_bytes()
+
+    def failed_write(*args):
+        raise OSError("recording storage unavailable")
+
+    monkeypatch.setattr(recording, "_write", failed_write)
+    assert action(c, app, "pause", actor_id="reviewer").status_code == 400
+    assert (directory / "session.json").read_bytes() == original
+    data = (directory / "workspace/solution.py").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    assert (directory / "artifacts" / f"{digest}.py").read_bytes() == data
+
+
+def test_missing_workspace_can_be_recorded_as_abandoned(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    (directory / "workspace/solution.py").unlink()
+    state = c.get("/api/state")
+    assert state.status_code == 200 and state.json()["artifact_error"]
+    assert action(c, app, "pause", actor_id="reviewer").status_code == 200
+    assert action(c, app, "submit", status="resolved").status_code == 400
+    response = action(c, app, "submit", status="abandoned", reason="Working file was lost")
+    assert response.status_code == 200
+    saved = response.json()["session"]
+    assert saved["status"] == "abandoned" and saved["submitted_artifact_hash"] is None
+    assert saved["terminal_reason"] == "Working file was lost"
+    assert saved["intervals"]
+
+
+def test_unreadable_working_file_does_not_trap_failed_work(tmp_path, monkeypatch):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+
+    def unreadable_workspace(*args):
+        raise PermissionError("working file cannot be read")
+
+    monkeypatch.setattr(web, "artifact_path", unreadable_workspace)
+    assert c.get("/api/state").json()["artifact_error"]
+    assert action(c, app, "pause", actor_id="reviewer").status_code == 200
+    result = action(c, app, "submit", status="unresolved", reason="Working file unavailable")
+    assert result.status_code == 200
+    assert result.json()["session"]["submitted_artifact_hash"] is None
+    assert result.json()["session"]["intervals"]
+
+
+def test_workspace_root_symlink_is_not_an_allowed_boundary(tmp_path):
+    directory = prepared(tmp_path)
+    shutil.rmtree(directory / "workspace")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "solution.py").write_text("SECRET_OUTSIDE = True")
+    (directory / "workspace").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="workspace must stay inside"):
+        create_app(directory / "assignment.json")
+    assert not (directory / "session.json").exists()
+
+
+def test_pause_retry_reconciles_original_capture_even_after_workspace_changes(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    started = action(c, app, "start", actor_id="reviewer", activity="review").json()
+    options = {
+        "actor_id": "reviewer",
+        "operation_id": "pause-once",
+        "expected_revision": started["session"]["revision"],
+    }
+    first = action(c, app, "pause", **options)
+    assert first.status_code == 200
+    before = (directory / "session.json").read_bytes()
+    (directory / "workspace/solution.py").write_text("Later workspace version")
+    retried = action(c, app, "pause", **options)
+    assert retried.status_code == 200
+    assert retried.json()["session"]["revision"] == first.json()["session"]["revision"]
+    assert (directory / "session.json").read_bytes() == before
+
+
+def test_submission_retry_returns_the_original_receipt_after_workspace_changes(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    paused = action(c, app, "pause", actor_id="reviewer").json()["session"]
+    options = {
+        "status": "resolved",
+        "reason": "Ready",
+        "operation_id": "submit-once",
+        "expected_revision": paused["revision"],
+    }
+    first = action(c, app, "submit", **options)
+    assert first.status_code == 200
+    before = (directory / "session.json").read_bytes()
+    (directory / "workspace/solution.py").write_text("Edited after response was lost")
+    retried = action(c, app, "submit", **options)
+    assert retried.status_code == 200
+    assert (
+        retried.json()["session"]["operation_receipt"]
+        == first.json()["session"]["operation_receipt"]
+    )
+    assert retried.json()["artifact"] == first.json()["artifact"]
+    assert (directory / "session.json").read_bytes() == before
+    assert action(c, app, "submit", **(options | {"reason": "Changed intent"})).status_code == 400
+
+
+def test_question_retry_has_one_logical_event_and_stale_mutations_refuse(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    started = action(c, app, "start", actor_id="reviewer", activity="review").json()
+    options = {
+        "actor_id": "reviewer",
+        "text": "Which policy?",
+        "operation_id": "question-once",
+        "expected_revision": started["session"]["revision"],
+    }
+    response = action(c, app, "question", **options)
+    assert response.status_code == 200
+    before = (directory / "session.json").read_bytes()
+    assert action(c, app, "question", **options).status_code == 200
+    assert (
+        action(c, app, "question", **(options | {"text": "A different question"})).status_code
+        == 400
+    )
+    assert action(c, app, "pause", actor_id="reviewer", expected_revision=0).status_code == 409
+    assert (directory / "session.json").read_bytes() == before
+    assert len(c.get("/api/state").json()["session"]["interactions"]) == 1
+
+
+def test_second_tab_recovery_is_visible_in_original_clients_error(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    action(c, app, "attach", client_id="first-tab")
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    second = action(c, app, "attach", client_id="second-tab")
+    assert second.json()["recovery_required"]
+    heartbeat = action(c, app, "heartbeat", actor_id="reviewer")
+    assert heartbeat.status_code == 409
+    assert heartbeat.json()["detail"]["code"] == "recovery_required"
+    assert heartbeat.json()["detail"]["state"]["recovery_required"]
+
+
+def test_respondent_cannot_be_added_or_changed_silently_on_resume(tmp_path):
+    directory = prepared(tmp_path)
+    with pytest.raises(ValueError, match="not in the planned assignment"):
+        client(directory, "owner")
+    client(directory)
+    original = (directory / "session.json").read_bytes()
+    with pytest.raises(ValueError, match="does not match the recorded session"):
+        client(directory, "owner")
+    assert (directory / "session.json").read_bytes() == original
+
+
+def test_operational_reopen_and_post_submission_measurement_keep_attempts(tmp_path):
+    directory = prepared(
+        tmp_path, extra_participants=[{"actor_id": "observer", "role": "operator"}]
+    )
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    action(c, app, "pause", actor_id="reviewer")
+    first = action(c, app, "submit", status="resolved", reason="Ready").json()["session"]
+    assert action(c, app, "start", actor_id="observer", activity="measurement").status_code == 200
+    assert action(c, app, "pause", actor_id="observer").status_code == 200
+    after_measurement = c.get("/api/state").json()["session"]
+    assert after_measurement["submissions"] == first["submissions"]
+    assert after_measurement["intervals"][-1]["activity"] == "measurement"
+    assert (
+        action(c, app, "reopen", actor_id="reviewer", reason="Normal sign-off recheck").status_code
+        == 200
+    )
+    assert action(c, app, "start", actor_id="reviewer", activity="verification").status_code == 200
+    action(c, app, "pause", actor_id="reviewer")
+    final = action(c, app, "submit", status="resolved", reason="Normal checking complete").json()[
+        "session"
+    ]
+    assert len(final["submissions"]) == 2
+    assert final["submissions"][0] == first["submissions"][0]
+    assert (
+        final["submissions"][1]["previous_submission_id"]
+        == first["submissions"][0]["submission_id"]
+    )

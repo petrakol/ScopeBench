@@ -22,6 +22,7 @@ ARTIFACT = sha("submitted")
 
 def assignment(case="one", participant="p1", condition="ordinary", evidence="observed"):
     return {
+        "schema_version": "scopebench.handoff.assignment.v2",
         "assignment_id": f"{case}-{participant}-{condition}",
         "case_id": case,
         "condition_id": condition,
@@ -29,14 +30,36 @@ def assignment(case="one", participant="p1", condition="ordinary", evidence="obs
         "case_hash": sha(case),
         "condition_hash": sha(case + condition),
         "evidence_kind": evidence,
+        "study_hash": sha("frozen-study"),
+        "source_hash": sha(case + "-source"),
+        "grader_hash": sha("grader"),
+        "expected_check_ids": ["required"],
+        "criterion_ids": ["required"],
+        "participants": [{"actor_id": participant, "role": "reviewer"}],
+        "work_scope_declared": True,
+        "work_requirements": [{"actor_id": participant, "activity": "review"}],
     }
 
 
 def create(tmp_path, plan, extras=None):
+    # Positive fixtures declare each actual operational actor before recording.
+    for participant in extras or []:
+        if participant["role"] not in {"assessor", "observer", "measurement_operator"} and not any(
+            requirement["actor_id"] == participant["actor_id"]
+            for requirement in plan["work_requirements"]
+        ):
+            plan["work_requirements"].append(
+                {
+                    "actor_id": participant["actor_id"],
+                    "activity": "preparation" if participant["role"] == "preparer" else "response",
+                }
+            )
+    planned = [{"actor_id": plan["participant_id"], "role": "reviewer"}, *(extras or [])]
+    plan["participants"] = planned
     return Recorder.create(
         tmp_path / f"{plan['assignment_id']}.json",
         plan,
-        [{"actor_id": plan["participant_id"], "role": "reviewer"}, *(extras or [])],
+        planned,
         evidence_kind=plan["evidence_kind"],
     )
 
@@ -46,6 +69,9 @@ def finished(tmp_path, plan, status="resolved", start=100):
     actor = plan["participant_id"]
     recorder.start(actor, "review", at=start)
     recorder.pause(actor, at=start + 60)
+    recorder.declare_coverage(
+        actor, "review", "recorded", "All review work recorded", at=start + 60.5
+    )
     recorder.submit(status, ARTIFACT, at=start + 61)
     return recorder
 
@@ -54,20 +80,50 @@ def checks(plan, session, accepted=True, independent=True):
     base = {
         "assignment_id": plan["assignment_id"],
         "session_id": session["session_id"],
+        "submission_id": session["submission_id"],
+        "case_id": plan["case_id"],
+        "study_hash": plan["study_hash"],
         "case_hash": plan["case_hash"],
         "artifact_hash": ARTIFACT,
         "verified_success": accepted,
+        "accepted": accepted,
         "material_errors": 0 if accepted else 1,
         "session_evidence_kind": plan["evidence_kind"],
     }
     return [
-        base | {"evidence_kind": "automated_checks"},
+        base
+        | {
+            "schema_version": "scopebench.handoff.verification.v2",
+            "record_id": "auto-" + session["submission_id"],
+            "evidence_kind": "automated_checks",
+            "expected_check_count": 1,
+            "expected_check_ids": ["required"],
+            "checks": [{"check_id": "required", "passed": accepted}],
+            "grader_hash": sha("grader"),
+            "verifier_hash": sha("verifier"),
+            "worker_hash": sha("worker"),
+            "provenance": {
+                "python": "fixture",
+                "implementation": "fixture",
+                "scopebench": "fixture",
+                "execution_mode": "authored_test_fixture",
+            },
+        },
         base
         | {
             "evidence_kind": "human_assessment",
+            "schema_version": "scopebench.handoff.assessment.v2",
+            "record_id": "human-" + session["submission_id"],
             "assessor_id": "separate-assessor",
             "independence_declared": independent,
             "rationale": "Acceptance criteria checked.",
+            "criteria": [
+                {
+                    "criterion_id": "required",
+                    "satisfied": accepted,
+                    "rationale": "Fixture criterion checked",
+                }
+            ],
         },
     ]
 
@@ -100,6 +156,7 @@ def test_recorder_rejects_nonobject_session_without_mutation(tmp_path):
 
 def test_counts_all_roles_concurrent_work_preparation_and_overhead_separately(tmp_path):
     plan = assignment()
+    plan["work_requirements"].append({"actor_id": "p1", "activity": "preparation"})
     rec = create(
         tmp_path,
         plan,
@@ -118,6 +175,9 @@ def test_counts_all_roles_concurrent_work_preparation_and_overhead_separately(tm
     rec.pause("p1", at=180)
     rec.start("observer", "measurement", at=180)
     rec.pause("observer", at=190)
+    rec.declare_coverage("p1", "preparation", "recorded", "Preparation captured", at=190.1)
+    rec.declare_coverage("p1", "review", "recorded", "Review captured", at=190.2)
+    rec.declare_coverage("respondent", "response", "recorded", "Response captured", at=190.3)
     session = rec.submit("resolved", ARTIFACT, at=191)
     report = analyze([plan], [session], checks(plan, session))
     row = condition(report)
@@ -214,12 +274,12 @@ def test_corrections_are_retained_and_cannot_create_overlap(tmp_path):
     rec.pause("p1", at=120)
     rec.start("p1", "repair", at=130)
     rec.pause("p1", at=150)
-    rec.correct_interval(first, 101, 125, "Corrected accidental early start", at=160)
+    rec.correct_interval(first, 101, 125, "Corrected accidental early start", at=160, actor_id="p1")
     assert len(rec.snapshot()["events"]) == 5
     assert rec.snapshot()["intervals"][0]["corrected"]
     before = rec.path.read_bytes()
     with pytest.raises(ValueError, match="overlapping"):
-        rec.correct_interval(first, 101, 140, "Incorrect overlap", at=170)
+        rec.correct_interval(first, 101, 140, "Incorrect overlap", at=170, actor_id="p1")
     assert rec.path.read_bytes() == before
 
 
@@ -266,6 +326,7 @@ def test_nonindependent_human_assessment_is_not_verified_completion(tmp_path):
 
 def test_reviewer_cannot_claim_independence_by_declaring_assessor_role(tmp_path):
     plan = assignment()
+    plan["participants"] = [{"actor_id": "p1", "role": "assessor"}]
     rec = Recorder.create(
         tmp_path / "self-role.json", plan, [{"actor_id": "p1", "role": "assessor"}]
     )
@@ -282,7 +343,16 @@ def test_verification_error_does_not_prove_incorrect_acceptance(tmp_path):
     plan = assignment()
     session = finished(tmp_path, plan).snapshot()
     supplied = checks(plan, session)
-    supplied[0].update(verified_success=False, material_errors=0, verification_status="error")
+    supplied[0].update(
+        accepted=False,
+        verified_success=False,
+        material_errors=0,
+        verification_status="error",
+        quality_determined=False,
+        checks=[],
+        error="Fixture timeout",
+        error_kind="timeout",
+    )
     row = condition(analyze([plan], [session], supplied))
     assert row["verification_errors"] == 1
     assert row["incorrect_acceptances"] == 0
@@ -296,7 +366,12 @@ def test_completed_negative_check_does_establish_wrong_acceptance(tmp_path):
     plan = assignment()
     session = finished(tmp_path, plan).snapshot()
     supplied = checks(plan, session)
-    supplied[0].update(verified_success=False, material_errors=1)
+    supplied[0].update(
+        accepted=False,
+        verified_success=False,
+        material_errors=1,
+        checks=[{"check_id": "required", "passed": False}],
+    )
     row = condition(analyze([plan], [session], supplied))
     assert row["incorrect_acceptances"] == 1
     assert row["verified_completions"] == 0
@@ -324,7 +399,8 @@ def test_fixture_verification_cannot_be_used_for_observed_session(tmp_path):
     session = finished(tmp_path, plan).snapshot()
     supplied = checks(plan, session)[:1]
     supplied[0]["evidence_kind"] = "fixture"
-    with pytest.raises(ValueError, match="evidence kinds"):
+    supplied[0]["schema_version"] = "scopebench.handoff.fixture_outcome.v1"
+    with pytest.raises(ValueError, match="fixture mode|evidence kinds"):
         analyze([plan], [session], supplied)
 
 
@@ -413,11 +489,11 @@ def test_unresolved_material_error_counts_once_across_assessment_sources(tmp_pat
     plan = assignment()
     session = finished(tmp_path, plan, status="unresolved").snapshot()
     supplied = checks(plan, session, accepted=False)
-    supplied[0]["material_errors"] = 2
+    supplied[0]["material_errors"] = 1
     supplied[1]["material_errors"] = 3
     report = analyze([plan], [session], supplied)
     row = condition(report)
-    assert report["schema_version"] == "scopebench.handoff.report.v2"
+    assert report["schema_version"] == "scopebench.handoff.report.v3"
     assert row["material_error_cases"] == 1
     assert row["quality_assessed_cases"] == 1
     assert row["quality_unknown_cases"] == 0
@@ -452,7 +528,16 @@ def test_missing_partial_and_error_only_quality_records_remain_unknown(tmp_path)
     ]
     sessions = [finished(tmp_path, plan).snapshot() for plan in (error, partial, complete)]
     failed_check = checks(error, sessions[0])[:1]
-    failed_check[0].update(verified_success=False, material_errors=0, verification_status="error")
+    failed_check[0].update(
+        accepted=False,
+        verified_success=False,
+        material_errors=0,
+        verification_status="error",
+        quality_determined=False,
+        checks=[],
+        error="Fixture timeout",
+        error_kind="timeout",
+    )
     supplied = failed_check + checks(partial, sessions[1])[:1] + checks(complete, sessions[2])
     report = analyze([error, partial, complete, missing], sessions, supplied)
     row = condition(report)
@@ -485,9 +570,403 @@ def test_fixture_acceptance_cannot_override_a_completed_material_error_assessmen
     session = finished(tmp_path, plan).snapshot()
     supplied = checks(plan, session)
     supplied[0]["evidence_kind"] = "fixture"
-    supplied[1].update(verified_success=False, material_errors=1)
+    supplied[0]["schema_version"] = "scopebench.handoff.fixture_outcome.v1"
+    supplied[1].update(
+        accepted=False,
+        verified_success=False,
+        material_errors=1,
+        criteria=[
+            {
+                "criterion_id": "required",
+                "satisfied": False,
+                "rationale": "Material requirement failed",
+            }
+        ],
+    )
     row = condition(analyze([plan], [session], supplied))
     assert row["automatic_check_passes"] == 1
     assert row["material_error_cases"] == 1
     assert row["verified_completions"] == 0
     assert row["incorrect_acceptances"] == 1
+
+
+def test_expected_roles_and_explicit_zero_are_distinct_from_missing_effort(tmp_path):
+    plan = assignment()
+    plan["work_requirements"] += [
+        {"actor_id": "preparer", "activity": "preparation"},
+        {"actor_id": "owner", "activity": "response"},
+    ]
+    rec = create(
+        tmp_path,
+        plan,
+        [{"actor_id": "preparer", "role": "preparer"}, {"actor_id": "owner", "role": "respondent"}],
+    )
+    rec.start("p1", "review", at=100)
+    rec.pause("p1", at=160)
+    rec.declare_coverage("p1", "review", "recorded", "Review complete", at=161)
+    current = rec.submit("resolved", ARTIFACT, at=162)
+    assert not current["timing_complete"]
+    assert condition(analyze([plan], [current], []))["total_active_human_minutes"] is None
+    rec.declare_coverage(
+        "preparer",
+        "preparation",
+        "not_applicable",
+        "Fixed common fixture supplied; no condition preparation occurred",
+        at=163,
+    )
+    current = rec.declare_coverage(
+        "owner", "response", "not_applicable", "No owner question was needed", at=164
+    )
+    assert current["timing_complete"]
+    assert condition(analyze([plan], [current], []))["total_active_human_minutes"] == 1
+    assert {row["coverage"] for row in current["work_coverage"]} == {"recorded", "not_applicable"}
+
+
+def test_undeclared_scope_never_becomes_complete_from_one_review_interval(tmp_path):
+    plan = assignment()
+    plan["work_scope_declared"] = False
+    current = finished(tmp_path, plan).snapshot()
+    assert not current["timing_complete"]
+    assert current["coverage_scope_declared"] is False
+
+
+def test_recorded_coverage_requires_work_and_not_applicable_cannot_erase_it(tmp_path):
+    rec = create(tmp_path, assignment())
+    with pytest.raises(ValueError, match="actual closed interval"):
+        rec.declare_coverage("p1", "review", "recorded", "No work", at=90)
+    rec.start("p1", "review", at=100)
+    rec.pause("p1", at=160)
+    before = rec.path.read_bytes()
+    with pytest.raises(ValueError, match="cannot erase"):
+        rec.declare_coverage("p1", "review", "not_applicable", "Wrong declaration", at=161)
+    assert rec.path.read_bytes() == before
+
+
+def test_full_boundary_counts_signoff_and_separate_blind_audit(tmp_path):
+    plan = assignment()
+    plan["work_requirements"].append({"actor_id": "p1", "activity": "verification"})
+    rec = create(tmp_path, plan, [{"actor_id": "separate-assessor", "role": "assessor"}])
+    rec.start("p1", "review", at=100)
+    rec.pause("p1", at=160)
+    rec.declare_coverage("p1", "review", "recorded", "Review recorded", at=161)
+    first = rec.submit("resolved", ARTIFACT, at=162)
+    first_id = first["submission_id"]
+    with pytest.raises(ValueError, match="explicit reopen"):
+        rec.start("p1", "verification", at=163)
+    rec.reopen("p1", "Normal operational sign-off still required", at=164)
+    rec.start("p1", "verification", at=170)
+    rec.pause("p1", at=200)
+    rec.declare_coverage("p1", "verification", "recorded", "Normal sign-off captured", at=201)
+    second = rec.submit("resolved", ARTIFACT, at=202)
+    rec.start("separate-assessor", "measurement", at=210)
+    current = rec.pause("separate-assessor", at=230)
+    report = analyze([plan], [current], checks(plan, second))
+    row = condition(report)
+    assert row["observed_operational_seconds_lower_bound"] == 90
+    assert row["measurement_seconds_lower_bound"] == 20
+    assert row["assessment_time_unknown_records"] == 0
+    assert row["total_active_human_minutes"] == 1.5
+    assert report["assigned_attempts"] == 1
+    assert current["submissions"][0]["submission_id"] == first_id
+    assert current["submissions"][1]["previous_submission_id"] == first_id
+    assert row["verified_completions"] == 1
+    assert row["failed_or_unverified_work_seconds_lower_bound"] == 60
+    assert "Operational role" in render_markdown(report)
+    assert "Assigned-attempt trail" in render_markdown(report)
+
+
+def test_prior_rejected_submission_does_not_override_repaired_final_outcome(tmp_path):
+    plan = assignment()
+    rec = finished(tmp_path, plan)
+    first = rec.snapshot()
+    prior_checks = checks(plan, first, accepted=False)
+    rec.reopen("p1", "Repair a normal check failure", at=170)
+    rec.start("p1", "repair", at=180)
+    rec.pause("p1", at=210)
+    rec.declare_coverage("p1", "repair", "recorded", "Repair complete", at=211)
+    final = rec.submit("resolved", ARTIFACT, at=212)
+    row = condition(analyze([plan], [final], prior_checks + checks(plan, final)))
+    assert row["verified_completions"] == 1
+    assert row["prior_submission_material_error_cases"] == 1
+    assert row["material_error_cases"] == 0
+    assert row["observed_operational_seconds_lower_bound"] == 90
+    assert row["failed_or_unverified_work_seconds_lower_bound"] == 60
+    old_only = condition(analyze([plan], [final], prior_checks))
+    assert old_only["verified_completions"] == 0
+    assert old_only["quality_unknown_cases"] == 1
+
+
+def test_new_work_invalidates_prior_stage_coverage_until_redeclared(tmp_path):
+    plan = assignment()
+    rec = finished(tmp_path, plan)
+    rec.reopen("p1", "Additional review", at=170)
+    rec.start("p1", "review", at=180)
+    rec.pause("p1", at=200)
+    current = rec.submit("unresolved", ARTIFACT, at=201)
+    assert not current["timing_complete"]
+    current = rec.declare_coverage(
+        "p1", "review", "recorded", "Both review intervals recorded", at=202
+    )
+    assert current["timing_complete"]
+
+
+def test_current_identity_is_revalidated_inside_each_locked_mutation(tmp_path):
+    rec = create(tmp_path, assignment())
+    replacement = json.loads(rec.path.read_text())
+    replacement["session_id"] = "foreign-session"
+    rec.path.write_text(json.dumps(replacement))
+    before = rec.path.read_bytes()
+    with pytest.raises(ValueError, match="identity changed"):
+        rec.start("p1", "review", at=100)
+    assert rec.path.read_bytes() == before
+
+
+def test_semantic_batch_is_atomic_and_retry_receipt_is_idempotent(tmp_path):
+    rec = create(tmp_path, assignment())
+    rec.start("p1", "review", at=100)
+    before = rec.path.read_bytes()
+    with pytest.raises(ValueError, match="active actor"):
+        rec.append_batch(
+            [
+                {"event_type": "pause", "actor_id": "p1", "at": 160},
+                {"event_type": "pause", "actor_id": "p1", "at": 160},
+            ],
+            operation_id="bad-batch",
+            expected_revision=1,
+        )
+    assert rec.path.read_bytes() == before
+    events = [
+        {"event_type": "pause", "actor_id": "p1", "at": 160},
+        {
+            "event_type": "artifact",
+            "actor_id": "p1",
+            "artifact_hash": ARTIFACT,
+            "text": "Captured same action",
+            "at": 160,
+        },
+    ]
+    saved = rec.append_batch(events, operation_id="pause-once", expected_revision=1)
+    repeated = rec.append_batch(events, operation_id="pause-once", expected_revision=1)
+    assert repeated["revision"] == saved["revision"] == 3
+    assert repeated["operation_receipt"] == saved["operation_receipt"]
+    before = rec.path.read_bytes()
+    with pytest.raises(ValueError, match="different content"):
+        rec.append_batch([{"event_type": "recover", "at": 170}], operation_id="pause-once")
+    with pytest.raises(ValueError, match="stale session revision"):
+        rec.start("p1", "repair", at=170, expected_revision=1)
+    assert rec.path.read_bytes() == before
+
+
+def test_concurrent_recorders_do_not_lose_distinct_actor_writes(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    rec = create(tmp_path, assignment(), [{"actor_id": "owner", "role": "respondent"}])
+    second = Recorder(rec.path)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(rec.start, "p1", "review", 100),
+            pool.submit(second.start, "owner", "response", 100),
+        ]
+        for future in futures:
+            future.result(timeout=3)
+    current = rec.snapshot()
+    assert len(current["events"]) == 2
+    assert {active["actor_id"] for active in current["active"]} == {"p1", "owner"}
+    assert len({event["event_id"] for event in current["events"]}) == 2
+
+
+def test_failed_atomic_replace_preserves_previous_record_and_cleans_staging(tmp_path, monkeypatch):
+    import scopebench.handoffs.recorder as module
+
+    rec = create(tmp_path, assignment())
+    before = rec.path.read_bytes()
+    monkeypatch.setattr(
+        module.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("injected replace failure"))
+    )
+    with pytest.raises(OSError, match="injected replace"):
+        rec.start("p1", "review", at=100)
+    assert rec.path.read_bytes() == before
+    assert not list(tmp_path.glob(".handoff-*"))
+
+
+@pytest.mark.parametrize("wall", [500.0, 3601000.0])
+def test_wall_clock_jumps_do_not_become_active_labor(tmp_path, monkeypatch, wall):
+    import scopebench.handoffs.recorder as module
+
+    now = {"wall": 1000.0, "mono": 10.0}
+    monkeypatch.setattr(module.time, "time", lambda: now["wall"])
+    monkeypatch.setattr(module.time, "monotonic", lambda: now["mono"])
+    rec = create(tmp_path, assignment())
+    rec.start("p1", "review")
+    now.update(wall=wall, mono=70.0)
+    current = rec.pause("p1")
+    assert current["intervals"][0]["duration_seconds"] == 60
+    assert current["clock_discontinuity"]
+    assert current["events"][-1]["wall_at"] == wall
+    assert not current["timing_complete"]
+
+
+def test_production_restart_requires_recovery_before_closing_old_timer(tmp_path):
+    rec = create(tmp_path, assignment())
+    rec.start("p1", "review")
+    reopened = Recorder(rec.path)
+    with pytest.raises(ValueError, match="changed recording clock"):
+        reopened.pause("p1")
+    current = reopened.recover()
+    assert current["intervals"][0]["recovered"]
+    assert not current["timing_complete"]
+
+
+def test_live_same_person_overlap_across_assignments_is_rejected(tmp_path):
+    one, two = assignment(), assignment("two")
+    closed = finished(tmp_path, one).snapshot()
+    rec = create(tmp_path, two)
+    active = rec.start("p1", "review", at=120)
+    with pytest.raises(ValueError, match="overlaps across"):
+        analyze([one, two], [closed, active], [])
+
+
+def test_unknown_outcome_versions_and_contradictory_evidence_are_rejected(tmp_path):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    supplied = checks(plan, current)
+    supplied[0]["schema_version"] = "scopebench.handoff.verification.v999"
+    with pytest.raises(ValueError, match="unsupported outcome schema"):
+        analyze([plan], [current], supplied)
+    supplied = checks(plan, current)
+    supplied[0].update(checks=[], expected_check_count=100, quality_determined=False)
+    with pytest.raises(ValueError):
+        analyze([plan], [current], supplied)
+
+
+def test_assessment_disagreement_stays_unknown_until_explicit_adjudication(tmp_path):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    auto, first = checks(plan, current)
+    other = copy.deepcopy(first)
+    other.update(
+        record_id="other-rating",
+        assessor_id="second-assessor",
+        accepted=False,
+        verified_success=False,
+        material_errors=1,
+        criteria=[
+            {"criterion_id": "required", "satisfied": False, "rationale": "Disputed requirement"}
+        ],
+    )
+    report = analyze([plan], [current], [auto, first, other])
+    assert condition(report)["verified_completions"] == 0
+    assert condition(report)["quality_unknown_cases"] == 1
+    assert condition(report)["unresolved_assessment_sets"] == 1
+    adjudication = copy.deepcopy(first)
+    adjudication.update(
+        record_id="adjudication",
+        assessor_id="third-assessor",
+        adjudicates=[first["record_id"], other["record_id"]],
+        rationale="Resolved both recorded judgments against the criteria",
+    )
+    report = analyze([plan], [current], [auto, first, other, adjudication])
+    assert condition(report)["verified_completions"] == 1
+    assert len(report["outcome_records"]) == 4
+    assert report["attempts"][0]["primary_outcome_ids"] == [auto["record_id"], "adjudication"]
+
+
+def test_supersession_requires_same_context_and_rejects_cycles(tmp_path):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    auto, first = checks(plan, current)
+    corrected = copy.deepcopy(first)
+    corrected.update(
+        record_id="corrected-rating",
+        supersedes=first["record_id"],
+        supersession_reason="Clerical correction",
+    )
+    first.update(supersedes="corrected-rating", supersession_reason="Invalid circular correction")
+    with pytest.raises(ValueError, match="cyclic"):
+        analyze([plan], [current], [auto, first, corrected])
+    first.pop("supersedes")
+    first.pop("supersession_reason")
+    corrected["supersedes"] = "record-from-another-submission"
+    with pytest.raises(ValueError, match="same assignment, submission"):
+        analyze([plan], [current], [auto, first, corrected])
+
+
+def test_supplied_assessment_seconds_are_study_overhead_and_cannot_double_count(tmp_path):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    supplied = checks(plan, current)
+    supplied[1]["assessment_seconds"] = 20.0
+    report = analyze([plan], [current], supplied)
+    assert condition(report)["measurement_seconds_lower_bound"] == 20
+    assert condition(report)["observed_operational_seconds_lower_bound"] == 60
+    assert condition(report)["assessment_time_unknown_records"] == 0
+    second_plan = assignment("two")
+    rec = create(tmp_path, second_plan, [{"actor_id": "separate-assessor", "role": "assessor"}])
+    rec.start("p1", "review", at=200)
+    rec.pause("p1", at=260)
+    current = rec.submit("resolved", ARTIFACT, at=261)
+    rec.start("separate-assessor", "measurement", at=270)
+    current = rec.pause("separate-assessor", at=290)
+    supplied = checks(second_plan, current)
+    supplied[1]["assessment_seconds"] = 20.0
+    with pytest.raises(ValueError, match="both interval and supplied-seconds"):
+        analyze([second_plan], [current], supplied)
+
+
+def test_v1_session_and_missing_observed_study_binding_are_refused(tmp_path):
+    rec = create(tmp_path, assignment())
+    current = rec.snapshot()
+    current["schema_version"] = "scopebench.handoff.session.v1"
+    with pytest.raises(ValueError, match="recorded source"):
+        parse_session(current)
+    plan = assignment()
+    del plan["study_hash"]
+    with pytest.raises(ValueError, match="frozen study"):
+        create(tmp_path, plan)
+
+
+def test_declared_scope_cannot_omit_a_registered_operational_person(tmp_path):
+    plan = assignment()
+    with pytest.raises(ValueError, match="every operational participant"):
+        Recorder.create(
+            tmp_path / "omitted-role.json",
+            plan,
+            [{"actor_id": "p1", "role": "reviewer"}, {"actor_id": "preparer", "role": "preparer"}],
+        )
+    assert not (tmp_path / "omitted-role.json").exists()
+
+
+def test_unplanned_operational_stage_remains_a_protocol_deviation(tmp_path):
+    plan = assignment()
+    rec = finished(tmp_path, plan)
+    rec.reopen("p1", "Needed unplanned repair", at=170)
+    rec.start("p1", "repair", at=180)
+    rec.pause("p1", at=200)
+    rec.declare_coverage("p1", "repair", "recorded", "Actual repair captured", at=201)
+    current = rec.submit("resolved", ARTIFACT, at=202)
+    assert current["unplanned_work"] == [{"actor_id": "p1", "activity": "repair"}]
+    assert not current["timing_complete"]
+
+
+def test_observed_assignment_requires_an_explicit_supported_version(tmp_path):
+    plan = assignment()
+    del plan["schema_version"]
+    with pytest.raises(ValueError, match="explicit v2 schema"):
+        create(tmp_path, plan)
+
+
+@pytest.mark.parametrize("field", ["grader_hash", "expected_check_ids", "criterion_ids"])
+def test_observed_roster_requires_complete_quality_inventory(tmp_path, field):
+    plan = assignment()
+    del plan[field]
+    with pytest.raises(ValueError, match="inventories"):
+        create(tmp_path, plan)
+
+
+def test_observed_roster_cannot_omit_planned_participant_registry():
+    from scopebench.handoffs.records import Assignment
+
+    plan = assignment()
+    del plan["participants"]
+    with pytest.raises(ValueError, match="planned participant roster"):
+        Assignment.model_validate(plan)

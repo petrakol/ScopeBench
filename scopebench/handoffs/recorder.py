@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -15,9 +16,11 @@ from scopebench.handoffs.records import (
     Assignment,
     Event,
     Participant,
+    OperationReceipt,
     Session,
     parse_session,
     snapshot,
+    validate_assignment_binding,
 )
 from scopebench.handoffs.study import read_json
 
@@ -72,9 +75,24 @@ def _write(path: Path, value: Session) -> None:
 
 
 class Recorder:
-    def __init__(self, path: Path | str):
+    """One pinned session; every append revalidates its identity under the lock."""
+
+    def __init__(self, path: Path | str, assignment: dict[str, Any] | Assignment | None = None):
         self.path = Path(path)
-        self._load()
+        self._assignment = assignment
+        self._clock_id = uuid.uuid4().hex
+        self._clock_wall = time.time()
+        self._clock_mono = time.monotonic()
+        initial = self._load()
+        self._identity = self._binding(initial)
+
+    @staticmethod
+    def _binding(session: Session) -> dict[str, Any]:
+        return {
+            key: value
+            for key, value in session.model_dump().items()
+            if key not in {"events", "operations"}
+        }
 
     @classmethod
     def create(
@@ -98,73 +116,223 @@ class Recorder:
             reviewer_id=plan.participant_id,
             study_hash=plan.study_hash,
             source_hash=plan.source_hash,
+            grader_hash=plan.grader_hash,
+            expected_check_ids=plan.expected_check_ids,
+            criterion_ids=plan.criterion_ids,
             evidence_kind=evidence_kind,
             participants=[Participant.model_validate(p) for p in participants],
+            work_scope_declared=plan.work_scope_declared,
+            work_requirements=plan.work_requirements,
         )
+        validate_assignment_binding(plan, session)
         with _locked(target):
             if target.exists():
                 raise FileExistsError(f"session already exists: {target}")
             _write(target, session)
-        return cls(target)
+        return cls(target, plan)
 
     def _load(self) -> Session:
         value = read_json(self.path)
         if not isinstance(value, dict):
             raise ValueError("session input must be a JSON object")
-        return parse_session(value)
+        session = parse_session(value)
+        if self._assignment is not None:
+            validate_assignment_binding(self._assignment, session)
+        if hasattr(self, "_identity") and self._binding(session) != self._identity:
+            raise ValueError(
+                "recorded session identity changed; reopen the intended assignment explicitly"
+            )
+        return session
 
     def snapshot(self) -> dict[str, Any]:
         return snapshot(self._load())
 
-    def _append(self, event_type: str, at: float | None = None, **fields: Any) -> dict[str, Any]:
+    def append_batch(
+        self,
+        events: list[dict[str, Any]],
+        *,
+        operation_id: str | None = None,
+        expected_revision: int | None = None,
+        request_hash: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate and commit one semantic action, with a retained retry receipt.
+
+        Artifact blobs may be captured before this call; an unreferenced blob is
+        harmless if the event transaction fails. Existing evidence is not removed.
+        """
+        if (
+            not events
+            or not isinstance(events, list)
+            or not all(isinstance(e, dict) for e in events)
+        ):
+            raise ValueError("an operation needs a nonempty list of event objects")
+        encoded = json.dumps(
+            events, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+        payload_hash = hashlib.sha256(encoded).hexdigest()
+        if expected_revision is not None and (
+            type(expected_revision) is not int or expected_revision < 0
+        ):
+            raise ValueError("expected_revision must be a nonnegative integer")
         with _locked(self.path):
             session = self._load()
-            event = Event.model_validate(
-                {
-                    "event_id": uuid.uuid4().hex,
-                    "event_type": event_type,
-                    "at": time.time() if at is None else at,
-                    **fields,
-                }
-            )
+            if operation_id is not None:
+                for receipt in session.operations:
+                    if receipt.operation_id == operation_id:
+                        if (request_hash is not None and receipt.request_hash != request_hash) or (
+                            request_hash is None
+                            and (
+                                receipt.request_hash is not None
+                                or receipt.payload_hash != payload_hash
+                            )
+                        ):
+                            raise ValueError(
+                                "operation identifier was already used for different content"
+                            )
+                        return snapshot(session) | {"operation_receipt": receipt.model_dump()}
+            if expected_revision is not None and expected_revision != len(session.events):
+                raise ValueError("stale session revision; refresh and reconcile before retrying")
+            mono = time.monotonic()
+            effective = self._clock_wall + mono - self._clock_mono
+            actual_wall = time.time()
+            prior = session.events[-1].at if session.events else 0.0
+            adjusted = effective < prior
+            effective = max(effective, prior)
+            clock = {
+                "at": effective,
+                "wall_at": actual_wall,
+                "monotonic_at": mono,
+                "clock_id": self._clock_id,
+                "clock_discontinuity": adjusted or abs(actual_wall - effective) > 2.0,
+            }
+            appended = []
+            for raw in events:
+                if "event_id" in raw or any(
+                    k in raw for k in ("clock_id", "monotonic_at", "wall_at", "clock_discontinuity")
+                ):
+                    raise ValueError(
+                        "event identifiers and production clock metadata are assigned by the recorder"
+                    )
+                timestamp = {"at": raw["at"]} if raw.get("at") is not None else clock
+                spec = {key: value for key, value in raw.items() if key != "at"}
+                appended.append(
+                    Event.model_validate({"event_id": uuid.uuid4().hex, **timestamp, **spec})
+                )
+            operations = list(session.operations)
+            created_receipt: OperationReceipt | None = None
+            if operation_id is not None:
+                created_receipt = OperationReceipt(
+                    operation_id=operation_id,
+                    payload_hash=payload_hash,
+                    request_hash=request_hash,
+                    before_revision=len(session.events),
+                    after_revision=len(session.events) + len(appended),
+                )
+                operations.append(created_receipt)
             updated = Session.model_validate(
-                session.model_dump() | {"events": [*session.events, event]}
+                session.model_dump()
+                | {"events": [*session.events, *appended], "operations": operations}
             )
             _write(self.path, updated)
-            return snapshot(updated)
+            result = snapshot(updated)
+            if created_receipt is not None:
+                result["operation_receipt"] = created_receipt.model_dump()
+            return result
 
-    def start(self, actor_id: str, activity: str, at: float | None = None) -> dict[str, Any]:
-        return self._append("start", at, actor_id=actor_id, activity=activity)
+    def replay_operation(self, operation_id: str, request_hash: str) -> dict[str, Any] | None:
+        """Reconcile a committed client request before reading mutable artifacts."""
+        with _locked(self.path):
+            session = self._load()
+            for receipt in session.operations:
+                if receipt.operation_id == operation_id:
+                    if receipt.request_hash != request_hash:
+                        raise ValueError(
+                            "operation identifier was already used for different content"
+                        )
+                    return snapshot(session) | {"operation_receipt": receipt.model_dump()}
+            return None
 
-    def pause(self, actor_id: str, at: float | None = None) -> dict[str, Any]:
-        return self._append("pause", at, actor_id=actor_id)
+    def _append(
+        self,
+        event_type: str,
+        at: float | None = None,
+        *,
+        operation_id: str | None = None,
+        expected_revision: int | None = None,
+        request_hash: str | None = None,
+        **fields: Any,
+    ) -> dict[str, Any]:
+        event = {"event_type": event_type, **fields}
+        if at is not None:
+            event["at"] = at
+        return self.append_batch(
+            [event],
+            operation_id=operation_id,
+            expected_revision=expected_revision,
+            request_hash=request_hash,
+        )
 
-    def heartbeat(self, actor_id: str, at: float | None = None) -> dict[str, Any]:
-        return self._append("heartbeat", at, actor_id=actor_id)
+    def start(
+        self, actor_id: str, activity: str, at: float | None = None, **request: Any
+    ) -> dict[str, Any]:
+        return self._append("start", at, actor_id=actor_id, activity=activity, **request)
 
-    def recover(self, at: float | None = None) -> dict[str, Any]:
-        """Close crashed timers at their last checkpoint and flag missing timing."""
-        return self._append("recover", at)
+    def pause(self, actor_id: str, at: float | None = None, **request: Any) -> dict[str, Any]:
+        return self._append("pause", at, actor_id=actor_id, **request)
 
-    def question(self, actor_id: str, text: str, at: float | None = None) -> dict[str, Any]:
-        return self._append("question", at, actor_id=actor_id, text=text)
+    def heartbeat(self, actor_id: str, at: float | None = None, **request: Any) -> dict[str, Any]:
+        return self._append("heartbeat", at, actor_id=actor_id, **request)
+
+    def recover(self, at: float | None = None, **request: Any) -> dict[str, Any]:
+        return self._append("recover", at, **request)
+
+    def question(
+        self, actor_id: str, text: str, at: float | None = None, **request: Any
+    ) -> dict[str, Any]:
+        return self._append("question", at, actor_id=actor_id, text=text, **request)
 
     def answer(
-        self,
-        actor_id: str,
-        question_id: str,
-        text: str,
-        at: float | None = None,
+        self, actor_id: str, question_id: str, text: str, at: float | None = None, **request: Any
     ) -> dict[str, Any]:
-        return self._append("answer", at, actor_id=actor_id, reference_id=question_id, text=text)
+        return self._append(
+            "answer", at, actor_id=actor_id, reference_id=question_id, text=text, **request
+        )
 
     def submit(
         self,
         status: str,
         artifact_hash: str | None = None,
         at: float | None = None,
+        reason: str | None = None,
+        **request: Any,
     ) -> dict[str, Any]:
-        return self._append("submit", at, status=status, artifact_hash=artifact_hash)
+        return self._append(
+            "submit", at, status=status, artifact_hash=artifact_hash, text=reason, **request
+        )
+
+    def reopen(
+        self, actor_id: str, reason: str, at: float | None = None, **request: Any
+    ) -> dict[str, Any]:
+        return self._append("reopen", at, actor_id=actor_id, text=reason, **request)
+
+    def declare_coverage(
+        self,
+        actor_id: str,
+        activity: str,
+        coverage: str,
+        reason: str,
+        at: float | None = None,
+        **request: Any,
+    ) -> dict[str, Any]:
+        return self._append(
+            "coverage",
+            at,
+            actor_id=actor_id,
+            activity=activity,
+            coverage=coverage,
+            text=reason,
+            **request,
+        )
 
     def correct_interval(
         self,
@@ -173,19 +341,25 @@ class Recorder:
         end: float,
         reason: str,
         at: float | None = None,
+        *,
+        actor_id: str,
+        **request: Any,
     ) -> dict[str, Any]:
         return self._append(
             "correct_interval",
             at,
+            actor_id=actor_id,
             reference_id=interval_id,
             corrected_start=start,
             corrected_end=end,
             text=reason,
+            **request,
         )
 
-    def usage(self, usage: dict[str, Any], at: float | None = None) -> dict[str, Any]:
-        """Record supplied usage; absence of a record never means zero cost."""
-        return self._append("usage", at, usage=usage)
+    def usage(
+        self, usage: dict[str, Any], at: float | None = None, **request: Any
+    ) -> dict[str, Any]:
+        return self._append("usage", at, usage=usage, **request)
 
     def artifact(
         self,
@@ -193,8 +367,8 @@ class Recorder:
         artifact_hash: str,
         reason: str,
         at: float | None = None,
+        **request: Any,
     ) -> dict[str, Any]:
-        """Retain intermediate repair versions without storing source content."""
         return self._append(
-            "artifact", at, actor_id=actor_id, artifact_hash=artifact_hash, text=reason
+            "artifact", at, actor_id=actor_id, artifact_hash=artifact_hash, text=reason, **request
         )
