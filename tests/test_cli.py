@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shlex
 import subprocess
 import zipfile
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 
 from scopebench.cli import main
 from scopebench.handoffs import cli, workflow
+from scopebench.handoffs import quickstart as introduction
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.storage import atomic_new_bytes
 from scopebench.handoffs.study import prepare_assignment
@@ -27,7 +29,129 @@ def test_handoff_help_is_forwarded(capsys):
         main(["handoff", "--help"])
     assert result.value.code == 0
     output = capsys.readouterr().out
-    assert "prepare" in output and "replay" in output
+    assert "prepare" in output and "replay" in output and "quickstart" in output
+
+
+def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, capsys, monkeypatch):
+    def forbidden_browser(*args, **kwargs):
+        pytest.fail("--no-open must not launch a browser")
+
+    monkeypatch.setattr(introduction, "_open_preview", forbidden_browser)
+    out = tmp_path / "démonstration with spaces"
+    out.mkdir()
+    (out / "previous-work.txt").write_text("keep this")
+    runs = []
+    for _ in range(2):
+        assert main(["handoff", "quickstart", "--no-open", "--out", str(out)]) == 0
+        output = capsys.readouterr().out
+        assert "Synthetic demonstration: no human observations or model runs." in output
+        preview = Path(
+            next(
+                line.removeprefix("Preview: ")
+                for line in output.splitlines()
+                if line.startswith("Preview: ")
+            )
+        )
+        run = preview.parent
+        runs.append(run)
+        assert run.parent == out
+        assert set(p.name for p in run.iterdir()) == {"index.html", "evidence"}
+        report = cli.replay_report(run / "evidence")
+        assert report["assigned_attempts"] == 3
+        assert report["evidence_kind"] == "fixture"
+        condition = report["conditions"][0]
+        assert condition["verified_completions"] == 1
+        assert condition["unresolved"] == 1 and condition["missing_sessions"] == 1
+        assert condition["total_active_human_minutes"] is None
+        html = preview.read_text(encoding="utf-8")
+        assert "Synthetic demonstration. These are not human study results." in html
+        assert '<span class="value">Unknown</span>' in html
+        assert 'href="evidence/report.md"' in html and "Fixture completion" in html
+        replay_line = next(
+            line.removeprefix("Replay this evidence: ")
+            for line in output.splitlines()
+            if line.startswith("Replay this evidence: ")
+        )
+        replay = subprocess.run(
+            shlex.split(replay_line), capture_output=True, text=True, timeout=15
+        )
+        assert replay.returncode == 0, replay.stderr
+        assert "reproduce exactly" in replay.stdout
+        if len(runs) == 1:
+            original = {p.relative_to(run): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+    assert runs[0] != runs[1]
+    assert (out / "previous-work.txt").read_text() == "keep this"
+    assert original == {
+        p.relative_to(runs[0]): p.read_bytes() for p in runs[0].rglob("*") if p.is_file()
+    }
+
+
+@pytest.mark.parametrize("result", [True, False])
+def test_quickstart_opens_local_preview_or_gives_recovery(tmp_path, capsys, monkeypatch, result):
+    previews = []
+
+    def opener(preview):
+        previews.append(preview)
+        return result
+
+    monkeypatch.setattr(introduction, "_open_preview", opener)
+    run = introduction.quickstart(tmp_path)
+    assert previews == [run / "index.html"]
+    assert ("Browser did not open." in capsys.readouterr().out) is (result is not True)
+    cli.replay_report(run / "evidence")
+
+
+@pytest.mark.parametrize("system,opener", [("Darwin", "open"), ("Linux", "xdg-open")])
+@pytest.mark.parametrize(
+    "result", [0, 1, OSError("missing opener"), subprocess.TimeoutExpired("opener", 5)]
+)
+def test_preview_opener_is_bounded_and_fails_nonfatally(
+    tmp_path, monkeypatch, system, opener, result
+):
+    calls = []
+
+    def run(arguments, **kwargs):
+        calls.append((arguments, kwargs))
+        if isinstance(result, Exception):
+            raise result
+        return subprocess.CompletedProcess(arguments, result)
+
+    monkeypatch.setattr(introduction.platform, "system", lambda: system)
+    monkeypatch.setattr(introduction.subprocess, "run", run)
+    preview = tmp_path / "démonstration with spaces.html"
+    assert introduction._open_preview(preview) is (result == 0)
+    assert calls == [
+        (
+            [opener, str(preview)],
+            {"stdin": subprocess.DEVNULL, "capture_output": True, "timeout": 5, "check": False},
+        )
+    ]
+
+
+def test_preview_without_supported_opener_keeps_manual_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(introduction.platform, "system", lambda: "unsupported")
+    assert introduction._open_preview(tmp_path / "index.html") is False
+
+
+def test_quickstart_preview_failure_does_not_publish_partial_run(tmp_path, monkeypatch):
+    def fail_preview(*args, **kwargs):
+        raise OSError("injected preview failure")
+
+    monkeypatch.setattr(introduction, "render_preview", fail_preview)
+    with pytest.raises(OSError, match="injected preview failure"):
+        introduction.quickstart(tmp_path / "demos", open_browser=False)
+    assert not list((tmp_path / "demos").glob("*/index.html"))
+    assert not [p for p in (tmp_path / "demos").iterdir() if p.is_dir()]
+
+
+def test_demo_preview_escapes_report_fields_and_command(tmp_path):
+    report = cli.demo(tmp_path / "evidence")
+    report["attempts"][0]["case_id"] = '<script>alert("case")</script>'
+    report["attempts"][1]["status"] = '<img src=x onerror="status">'
+    preview = introduction.render_preview(report, 'python "<artifact>" && exit')
+    assert "<script>" not in preview and "<img src=x" not in preview
+    assert "&lt;script&gt;alert(&quot;case&quot;)&lt;/script&gt;" in preview
+    assert "python &quot;&lt;artifact&gt;&quot; &amp;&amp; exit" in preview
 
 
 def test_unknown_command_is_rejected():

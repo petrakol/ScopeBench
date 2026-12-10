@@ -8,6 +8,17 @@ evidence. The [research protocol](docs/RESEARCH.md) defines the intended scope.
 Use the [isolated, locked setup in README](README.md#run-the-offline-demo).
 Read [AGENTS.md](AGENTS.md) for the engineering rules that apply to changes.
 
+For development, make `uv` available in the current terminal and install the
+locked development tools. After `./start`, its local tool directory can be added
+to this terminal's PATH; an existing matching `uv` on PATH also works. This
+does not edit your shell profile. The developer `.venv` is separate from the
+launcher's runtime environment.
+
+```bash
+export PATH="$PWD/.scopebench-tools/uv-0.13.13:$PATH"
+uv sync --frozen --extra dev --python 3.11.18
+```
+
 ## Select checks by the changed contract
 
 Before running checks, identify the production owner, its callers and the test
@@ -17,10 +28,11 @@ an ordinary PR merge does not by itself require full release acceptance.
 
 | Changed behavior | Test owner and adjacent coverage |
 |---|---|
+| First-run tool setup, isolated environment and failure recovery | `tests/test_start.py`; exercise the actual shell launcher with isolated tools, plus a real runtime launch. Native macOS acceptance remains separate. |
 | Record validation, active intervals, recovery, effort and quality accounting | `tests/test_handoff_core.py`; add affected interface cases for persisted sessions or recording controls. |
 | Study inputs, participant packets, frozen resource bindings and fixed code checks | `tests/test_handoff_study.py`; add affected interface cases for preparation, verification or assessment. |
 | Local HTTP boundary, recording controls, submission, CLI collection and replay | `tests/test_handoff_interface.py`; include core or study cases when their contracts change. |
-| Root command dispatch and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
+| Root command dispatch, quickstart preview and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
 | Reviewed-release source/version/tag rules | `tests/test_release.py`; exercise the manual publication guard with temporary metadata/repositories, never a real publication. |
 
 Select named tests within these owners when the behavior is bounded. Extend the

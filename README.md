@@ -49,25 +49,43 @@ handoff and review work, not total AI-versus-manual productivity.
 
 ## Run the offline demo
 
-The demo and replay run without a model API key. Use Python 3.10+; the locked
-setup below selects Python 3.11.18.
+On **macOS or Linux**, open a terminal. You need Git, `curl` and an internet
+connection for the initial tool and dependency downloads. Python, `pip`, `uv`
+and a model API key are not prerequisites.
+
+**Already have the repository?** Run this from anywhere inside that checkout:
 
 ```bash
-git clone https://github.com/petrakol/ScopeBench.git
-cd ScopeBench
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install uv==0.13.13
-uv sync --frozen --extra dev --python 3.11.18
-uv run --frozen scopebench handoff demo --out .scopebench-runs/demo
-uv run --frozen scopebench handoff replay .scopebench-runs/demo
+cd "$(git rev-parse --show-toplevel)" &&
+git pull --ff-only &&
+./start
 ```
 
-Open `.scopebench-runs/demo/report.md` for the readable report and `report.json`
-for the underlying accounting. The example contains three fixture assignments:
-one completed, one unresolved and one missing session. Its invented timings
-demonstrate accounting and reproduction; they are not comparative evidence.
-Choose a fresh output directory for another run.
+**New checkout?** Run this from the directory where you want to keep ScopeBench:
+
+```bash
+git clone https://github.com/petrakol/ScopeBench.git &&
+cd ScopeBench &&
+./start
+```
+
+The launcher prepares pinned `uv` 0.13.13, Python 3.11.18 and a local runtime,
+installs only runtime dependencies, then creates and replays the demo. It opens
+a local report in your browser and prints its location. No shell activation,
+administrator access or changes to your shell profile are needed.
+
+The example has three fixture assignments: one completed, one unresolved and
+one missing session. Its invented timings demonstrate accounting and
+reproduction; they are not measured human results. The report keeps incomplete
+effort unknown and links to the saved evidence.
+
+Run `./start` again for a fresh demo; earlier runs and any existing `.venv` are
+preserved. Use `./start --no-open` on a machine without a browser. Reports live
+under the ignored `.scopebench-runs/demo/` directory. After setup, the example
+and replay require no model service.
+
+If setup stops, see the [short recovery guide](docs/REPRODUCING.md#setup-recovery).
+To inspect commands using the same local tools, run `./start -- handoff --help`.
 
 The [recording guide](docs/REPRODUCING.md) covers planned roles, the local review
 page, clarification, linked repair, outcome assessment and evidence export.
@@ -90,8 +108,9 @@ Recording readiness and human dependencies are tracked in the
 See [CONTRIBUTING.md](CONTRIBUTING.md) for engineering ownership and manual
 verification, and [AGENTS.md](AGENTS.md) for agent instructions.
 
-Manual acceptance covers Linux with Python 3.10.22 and 3.11.18. Windows/macOS
-compatibility is unverified. Historical interfaces and data formats remain at
+Manual application acceptance covers Linux with Python 3.10.22 and 3.11.18.
+The launcher targets macOS and Linux; native macOS acceptance is still pending.
+There is no Windows launcher. Historical interfaces and data formats remain at
 [pinned archive revisions](docs/ARCHIVE.md).
 
 Implementation and development fixtures were created with AI coding assistance.
