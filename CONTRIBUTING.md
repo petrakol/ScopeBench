@@ -5,7 +5,7 @@ evidence. The [research protocol](docs/RESEARCH.md) defines the intended scope.
 
 ## Setup
 
-Use the [isolated, locked setup in README](README.md#try-the-accounting-example).
+Use the [isolated, locked setup in README](README.md#run-the-offline-demo).
 Read [AGENTS.md](AGENTS.md) for the engineering rules that apply to changes.
 
 ## Select checks by the changed contract

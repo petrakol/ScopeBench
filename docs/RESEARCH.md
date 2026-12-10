@@ -1,5 +1,8 @@
 # Research design and current evidence
 
+The [north star](NORTH_STAR.md) defines the user, decision and scope that guide
+the repository. This document owns the evidence and methodological detail.
+
 ## The question
 
 Which handoff approach reaches a usable result with less total human effort at
