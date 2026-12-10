@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact package version, for example 0.6.1
+        description: Exact reviewed numeric package version
         required: true
         type: string
       tag:
-        description: Exact release tag, for example v0.6.1
+        description: Exact release tag vVERSION
         required: true
         type: string
       target_sha:
@@ -30,11 +30,11 @@ jobs:
     outputs:
       target_sha: ${{ steps.validate.outputs.target_sha }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11.18'
       - name: Require exact reviewed main, matching version, tag and release notes
@@ -46,32 +46,7 @@ jobs:
           WORKFLOW_REF: ${{ github.ref }}
           WORKFLOW_SHA: ${{ github.sha }}
         run: |
-          python - <<'PY'
-          import os
-          import re
-          import subprocess
-          import tomllib
-          from pathlib import Path
-          if os.environ['WORKFLOW_REF'] != 'refs/heads/main':
-              raise SystemExit('Dispatch the reviewed release workflow from main.')
-          version, tag, target = (os.environ[key] for key in ('VERSION', 'TAG', 'TARGET_SHA'))
-          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) or tag != 'v' + version:
-              raise SystemExit('Version must be numeric major.minor.patch and tag must be vVERSION.')
-          if not re.fullmatch(r'[0-9a-f]{40}', target):
-              raise SystemExit('target_sha must be a full lowercase commit SHA.')
-          head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-          main = subprocess.check_output(['git', 'rev-parse', 'refs/remotes/origin/main'], text=True).strip()
-          if target != head or target != main or target != os.environ['WORKFLOW_SHA']:
-              raise SystemExit('target_sha must equal the current reviewed main commit.')
-          package_version = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
-          if package_version != version:
-              raise SystemExit('Requested version does not match pyproject.toml.')
-          notes = Path('docs') / ('release_' + version + '.md')
-          if not notes.is_file() or not notes.read_text().strip():
-              raise SystemExit('Reviewed release notes are missing.')
-          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-              output.write('target_sha=' + target + '\n')
-          PY
+          python scripts/release_guard.py request
 
   verify:
     needs: validate
@@ -81,27 +56,39 @@ jobs:
     permissions:
       contents: read
 
+  audit:
+    needs: validate
+    uses: ./.github/workflows/dependency-audit.yml
+    with:
+      target_sha: ${{ needs.validate.outputs.target_sha }}
+    permissions:
+      contents: read
+
   publish:
-    needs: [validate, verify]
+    needs: [validate, verify, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.validate.outputs.target_sha }}
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11.18'
       - name: Build and verify reviewed release package
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_SHA: ${{ needs.validate.outputs.target_sha }}
         run: |
           python -m pip install uv==0.13.13
           uv sync --frozen --extra dev --python 3.11.18
-          uv build --out-dir dist
-          uv run --frozen --extra dev python scripts/check_wheel.py dist/scopebench-*.whl
-      - name: Create pinned tag and release from reviewed notes
+          make package-check
+          uv run --frozen --extra dev python scripts/release_receipt.py --target-sha "$TARGET_SHA" --version "$VERSION" --out-dir dist dist/scopebench-*.whl dist/scopebench-*.tar.gz uv.lock
+      - name: Refuse changed main, unavailable queries and existing evidence
+        id: publication
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -109,23 +96,19 @@ jobs:
           TAG: ${{ inputs.tag }}
           TARGET_SHA: ${{ needs.validate.outputs.target_sha }}
         run: |
-          current_main=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')
-          if [ "$current_main" != "$TARGET_SHA" ]; then
-            echo 'Main changed after verification; review and dispatch the new SHA.' >&2
-            exit 1
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo 'Release already exists; this workflow never replaces a published release.' >&2
-            exit 1
-          fi
-          existing_tag=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
-          if [ -n "$existing_tag" ]; then
-            if [ "$existing_tag" != "$TARGET_SHA" ]; then
-              echo 'Existing tag points elsewhere; refusing to move it.' >&2
-              exit 1
-            fi
-          else
+          python scripts/release_guard.py publish
+      - name: Create pinned tag and release from reviewed notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
+          TARGET_SHA: ${{ needs.validate.outputs.target_sha }}
+          CREATE_TAG: ${{ steps.publication.outputs.create_tag }}
+        run: |
+          if [ "$CREATE_TAG" = 'true' ]; then
             gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$TARGET_SHA" >/dev/null
           fi
-          gh release create "$TAG" dist/scopebench-*.whl dist/scopebench-*.tar.gz uv.lock \
-            --verify-tag --title "ScopeBench $TAG" --notes-file "docs/release_$VERSION.md"
+          gh release create "$TAG" dist/scopebench-*.whl dist/scopebench-*.tar.gz uv.lock dist/SHA256SUMS dist/validation-receipt.json \
+            --draft --verify-tag --title "ScopeBench $TAG" --notes-file "docs/release_$VERSION.md"
+          gh release edit "$TAG" --draft=false

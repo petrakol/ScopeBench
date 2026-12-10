@@ -1,4 +1,4 @@
-.PHONY: check static lint format format-check test typecheck audit demo validate-study wheel-check
+.PHONY: check static lint format format-check test typecheck audit demo validate-study wheel-check package-check
 
 DEMO_OUT ?= handoff-demo
 TEST_ARGS ?=
@@ -33,6 +33,9 @@ wheel-check:
 	uv run --frozen --extra dev python -m pip wheel . --no-deps --wheel-dir dist
 	uv run --frozen --extra dev python scripts/check_wheel.py "dist/scopebench-$$(uv version --short)-py3-none-any.whl"
 
+package-check:
+	uv build --out-dir dist
+	uv run --frozen --extra dev python -m scripts.check_package "dist/scopebench-$$(uv version --short)-py3-none-any.whl" "dist/scopebench-$$(uv version --short).tar.gz"
+
 audit:
-	uv export --quiet --locked --no-dev --no-emit-project --format requirements.txt --output-file /tmp/scopebench-runtime-requirements.txt
-	uv run --frozen --extra dev python -m pip_audit --require-hashes --disable-pip -r /tmp/scopebench-runtime-requirements.txt
+	uv run --frozen --extra dev python scripts/audit_dependencies.py
