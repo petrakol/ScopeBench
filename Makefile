@@ -1,10 +1,6 @@
-.PHONY: setup check lint format format-check test typecheck audit demo validate-study wheel-check
+.PHONY: check lint format format-check test typecheck audit demo validate-study wheel-check
 
 DEMO_OUT ?= handoff-demo
-
-setup:
-	python -m pip install uv==0.13.13
-	uv sync --frozen --extra dev
 
 check: lint format-check typecheck test validate-study
 

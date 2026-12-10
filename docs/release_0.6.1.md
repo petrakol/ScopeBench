@@ -1,4 +1,4 @@
-# ScopeBench 0.6.0
+# ScopeBench 0.6.1
 
 The reviewer-facing tree now has one quickstart, one research design and one
 complete reproduction/recording guide. Overlapping application drafts, owner
@@ -18,3 +18,8 @@ measurement.
 The five authored task fixtures remain development material. Real sessions,
 independent outcome assessment and a protected evaluation are still required.
 No workload saving, measured model comparison or new human evidence is claimed.
+
+This maintenance revision removes duplicate package inventories and unused setup
+and release text. Wheel checks compare packaged study bytes with the frozen source
+manifest. Report and manifest v2 remain unchanged; existing v2 reports still replay
+against the same analysis code.

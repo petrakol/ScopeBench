@@ -1,16 +1,14 @@
 name: Reviewed release
 
-# Manual only. This workflow does not change account billing or bypass a runner
-# restriction. An owner must restore Actions availability before dispatching it.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact package version, for example 0.6.0
+        description: Exact package version, for example 0.6.1
         required: true
         type: string
       tag:
-        description: Exact release tag, for example v0.6.0
+        description: Exact release tag, for example v0.6.1
         required: true
         type: string
       target_sha:
@@ -131,6 +129,3 @@ jobs:
           fi
           gh release create "$TAG" dist/scopebench-*.whl dist/scopebench-*.tar.gz uv.lock \
             --verify-tag --title "ScopeBench $TAG" --notes-file "docs/release_$VERSION.md"
-      - name: Record remaining owner action
-        run: |
-          echo 'Published the reviewed tag and release. Repository About is unchanged: updating repository settings requires owner administration access, which this contents-only token does not request.' >> "$GITHUB_STEP_SUMMARY"
