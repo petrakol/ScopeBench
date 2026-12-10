@@ -15,3 +15,8 @@ work-dir/
 checks-dir/
 retry-work/
 study-report/
+.scopebench-runs/
+.scopebench-*
+.env
+.env.*
+!.env.example

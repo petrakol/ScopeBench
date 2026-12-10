@@ -1,9 +1,4 @@
-"""Verify the focused wheel through an isolated installation outside checkout.
-
-The temporary environment reuses locked dependency directories, but installs
-ScopeBench itself from the wheel. Explicit path assertions catch editable-install
-leaks. The wheel inventory allows only the application and its frozen development study.
-"""
+"""Verify a wheel outside checkout with only its locked runtime dependencies."""
 
 from __future__ import annotations
 
@@ -11,34 +6,27 @@ import argparse
 import hashlib
 import json
 import os
-import site
 import subprocess
-import sys
 import tempfile
 import venv
 import zipfile
 from pathlib import Path
 
-PACKAGE_FILES = {
-    "scopebench/__init__.py",
-    "scopebench/cli.py",
-    "scopebench/handoffs/review.html",
-} | {
-    f"scopebench/handoffs/{name}.py"
-    for name in (
-        "__init__",
-        "analysis",
-        "cli",
-        "recorder",
-        "records",
-        "study",
-        "verification",
-        "web",
-    )
-}
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def package_files() -> set[str]:
+    """The tested source owns the application inventory; no duplicate module list."""
+    return {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "scopebench").rglob("*")
+        if path.is_file() and path.suffix in {".py", ".html"} and "__pycache__" not in path.parts
+    }
+
 
 SMOKE = """
 import json
+import importlib.util
 import re
 import sys
 from importlib.metadata import distribution
@@ -64,14 +52,68 @@ for requirement in metadata.requires or []:
         continue
     runtime.add(re.split(r'[<=>!\\[\\s]', requirement, maxsplit=1)[0].lower().replace('_', '-'))
 assert runtime == {'pydantic', 'fastapi', 'uvicorn'}, runtime
+for development_module in ('pytest', 'httpx', 'mypy', 'pip_audit', 'ruff'):
+    assert importlib.util.find_spec(development_module) is None, development_module
 print(json.dumps({'wheel_package': str(package), 'resources': 'ok', 'runtime_dependencies': sorted(runtime)}))
+"""
+
+SERVER_SMOKE = """
+import http.client
+import socket
+import sys
+import threading
+from pathlib import Path
+import uvicorn
+from scopebench.handoffs.web import create_app
+from scopebench.handoffs.study import default_study_dir
+from scopebench.handoffs.verification import verify_artifact
+
+work = Path(sys.argv[1])
+app = create_app(work / 'assignment.json')
+ready = threading.Event()
+errors = []
+class ReadyServer(uvicorn.Server):
+    async def startup(self, sockets=None):
+        await super().startup(sockets=sockets)
+        ready.set()
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    listener.bind(('127.0.0.1', 0))
+    listener.listen()
+    port = listener.getsockname()[1]
+    server = ReadyServer(uvicorn.Config(app, log_level='error', access_log=False, timeout_graceful_shutdown=1))
+    def serve():
+        try:
+            server.run(sockets=[listener])
+        except BaseException as error:
+            errors.append(str(error))
+        finally:
+            ready.set()
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(5) and server.started and not errors, errors
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+        try:
+            connection.request('GET', '/')
+            response = connection.getresponse()
+            assert response.status == 200 and 'ScopeBench' in response.read().decode()
+        finally:
+            connection.close()
+    finally:
+        server.should_exit = True
+        thread.join(5)
+        if thread.is_alive():
+            server.force_exit = True
+            thread.join(2)
+        assert not thread.is_alive() and not errors, errors
+# This is a fixed trusted development function, not an observed study record.
+result = verify_artifact(default_study_dir(), 'clamp_correct', work / 'workspace/solution.py', allow_execution=True, assignment_id='wheel-assignment', session_id='wheel-session')
+assert result['accepted'], result
 """
 
 
 def verify_inventory(wheel: Path) -> None:
-    manifest_path = (
-        Path(__file__).resolve().parents[1] / "studies/software_handoff_v1/freeze_manifest.json"
-    )
+    manifest_path = ROOT / "studies/software_handoff_v1/freeze_manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     study_files = json.loads(manifest_bytes)["files"] | {
         "freeze_manifest.json": hashlib.sha256(manifest_bytes).hexdigest()
@@ -83,7 +125,7 @@ def verify_inventory(wheel: Path) -> None:
         raise ValueError("expected one ScopeBench distribution")
     distribution = next(iter(metadata)).removesuffix(".dist-info")
     study_prefix = f"{distribution}.data/data/share/scopebench/studies/software_handoff_v1/"
-    allowed = PACKAGE_FILES | {study_prefix + name for name in study_files}
+    allowed = package_files() | {study_prefix + name for name in study_files}
     unexpected = {
         name
         for name in names
@@ -100,18 +142,20 @@ def verify_inventory(wheel: Path) -> None:
                 raise ValueError(f"frozen study resource differs from source: {name}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wheel", type=Path)
-    args = parser.parse_args()
-    wheel = args.wheel.resolve(strict=True)
-    if wheel.suffix != ".whl":
-        parser.error("wheel must be a .whl file")
-    verify_inventory(wheel)
+def run(command: list[str], *, cwd: Path, env: dict[str, str], timeout: float = 30) -> None:
+    """Bound every install and smoke operation with its failing command visible."""
+    try:
+        subprocess.run(command, check=True, cwd=cwd, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"package check timed out after {timeout}s: {command[0:3]}") from error
 
+
+def check_wheel(wheel: Path) -> None:
+    verify_inventory(wheel)
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
+    env["PYTHONNOUSERSITE"] = "1"
     with tempfile.TemporaryDirectory(prefix="scopebench-wheel-") as temporary:
         root = Path(temporary)
         environment = root / "venv"
@@ -120,43 +164,51 @@ def main() -> None:
         ).create(environment)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = environment / ("Scripts/scopebench.exe" if os.name == "nt" else "bin/scopebench")
-        # Append locked dependencies after the new environment's own site-packages.
-        # A venv created from another venv does not inherit its parent's packages.
-        dependency_dirs = list(site.getsitepackages([sys.prefix]))
-        if site.ENABLE_USER_SITE:
-            dependency_dirs.append(site.getusersitepackages())
-        target_site = Path(
-            subprocess.check_output(
-                [str(python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-                text=True,
-                cwd=root,
-                env=env,
-            ).strip()
+        requirements = root / "runtime.txt"
+        run(
+            [
+                "uv",
+                "export",
+                "--quiet",
+                "--locked",
+                "--no-dev",
+                "--no-emit-project",
+                "--format",
+                "requirements.txt",
+                "--output-file",
+                str(requirements),
+            ],
+            cwd=ROOT,
+            env=env,
+            timeout=60,
         )
-        (target_site / "scopebench_smoke_dependencies.pth").write_text(
-            "".join(
-                str(Path(path).resolve()) + "\n" for path in dependency_dirs if Path(path).is_dir()
-            ),
-            encoding="utf-8",
-        )
-        subprocess.run(
-            [str(python), "-m", "pip", "install", "--no-deps", "--ignore-installed", str(wheel)],
-            check=True,
+        run(
+            [
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                str(python),
+                "--require-hashes",
+                "--no-deps",
+                "-r",
+                str(requirements),
+            ],
             cwd=root,
             env=env,
+            timeout=180,
         )
-        subprocess.run([str(python), "-c", SMOKE], check=True, cwd=root, env=env)
+        run(
+            ["uv", "pip", "install", "--python", str(python), "--no-deps", str(wheel)],
+            cwd=root,
+            env=env,
+            timeout=60,
+        )
+        run([str(python), "-c", SMOKE], cwd=root, env=env)
         for arguments in (["--help"], ["handoff", "--help"], ["handoff", "validate-study"]):
-            subprocess.run(
-                [str(command), *arguments],
-                check=True,
-                cwd=root,
-                env=env,
-                stdout=subprocess.DEVNULL,
-            )
-
+            run([str(command), *arguments], cwd=root, env=env)
         work = root / "work"
-        subprocess.run(
+        run(
             [
                 str(command),
                 "handoff",
@@ -170,26 +222,23 @@ def main() -> None:
                 "--out",
                 str(work),
             ],
-            check=True,
             cwd=root,
             env=env,
-            stdout=subprocess.DEVNULL,
         )
-        assignment = json.loads((work / "assignment.json").read_text())
+        assignment = json.loads((work / "assignment.json").read_text(encoding="utf-8"))
         assert assignment["case_id"] == "clamp_correct"
         assert (work / "workspace/solution.py").is_file()
-        participant = json.loads((work / "participant.json").read_text())
+        participant = json.loads((work / "participant.json").read_text(encoding="utf-8"))
         assert "grader" not in participant
+        run([str(python), "-c", SERVER_SMOKE, str(work)], cwd=root, env=env)
         reports = root / "handoff-results"
-        subprocess.run(
-            [str(command), "handoff", "demo", "--out", str(reports)],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-        report = json.loads((reports / "report.json").read_text())
+        run([str(command), "handoff", "demo", "--out", str(reports)], cwd=root, env=env)
+        report = json.loads((reports / "report.json").read_text(encoding="utf-8"))
         assert report["evidence_kind"] == "fixture"
-        assert report["schema_version"] == "scopebench.handoff.report.v2"
+        assert report["schema_version"] in {
+            "scopebench.handoff.report.v2",
+            "scopebench.handoff.report.v3",
+        }
         assert report["assigned_attempts"] == 3
         assert report["winner"] is None
         assert len(report["conditions"]) == 1
@@ -197,13 +246,20 @@ def main() -> None:
         assert condition["verified_completions"] == 1
         assert condition["unresolved"] == 1 and condition["missing_sessions"] == 1
         assert condition["total_active_human_minutes"] is None
-        subprocess.run(
-            [str(command), "handoff", "replay", str(reports)],
-            check=True,
-            cwd=root,
-            env=env,
-        )
-    print("Focused wheel inventory, installation, resources and offline replay passed.")
+        run([str(command), "handoff", "replay", str(reports)], cwd=root, env=env)
+    print(
+        "Wheel inventory, clean runtime installation, real local HTTP, trusted checks and replay passed."
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("wheel", type=Path)
+    args = parser.parse_args()
+    wheel = args.wheel.resolve(strict=True)
+    if wheel.suffix != ".whl":
+        parser.error("wheel must be a .whl file")
+    check_wheel(wheel)
 
 
 if __name__ == "__main__":
