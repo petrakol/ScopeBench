@@ -1,0 +1,25 @@
+{
+  "schema_version": "scopebench.handoff.freeze.v1",
+  "study_id": "software_handoff_pilot_v2",
+  "evidence_status": "public_development_material",
+  "registration": "local_consistency_only",
+  "files": {
+    "assignments.template.json": "a915e44c21fb4d3a5dfe1b60653155161e4ce54eae4c6dab3bd4ed6968505224",
+    "candidates/retry_clean.py": "1bbbe5a3ceebecf19af66a44fa727460d0d802caeee48b17cef241721fde7500",
+    "candidates/retry_policy.py": "d224b9f2ac91098d7eb07ebf35bf3c1822d4535aa20eeb7ac4d30da833f62bfc",
+    "candidates/retry_repair.py": "1c8eef4c1cb9bef40186d86c9df53073df77ac9bdf9cb5ad69b67bf60e17a0d9",
+    "cases.json": "805cb04bcbe9b3e1d534c40f098d2040874631264a052ea5d0a6e3f967ac4928",
+    "conditions.json": "dd8383d1d6228ceb38769ef7c9e9d61a14c0398592ac5f8f543c087696b91754",
+    "criterion_map.json": "ec0796bf310d2cff527ee85b9688dfdd25b0be3d0b91581c84164d9e5e72903f",
+    "dataset_card.md": "eeaa945dc3972041e7567c5fd670c7ec6689b795e426bda2ad6a82b0530d6e01",
+    "graders/retry_decision.json": "6c7ac4dec3a14028429b8bbc1a331e9d6f4094e121a78d7378252bf6c3c40c10",
+    "information_audit.json": "d779b26381196cde2b37d3402ff639fd715dcf77a9d2863094717657e476d587",
+    "pilot-plan.template.json": "ee17d8acbba1025e141255474a074ac34771033a915a1c8e6a3816999cc6c8f9",
+    "plan.json": "590ed5c60aed1f59ac9b343ad9bb98a61f767dcd27d9b1444fddc1e23d698f2d",
+    "protocol.md": "7890b0de54233895f73c9635e6eb35ed2675b6b8add57d9755e5d18ddecd4b0d",
+    "reference.template.json": "69eed6af993864671541d39231560afaabcca195e8f98ca611f9dc90c10942c7",
+    "requirements/request_retry.md": "ca024f101dbb9fbfeedc7e3cbb5ad8cb9c2a9154a5a8e306f1bf86b21a0656c8",
+    "respondent_packets.json": "aa852399dbca95a4418873a02908562ef9c1fe38c5f5e5ba1b170ce15df4bb82",
+    "rubric.md": "974238e22a8ea40a0633cddcbc49732f0f7362d386ef04592e7acdc42e6aa03b"
+  }
+}

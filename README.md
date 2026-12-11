@@ -48,6 +48,35 @@ model API key. Use `./start demo --no-open` for terminal output only and
 `./start --help` for options. Runs get fresh folders under `.scopebench-runs/`.
 [Setup recovery and recording guide](docs/REPRODUCING.md)
 
+## Continue to an assessed result
+
+A recording can include the actual author, reviewer and policy owner, with their
+required work stages. Supply a private plan or choose guided planning at startup.
+The saved plan stays with the recording when you resume it.
+
+```bash
+./start record
+./start record --resume PATH_TO_RECORDING
+./start finish PATH_TO_RECORDING
+```
+
+The finish command offers ordinary verification and a guided assessor audit.
+Verification records the operator’s work. An assessor supplies their own findings
+against the exact captured code. Each new snapshot keeps the earlier evidence
+and opens a readable summary of work, assessment and missing information.
+
+Interrupted personal exercises can also be resumed:
+
+```bash
+./start practice --resume PATH_TO_EXERCISE
+```
+
+The [pilot guide](docs/PILOT.md) provides the new request-retry task pack and
+measurement worksheet. Its tasks are authored pilot material awaiting a
+practitioner’s review. The [comparison procedure](docs/COMPARISON.md) and
+[publication guide](docs/PUBLICATION.md) identify the actual observations and
+independent judgments needed for the next milestones.
+
 ## The first planned comparison
 
 Compare an **ordinary summary**, a **competent checklist** and an

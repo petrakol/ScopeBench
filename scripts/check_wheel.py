@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+STUDY_PACKS = ("software_handoff_v1", "software_handoff_pilot_v2")
 
 
 def package_files() -> set[str]:
@@ -42,6 +43,13 @@ study_dir = default_study_dir().resolve()
 assert Path(sys.prefix).resolve() in study_dir.parents, (sys.prefix, study_dir)
 study = load_study(study_dir)
 assert len(study['cases']) == 5
+pilot_dir = study_dir.parent / 'software_handoff_pilot_v2'
+pilot = load_study(pilot_dir)
+assert len(pilot['cases']) >= 3
+assert (package / 'handoffs/summary.html').is_file()
+from scopebench.handoffs.assessment_flow import follow_up
+from scopebench.handoffs.pilot import diagnose_pilot
+assert callable(follow_up) and callable(diagnose_pilot)
 assert {c['condition_id'] for c in study['conditions']} == {'ordinary', 'checklist', 'evidence'}
 metadata = distribution('scopebench')
 entry = next(point for point in metadata.entry_points if point.name == 'scopebench')
@@ -113,18 +121,21 @@ assert result['accepted'], result
 
 
 def verify_inventory(wheel: Path) -> None:
-    manifest_path = ROOT / "studies/software_handoff_v1/freeze_manifest.json"
-    manifest_bytes = manifest_path.read_bytes()
-    study_files = json.loads(manifest_bytes)["files"] | {
-        "freeze_manifest.json": hashlib.sha256(manifest_bytes).hexdigest()
-    }
+    study_files = {}
+    for pack in STUDY_PACKS:
+        manifest_path = ROOT / "studies" / pack / "freeze_manifest.json"
+        manifest_bytes = manifest_path.read_bytes()
+        inventory = json.loads(manifest_bytes)["files"] | {
+            "freeze_manifest.json": hashlib.sha256(manifest_bytes).hexdigest()
+        }
+        study_files.update({pack + "/" + name: sha for name, sha in inventory.items()})
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     metadata = {name.split("/", 1)[0] for name in names if name.endswith(".dist-info/WHEEL")}
     if len(metadata) != 1 or not next(iter(metadata)).startswith("scopebench-"):
         raise ValueError("expected one ScopeBench distribution")
     distribution = next(iter(metadata)).removesuffix(".dist-info")
-    study_prefix = f"{distribution}.data/data/share/scopebench/studies/software_handoff_v1/"
+    study_prefix = f"{distribution}.data/data/share/scopebench/studies/"
     allowed = package_files() | {study_prefix + name for name in study_files}
     unexpected = {
         name
@@ -280,6 +291,14 @@ def check_wheel(wheel: Path) -> None:
         preview = (first / "index.html").read_text(encoding="utf-8")
         assert "<html" in preview.lower() and "fixture" in preview.lower()
         evidence = first / "evidence"
+        run([str(command), "handoff", "replay", str(evidence)], cwd=root, env=env)
+        summary = first / "readable-summary.html"
+        run(
+            [str(command), "handoff", "summary", str(evidence), "--out", str(summary), "--no-open"],
+            cwd=root,
+            env=env,
+        )
+        assert "Authored fixture example" in summary.read_text(encoding="utf-8")
         run([str(command), "handoff", "replay", str(evidence)], cwd=root, env=env)
         first_bytes = {
             path.relative_to(first): path.read_bytes()

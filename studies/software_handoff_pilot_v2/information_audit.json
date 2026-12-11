@@ -1,0 +1,25 @@
+{
+  "schema_version": "scopebench.pilot.information_audit.v1",
+  "status": "authored_material_inventory_human_audit_pending",
+  "common_inputs": [
+    "task",
+    "acceptance_criteria",
+    "available_evidence",
+    "source"
+  ],
+  "condition_ids": [
+    "ordinary",
+    "checklist",
+    "evidence"
+  ],
+  "condition_only_difference": "Handoff wording and locators into the same authorized inputs.",
+  "respondent_access": "Same designated person and authorized facts for each arm.",
+  "source_provenance": "Authored with AI coding assistance in ScopeBench under the repository MIT license. No third-party incident, participant or model experiment is claimed.",
+  "privileged_material_excluded_from_handoff": [
+    "graders/*.json",
+    "criterion_map.json",
+    "respondent_packets.json"
+  ],
+  "human_reviewer": null,
+  "human_review_reference": null
+}

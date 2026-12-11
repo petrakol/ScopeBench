@@ -1,0 +1,14 @@
+{
+  "schema_version": "scopebench.pilot.reference.v1",
+  "source_report_manifest_sha256": null,
+  "observer_id": null,
+  "timing_reference_description": null,
+  "permission_reference": null,
+  "predeclared_tolerances": {
+    "max_absolute_timing_error_seconds": null,
+    "max_missing_actor_stages": null,
+    "max_recording_burden_seconds": null
+  },
+  "observations": [],
+  "instructions": "Copy this outside the repository. Add one observation per assignment_id, actor_id and operational activity with reference_seconds, recording_burden_seconds and omitted_work_reason. Unknown seconds remain null. Bind the actual report manifest hash."
+}

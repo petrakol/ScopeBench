@@ -32,7 +32,9 @@ an ordinary PR merge does not by itself require full release acceptance.
 | Record validation, active intervals, recovery, effort and quality accounting | `tests/test_handoff_core.py`; add affected interface cases for persisted sessions or recording controls. |
 | Study inputs, participant packets, frozen resource bindings and fixed code checks | `tests/test_handoff_study.py`; add affected interface cases for preparation, verification or assessment. |
 | Local HTTP boundary, recording controls, submission, CLI collection and replay | `tests/test_handoff_interface.py`; include core or study cases when their contracts change. |
-| Terminal practice, recording opt-in, private receipts and shutdown | `tests/test_practice.py` and `tests/test_record.py`; exercise a terminal and the loopback server for signal handling. |
+| Terminal practice, recording plans, private receipts and shutdown | `tests/test_practice.py` and `tests/test_record.py`; exercise a terminal and the loopback server for signal handling. |
+| Guided verification, assessment and report summaries | `tests/test_assessment_flow.py` and `tests/test_summary.py`; preserve prior submissions, judgments and replay bindings. |
+| Pilot pack and timing-reference diagnostics | `tests/test_pilot.py`; validate authored resources, independent reference bindings and unknown tolerances. |
 | Root command dispatch, quickstart preview and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
 | Reviewed-release source/version/tag rules | `tests/test_release.py`; exercise the manual publication guard with temporary metadata/repositories, never a real publication. |
 
@@ -169,3 +171,23 @@ passed separately; native interaction and visual acceptance remain pending.
 Reports use fresh output directories. For a repeat demonstration, choose another
 directory with `make demo DEMO_OUT=another-demo`. Follow
 [reproduction instructions](docs/REPRODUCING.md) to inspect existing evidence.
+
+## Native Mac acceptance of this delivery
+
+Use an Apple silicon Mac, the locked developer environment and an installed
+native Chrome plus Playwright. Follow the normal demo, practice and recording
+routes in the README. Exercise an interrupted practice draft, a failed check
+followed by repair, a planned recording and its resume/finish/assessment flow.
+Record the source revision, macOS version, architecture and actual results.
+
+The existing browser checker can record desktop and narrow screenshots of the
+recorder, demo and derived summary on that machine:
+
+```bash
+uv run --frozen --extra dev python scripts/check_browser.py --native-macos --out .scopebench-runs/mac-acceptance
+```
+
+Playwright and native Chrome belong to the acceptance environment. Inspect the
+screenshots and keyboard/focus behavior. The native-only flag refuses a Linux
+run. A generated receipt accompanies the screenshots. Keep failures and absent
+checks visible in the implementation ledger.

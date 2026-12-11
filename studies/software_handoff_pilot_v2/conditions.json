@@ -1,0 +1,24 @@
+{
+  "schema_version": "scopebench.handoff.conditions.v1",
+  "conditions": [
+    {
+      "condition_id": "ordinary",
+      "description": "Ordinary completion summary/current review process."
+    },
+    {
+      "condition_id": "checklist",
+      "description": "Competent review checklist with the same task, facts and tools."
+    },
+    {
+      "condition_id": "evidence",
+      "description": "Evidence-linked handoff plus focused clarification, with no privileged facts."
+    }
+  ],
+  "controls": [
+    "Same underlying candidate for each condition.",
+    "Same task facts, respondent access, tools and operating budget.",
+    "Count condition-specific preparation and respondent effort.",
+    "No participant sees the same patch under a second condition.",
+    "Every arm can inspect the same requirements and candidate, with equal owner availability. The evidence arm locates those facts without access to grader material."
+  ]
+}

@@ -5,8 +5,30 @@ Software acceptance is separate from measurement validity, a completed human
 study, authenticated identity and actual outside reproduction. Paid model
 collection remains pending; the 19 public v1 files remain unchanged.
 
+## Delivery of the eleven targeted tasks
+
+| Task | Software and preparation delivered | Remaining acceptance or human input |
+|---|---|---|
+| 1. Actual work plan | `record --plan` and guided participant/stage planning, selected study/case/condition, plan retained in the sealed run | Actual people and operational boundary supplied by the facilitator |
+| 2. Resume and finish | Bound recording resume, explicit interval recovery, retained submissions and fresh report snapshots | Actual recording use and planned coverage declarations |
+| 3. Guided verification and assessment | `finish` and `guided-assess`, named verification operator and timed work, criterion findings, immutable judgments and stale-submission refusal | A qualified person performs the assessment and declares independence |
+| 4. Readable actual-session results | Replayed summaries by condition/person/stage, lower bounds and missingness, current/retained outcomes, captured-code links | Native visual inspection of this revision |
+| 5. Mac acceptance | Private native `shasum` checksum adapter with corruption refusal; expanded browser acceptance and actual-platform receipt | New full journey must run on an Apple silicon Mac with native browser screenshots inspected |
+| 6. Practice repair loop | Recheck after a result with retained code/checks and cumulative work | First-time usability observation |
+| 7. Practice recovery | Private v2 draft checkpoints, explicit resume/recovery and immutable receipts; clear older-format refusal | Actual user feedback on recovery |
+| 8. Pilot task and measurement plan | Three authored request-retry probes, criterion/check map, information inventory, work plan/reference templates and pilot procedure | Practitioner realism/criteria review and actual method/permission choices |
+| 9. Measurement pilot | Diagnostic command bound to report and recorded plan tolerances; omission, timing and burden accounting with unknowns retained | Actual participant and reference observations, tolerances chosen before collection and assessment |
+| 10. Fair comparison | Three authored handoff recipes and common material inventory, freeze/allocation/analysis procedure | Pilot findings, independent unseen tasks, actual method decisions and final pre-evaluation freeze |
+| 11. Inspectable finding | Permission-aware export/replay procedure and public-result/outside-reconstruction instructions | Permitted observed finding, actual publication decision and outside reproducer account |
+
+Software and preparation are delivered separately from the empirical milestones.
+The next human milestone remains one measurement-validity pilot. Paid model
+collection remains pending.
+
 ## Verified implementation and remaining acceptance
 
+- Current delivery passed the complete suite on Python 3.11.18 (**311 tests**, 15.34 s; 16.34 s command time) and Python 3.10.22 (**310 tests**, one expected release-helper skip, 16.58 s; 18.22 s command time). Upstream deprecation warnings remain. Static checks passed for 36 formatted files and 19 typed modules. Frozen v1 validation passed. Installed wheel and source-distribution rebuild acceptance passed in 22.04 s with both task packs, readable report/replay and clean runtime imports. After a terminal wording correction identifying all operational work, the 23 affected recording/assessment tests passed in 2.23 s and final package acceptance passed in 11.30 s.
+- An actual cold Linux launcher/terminal/loopback acceptance run passed six journeys in 23.32 s, including failed-check repair, interrupted draft resume, planned two-person recording/resume, verification, assessor cancellation and summary/replay. These were isolated software-test inputs, and their temporary recordings were removed. The 50 launcher tests cover macOS checksum-tool fallback and corrupt-archive refusal. `--native-macos` correctly refuses this Linux environment. Native Mac/browser acceptance and actual human study evidence remain pending.
 - The launcher now offers a synthetic worked example, an interactive personal practice review and a local participant recorder. Linux terminal and loopback checks exercised each route, including consent, repairs, fixed-check failures, interrupts, completed saves and offline replay. These checks used software-test inputs. The revised preview’s links and accounting were checked. Native visual inspection of this revision is pending.
 - Manual verification of these changes passed 238 tests on Python 3.11.18 (9.86 s) and 237 on 3.10.22 (9.20 s), with one expected release-helper skip on 3.10. Static checks and installed wheel/source rebuild checks passed. The frozen study pack and runtime dependencies are unchanged.
 - First-run inspection: `./start` now prepares pinned tools and a separate runtime without requiring caller Python, pip, uv or activation, then saves/replays a fresh fixture report and opens a static preview. CLI/interface coverage passed **75 tests** in 3.86 s; the final shell-launcher owner passed **21 tests** in 1.68 s. These are focused results, not a new full-suite result. Lint/format passed for 26 files and mypy for 14 modules. Installed-wheel and source-distribution rebuild acceptance passed with the new quickstart, repeated output preservation and offline replay; runtime dependencies and frozen study bytes are unchanged.

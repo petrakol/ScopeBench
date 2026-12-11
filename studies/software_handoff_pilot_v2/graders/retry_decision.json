@@ -1,0 +1,274 @@
+{
+  "schema_version": "scopebench.handoff.grader.v1",
+  "function": "retry_decision",
+  "checks": [
+    {
+      "check_id": "retry-1",
+      "args": [
+        503,
+        "GET",
+        1
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 1,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-2",
+      "args": [
+        429,
+        "HEAD",
+        3
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 4,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-3",
+      "args": [
+        502,
+        "GET",
+        6
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 30,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-4",
+      "args": [
+        504,
+        "GET",
+        7,
+        120
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 30,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-5",
+      "args": [
+        429,
+        "GET",
+        1,
+        0
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 0,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-6",
+      "args": [
+        503,
+        " get ",
+        2
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 2,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-7",
+      "args": [
+        503,
+        "POST",
+        1,
+        null,
+        "request-42"
+      ],
+      "expected": {
+        "retry": true,
+        "delay_seconds": 1,
+        "reason": "retry"
+      }
+    },
+    {
+      "check_id": "retry-8",
+      "args": [
+        503,
+        "POST",
+        1
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "method"
+      }
+    },
+    {
+      "check_id": "retry-9",
+      "args": [
+        503,
+        "POST",
+        1,
+        null,
+        "  "
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "method"
+      }
+    },
+    {
+      "check_id": "retry-10",
+      "args": [
+        503,
+        "DELETE",
+        1
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "method"
+      }
+    },
+    {
+      "check_id": "retry-11",
+      "args": [
+        400,
+        "GET",
+        1
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "status"
+      }
+    },
+    {
+      "check_id": "retry-12",
+      "args": [
+        200,
+        "POST",
+        8
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "status"
+      }
+    },
+    {
+      "check_id": "retry-13",
+      "args": [
+        503,
+        "GET",
+        8
+      ],
+      "expected": {
+        "retry": false,
+        "delay_seconds": null,
+        "reason": "attempts"
+      }
+    },
+    {
+      "check_id": "retry-14",
+      "args": [
+        true,
+        "GET",
+        1
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-15",
+      "args": [
+        99,
+        "GET",
+        1
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-16",
+      "args": [
+        600,
+        "GET",
+        1
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-17",
+      "args": [
+        503,
+        "GET",
+        true
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-18",
+      "args": [
+        503,
+        "GET",
+        0
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-19",
+      "args": [
+        503,
+        "GET",
+        1.5
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-20",
+      "args": [
+        503,
+        7,
+        1
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-21",
+      "args": [
+        503,
+        "GET",
+        1,
+        true
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-22",
+      "args": [
+        503,
+        "GET",
+        1,
+        -1
+      ],
+      "raises": "ValueError"
+    },
+    {
+      "check_id": "retry-23",
+      "args": [
+        503,
+        "GET",
+        1,
+        3601
+      ],
+      "raises": "ValueError"
+    }
+  ]
+}

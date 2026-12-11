@@ -72,3 +72,17 @@ scopebench = [
   "studies/software_handoff_v1/graders/*.json",
 ]
 
+"share/scopebench/studies/software_handoff_pilot_v2" = [
+  "studies/software_handoff_pilot_v2/*.json",
+  "studies/software_handoff_pilot_v2/*.md",
+]
+"share/scopebench/studies/software_handoff_pilot_v2/candidates" = [
+  "studies/software_handoff_pilot_v2/candidates/*.py",
+]
+"share/scopebench/studies/software_handoff_pilot_v2/graders" = [
+  "studies/software_handoff_pilot_v2/graders/*.json",
+]
+
+"share/scopebench/studies/software_handoff_pilot_v2/requirements" = [
+  "studies/software_handoff_pilot_v2/requirements/*.md",
+]

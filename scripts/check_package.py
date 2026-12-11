@@ -8,16 +8,16 @@ import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from scripts.check_wheel import ROOT, check_wheel, package_files, run, verify_inventory
+from scripts.check_wheel import ROOT, STUDY_PACKS, check_wheel, package_files, run, verify_inventory
 
 
 def source_files() -> set[str]:
-    study = ROOT / "studies/software_handoff_v1"
     return (
         package_files()
         | {
             path.relative_to(ROOT).as_posix()
-            for path in study.rglob("*")
+            for pack in STUDY_PACKS
+            for path in (ROOT / "studies" / pack).rglob("*")
             if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
         }
         | {"pyproject.toml", "README.md", "LICENSE"}

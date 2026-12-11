@@ -1,0 +1,59 @@
+{
+  "schema_version": "scopebench.pilot.criterion_map.v1",
+  "criteria": {
+    "criterion-1": {
+      "check_ids": [
+        "retry-14",
+        "retry-15",
+        "retry-16",
+        "retry-17",
+        "retry-18",
+        "retry-19",
+        "retry-20",
+        "retry-21",
+        "retry-22",
+        "retry-23"
+      ],
+      "human_judgment": "Review validation ordering and behavior outside the finite fixed examples."
+    },
+    "criterion-2": {
+      "check_ids": [
+        "retry-2",
+        "retry-7",
+        "retry-8",
+        "retry-9",
+        "retry-10",
+        "retry-11",
+        "retry-12"
+      ],
+      "human_judgment": "Inspect method safety and actual policy use."
+    },
+    "criterion-3": {
+      "check_ids": [
+        "retry-3",
+        "retry-4",
+        "retry-5",
+        "retry-13"
+      ],
+      "human_judgment": "Inspect both delay paths and the intended exhaustion rule."
+    },
+    "criterion-4": {
+      "check_ids": [
+        "retry-1",
+        "retry-2",
+        "retry-3",
+        "retry-4",
+        "retry-5",
+        "retry-6",
+        "retry-7",
+        "retry-8",
+        "retry-9",
+        "retry-10",
+        "retry-11",
+        "retry-12",
+        "retry-13"
+      ],
+      "human_judgment": "Judge declared result shape, unresolved questions and unrelated code changes."
+    }
+  }
+}

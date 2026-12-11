@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import shutil
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -19,7 +21,10 @@ from pathlib import Path
 
 import uvicorn
 
-from scopebench.handoffs.study import prepare_assignment
+from scopebench.handoffs.quickstart import quickstart
+from scopebench.handoffs.recorder import Recorder
+from scopebench.handoffs.study import prepare_assignment, read_json
+from scopebench.handoffs.summary import write_summary
 from scopebench.handoffs.web import create_app
 
 
@@ -64,7 +69,11 @@ def local_server(app):
                 raise RuntimeError(f"browser-check server did not stop cleanly: {errors}")
 
 
-def check_browser(output: Path, chromium: str, *, headed: bool = False) -> dict:
+def check_browser(
+    output: Path, chromium: str, *, headed: bool = False, native_macos: bool = False
+) -> dict:
+    if native_macos and platform.system() != "Darwin":
+        raise RuntimeError("Native macOS acceptance requires running this command on a Mac.")
     started = time.monotonic()
     try:
         from playwright.sync_api import expect, sync_playwright
@@ -246,10 +255,65 @@ def check_browser(output: Path, chromium: str, *, headed: bool = False) -> dict:
                         name
                     )
                     landing.screenshot(path=str(output / (name + ".png")), full_page=True)
+                # Exercise the actual generated demo and the new summary owner.
+                demo_run = quickstart(Path(temporary) / "demos", open_browser=False)
+                demo_page = browser.new_page()
+                demo_page.goto((demo_run / "index.html").as_uri())
+                expect(
+                    demo_page.get_by_role("heading", name="The work behind one completed review")
+                ).to_be_visible()
+                demo_page.get_by_text("Inspect the handoff and code", exact=True).click()
+                expect(demo_page.locator("header pre")).to_contain_text("def clamp")
+                demo_page.get_by_text("Inspect the handoff and code", exact=True).press("Tab")
+                assert demo_page.evaluate("document.activeElement?.tagName !== 'BODY'")
+
+                # This private synthetic recording checks an observed-format summary
+                # with pending human acceptance. It is never a participant observation.
+                from scopebench.handoffs.cli import write_report
+                from scopebench.handoffs.web import checkpoint_artifact
+
+                summary_work = Path(temporary) / "summary-work"
+                summary_assignment = prepare_assignment(
+                    None, "clamp_correct", "ordinary", "synthetic-reviewer", summary_work
+                )
+                summary_recorder = Recorder.create(
+                    summary_work / "session.json",
+                    summary_assignment,
+                    summary_assignment["participants"],
+                )
+                summary_recorder.start("synthetic-reviewer", "review", at=100)
+                summary_recorder.pause("synthetic-reviewer", at=160)
+                fingerprint = checkpoint_artifact(
+                    summary_work / "assignment.json", summary_assignment
+                )
+                summary_recorder.submit("resolved", artifact_hash=fingerprint, at=161)
+                report_dir = Path(temporary) / "summary-report"
+                write_report(
+                    [summary_assignment], [read_json(summary_work / "session.json")], [], report_dir
+                )
+                summary_page = browser.new_page()
+                summary_page.goto(write_summary(report_dir).as_uri())
+                expect(summary_page.get_by_role("heading", level=1)).to_be_visible()
+                expect(summary_page.locator("body")).to_contain_text("fixed checks")
+                for checked_page, stem in [(demo_page, "demo"), (summary_page, "summary")]:
+                    for width, height, size in [(1440, 1100, "desktop"), (390, 844, "mobile")]:
+                        checked_page.set_viewport_size({"width": width, "height": height})
+                        assert checked_page.evaluate(
+                            "document.documentElement.scrollWidth <= innerWidth"
+                        ), stem
+                        checked_page.screenshot(
+                            path=str(output / f"{stem}-{size}.png"), full_page=True
+                        )
+                assert not errors, errors
                 receipt = {
                     "kind": "automated_browser_fixture",
                     "human_evidence": False,
                     "browser": browser.version,
+                    "chromium_executable": str(Path(chromium).resolve()),
+                    "platform": platform.platform(),
+                    "machine": platform.machine(),
+                    "python": sys.version.split()[0],
+                    "native_macos": platform.system() == "Darwin",
                     "playwright": version("playwright"),
                     "elapsed_seconds": round(time.monotonic() - started, 2),
                     "widths": [1440, 390],
@@ -266,6 +330,9 @@ def check_browser(output: Path, chromium: str, *, headed: bool = False) -> dict:
                         "multi_tab_recovery",
                         "responsive_rendering",
                         "landing_rendering",
+                        "generated_demo_rendering",
+                        "summary_pending_acceptance_rendering",
+                        "demo_keyboard_focus",
                     ],
                     "visual_review": "Screenshots require human/agent inspection; geometry alone is not visual acceptance.",
                 }
@@ -280,13 +347,29 @@ def check_browser(output: Path, chromium: str, *, headed: bool = False) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--chromium", default=shutil.which("chromium"))
+    mac_chrome = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    default_chromium = shutil.which("chromium") or (
+        str(mac_chrome) if mac_chrome.is_file() else None
+    )
+    parser.add_argument("--chromium", default=default_chromium)
+    parser.add_argument(
+        "--native-macos",
+        action="store_true",
+        help="Require actual macOS before starting acceptance.",
+    )
     parser.add_argument("--headed", action="store_true")
     args = parser.parse_args()
     if not args.chromium:
         parser.error("Provide --chromium with a native Chromium executable.")
     try:
-        print(json.dumps(check_browser(args.out, args.chromium, headed=args.headed), indent=2))
+        print(
+            json.dumps(
+                check_browser(
+                    args.out, args.chromium, headed=args.headed, native_macos=args.native_macos
+                ),
+                indent=2,
+            )
+        )
     except (ValueError, RuntimeError, OSError) as error:
         parser.exit(2, f"browser-check: {error}\n")
 

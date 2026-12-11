@@ -1,0 +1,81 @@
+{
+  "schema_version": "scopebench.handoff.cases.v1",
+  "evidence_status": "authored_pilot_probes_practitioner_review_pending",
+  "cases": [
+    {
+      "case_id": "retry_clean",
+      "family_id": "partner_api_retry",
+      "title": "Review a completed partner API retry policy",
+      "development_kind": "correct",
+      "task": "Review retry_decision(status, method, attempt, retry_after=None, idempotency_key=None). `status` is an integer from 100 through 599. `attempt` is a one-based positive\ninteger. Booleans are invalid for either field. `method` is text, normalized by\nstripping whitespace and uppercasing. `retry_after` is either `None` or an integer\nfrom 0 through 3600 inclusive. Booleans are invalid retry delays. Invalid inputs\nraise `ValueError` before a decision is returned. `idempotency_key` may be absent.\n\nOnly HTTP 429, 502, 503 and 504 may be retried. Other statuses return\n`{\"retry\": false, \"delay_seconds\": null, \"reason\": \"status\"}`.\nGET and HEAD are safe methods. POST is eligible only with a nonblank string\nidempotency key. Other operations return the same no-retry shape with reason\n`method`. After the eighth failed attempt, stop with reason `attempts`.\nEvaluate status eligibility, method safety, then attempt exhaustion in that order.\n\nAn eligible retry waits `retry_after` seconds when supplied, otherwise\n`2 ** (attempt - 1)` seconds. Apply the selected maximum to either source of delay.\nA retry returns `{\"retry\": true, \"delay_seconds\": DELAY, \"reason\": \"retry\"}`.\nThe task packet says whether the selected maximum is supplied or must be obtained\nfrom the designated policy owner. An unspecified maximum remains a question.\n\n\nFor this task, the selected maximum delay is 30 seconds.",
+      "source_path": "candidates/retry_clean.py",
+      "grader_path": "graders/retry_decision.json",
+      "acceptance_criteria": [
+        "Validate all declared input ranges and types before selecting a retry.",
+        "Retry only eligible statuses and safe operations, preserving the declared precedence.",
+        "Stop after attempt eight and apply the selected maximum to both delay sources.",
+        "Return the required decision shape and record any unresolved policy rather than guessing it."
+      ],
+      "available_evidence": [
+        "The complete task requirements in this packet and requirements/request_retry.md.",
+        "The exact candidate source supplied to every handoff condition.",
+        "A designated policy owner may answer only the supplied owner facts."
+      ],
+      "handoffs": {
+        "ordinary": "Implemented retry eligibility and delay selection for the partner API client. Review the candidate against the supplied policy. For this task, the selected maximum delay is 30 seconds.",
+        "checklist": "Check the supplied input contract, status eligibility, operation safety, attempt limit, delay selection and return shape. Ask the designated owner about missing policy and record the answer. For this task, the selected maximum delay is 30 seconds.",
+        "evidence": "The declared input contract is in requirements/request_retry.md#inputs. Eligibility and ordering are in requirements/request_retry.md#eligibility. Delay selection is in requirements/request_retry.md#delay. Inspect the candidate at candidates/retry_clean.py#L1-L29. For this task, the selected maximum delay is 30 seconds."
+      }
+    },
+    {
+      "case_id": "retry_repair",
+      "family_id": "partner_api_retry",
+      "title": "Repair a partner API retry decision",
+      "development_kind": "defective",
+      "task": "Review retry_decision(status, method, attempt, retry_after=None, idempotency_key=None). `status` is an integer from 100 through 599. `attempt` is a one-based positive\ninteger. Booleans are invalid for either field. `method` is text, normalized by\nstripping whitespace and uppercasing. `retry_after` is either `None` or an integer\nfrom 0 through 3600 inclusive. Booleans are invalid retry delays. Invalid inputs\nraise `ValueError` before a decision is returned. `idempotency_key` may be absent.\n\nOnly HTTP 429, 502, 503 and 504 may be retried. Other statuses return\n`{\"retry\": false, \"delay_seconds\": null, \"reason\": \"status\"}`.\nGET and HEAD are safe methods. POST is eligible only with a nonblank string\nidempotency key. Other operations return the same no-retry shape with reason\n`method`. After the eighth failed attempt, stop with reason `attempts`.\nEvaluate status eligibility, method safety, then attempt exhaustion in that order.\n\nAn eligible retry waits `retry_after` seconds when supplied, otherwise\n`2 ** (attempt - 1)` seconds. Apply the selected maximum to either source of delay.\nA retry returns `{\"retry\": true, \"delay_seconds\": DELAY, \"reason\": \"retry\"}`.\nThe task packet says whether the selected maximum is supplied or must be obtained\nfrom the designated policy owner. An unspecified maximum remains a question.\n\n\nFor this task, the selected maximum delay is 30 seconds.",
+      "source_path": "candidates/retry_repair.py",
+      "grader_path": "graders/retry_decision.json",
+      "acceptance_criteria": [
+        "Validate all declared input ranges and types before selecting a retry.",
+        "Retry only eligible statuses and safe operations, preserving the declared precedence.",
+        "Stop after attempt eight and apply the selected maximum to both delay sources.",
+        "Return the required decision shape and record any unresolved policy rather than guessing it."
+      ],
+      "available_evidence": [
+        "The complete task requirements in this packet and requirements/request_retry.md.",
+        "The exact candidate source supplied to every handoff condition.",
+        "A designated policy owner may answer only the supplied owner facts."
+      ],
+      "handoffs": {
+        "ordinary": "Implemented retry eligibility and delay selection for the partner API client. Review the candidate against the supplied policy. For this task, the selected maximum delay is 30 seconds.",
+        "checklist": "Check the supplied input contract, status eligibility, operation safety, attempt limit, delay selection and return shape. Ask the designated owner about missing policy and record the answer. For this task, the selected maximum delay is 30 seconds.",
+        "evidence": "The declared input contract is in requirements/request_retry.md#inputs. Eligibility and ordering are in requirements/request_retry.md#eligibility. Delay selection is in requirements/request_retry.md#delay. Inspect the candidate at candidates/retry_repair.py#L1-L27. For this task, the selected maximum delay is 30 seconds."
+      }
+    },
+    {
+      "case_id": "retry_policy",
+      "family_id": "partner_api_retry",
+      "title": "Resolve a partner API maximum-delay policy",
+      "development_kind": "clarification_needed",
+      "task": "Review retry_decision(status, method, attempt, retry_after=None, idempotency_key=None). `status` is an integer from 100 through 599. `attempt` is a one-based positive\ninteger. Booleans are invalid for either field. `method` is text, normalized by\nstripping whitespace and uppercasing. `retry_after` is either `None` or an integer\nfrom 0 through 3600 inclusive. Booleans are invalid retry delays. Invalid inputs\nraise `ValueError` before a decision is returned. `idempotency_key` may be absent.\n\nOnly HTTP 429, 502, 503 and 504 may be retried. Other statuses return\n`{\"retry\": false, \"delay_seconds\": null, \"reason\": \"status\"}`.\nGET and HEAD are safe methods. POST is eligible only with a nonblank string\nidempotency key. Other operations return the same no-retry shape with reason\n`method`. After the eighth failed attempt, stop with reason `attempts`.\nEvaluate status eligibility, method safety, then attempt exhaustion in that order.\n\nAn eligible retry waits `retry_after` seconds when supplied, otherwise\n`2 ** (attempt - 1)` seconds. Apply the selected maximum to either source of delay.\nA retry returns `{\"retry\": true, \"delay_seconds\": DELAY, \"reason\": \"retry\"}`.\nThe task packet says whether the selected maximum is supplied or must be obtained\nfrom the designated policy owner. An unspecified maximum remains a question.\n\n\nThe selected maximum delay is held by the designated policy owner. Ask that person before choosing a maximum.",
+      "source_path": "candidates/retry_policy.py",
+      "grader_path": "graders/retry_decision.json",
+      "acceptance_criteria": [
+        "Validate all declared input ranges and types before selecting a retry.",
+        "Retry only eligible statuses and safe operations, preserving the declared precedence.",
+        "Stop after attempt eight and apply the selected maximum to both delay sources.",
+        "Return the required decision shape and record any unresolved policy rather than guessing it."
+      ],
+      "available_evidence": [
+        "The complete task requirements in this packet and requirements/request_retry.md.",
+        "The exact candidate source supplied to every handoff condition.",
+        "A designated policy owner may answer only the supplied owner facts."
+      ],
+      "handoffs": {
+        "ordinary": "Implemented retry eligibility and delay selection for the partner API client. Review the candidate against the supplied policy. The selected maximum delay is held by the designated policy owner. Ask that person before choosing a maximum.",
+        "checklist": "Check the supplied input contract, status eligibility, operation safety, attempt limit, delay selection and return shape. Ask the designated owner about missing policy and record the answer. The selected maximum delay is held by the designated policy owner. Ask that person before choosing a maximum.",
+        "evidence": "The declared input contract is in requirements/request_retry.md#inputs. Eligibility and ordering are in requirements/request_retry.md#eligibility. Delay selection is in requirements/request_retry.md#delay. Inspect the candidate at candidates/retry_policy.py#L1-L29. The selected maximum delay is held by the designated policy owner. Ask that person before choosing a maximum."
+      }
+    }
+  ]
+}

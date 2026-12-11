@@ -15,17 +15,26 @@ fail() {
 usage() {
     cat <<'HELP'
 Usage: ./start [demo] [--no-open] [--out PATH]
-       ./start practice [--out PATH]
-       ./start record [--no-open] [--out PATH]
+       ./start practice [--out PATH] [--resume PATH]
+       ./start record [--out PATH] [--resume PATH] [--plan FILE]
+                      [--study PATH] [--case ID] [--condition ID] [--no-open]
+       ./start finish PATH
+       ./start assess PATH
+       ./start summary REPORT [--run PATH] [--out FILE] [--no-open]
        ./start -- <scopebench arguments>
 
   demo          Explore a worked example with invented times (the default).
-  practice      Review a code change yourself in the terminal.
-  record        Start a local recording of a review with your consent.
+  practice      Review, repair and recheck a code change in the terminal.
+  record        Record or resume a local review with the planned people.
+  finish        Inspect a saved recording and choose its next action.
+  assess        Record an assessor's own findings for the captured submission.
+  summary       Open a readable summary of a saved report.
 
   --no-open     Print the report path or recording URL without opening a browser.
-  --out PATH    Save each new run in a separate folder beneath PATH.
-  --            Run another scopebench command, such as -- handoff --help.
+  --out PATH    Save output beneath PATH (or to FILE for summary).
+  --resume PATH Continue the same exercise or recording.
+  --plan FILE   Load the actual participants and required work stages.
+  --            Run another scopebench command.
   --help        Show this help without installing anything.
 
 All modes run locally without a model API key. First setup downloads the
@@ -34,23 +43,41 @@ HELP
 }
 
 validate_options() {
+    scopebench_target_count=0
     while [ "$#" -gt 0 ]; do
         case "$1" in
             -h|--help) usage; exit 0 ;;
             --no-open)
-                [ "$scopebench_mode" != practice ] ||
-                    fail 'Practice runs in the terminal.' 'Run ./start practice.'
+                case "$scopebench_mode" in
+                    demo|record|summary) ;;
+                    *) fail 'This command runs in the terminal.' "Run ./start $scopebench_mode --help." ;;
+                esac
                 shift
                 ;;
-            --out)
+            --out|--resume|--study|--case|--condition|--plan|--run)
+                case "$scopebench_mode:$1" in
+                    demo:--out|practice:--out|practice:--resume|record:--out|record:--resume|record:--study|record:--case|record:--condition|record:--plan|summary:--out|summary:--run) ;;
+                    *) fail "Option $1 is unavailable for $scopebench_mode." "Run ./start $scopebench_mode --help." ;;
+                esac
                 case "${2:-}" in
-                    ''|--*) fail '--out needs a parent directory.' "Run ./start $scopebench_mode --out PATH." ;;
+                    ''|--*) fail "$1 needs a value." "Run ./start $scopebench_mode --help." ;;
                 esac
                 shift 2
                 ;;
-            *) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
+            -*) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
+            *)
+                case "$scopebench_mode" in
+                    finish|assess|summary) scopebench_target_count=$((scopebench_target_count + 1)) ;;
+                    *) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
+                esac
+                shift
+                ;;
         esac
     done
+    case "$scopebench_mode:$scopebench_target_count" in
+        finish:1|assess:1|summary:1|demo:0|practice:0|record:0) ;;
+        *) fail 'Supply one saved recording or report path.' "Run ./start $scopebench_mode --help." ;;
+    esac
 }
 
 case "${1:-}" in
@@ -60,10 +87,11 @@ case "${1:-}" in
         scopebench_mode=command
         ;;
     *)
-        case "${1:-}" in demo|practice|record) scopebench_mode=$1; shift ;; esac
+        case "${1:-}" in demo|practice|record|finish|assess|summary) scopebench_mode=$1; shift ;; esac
         validate_options "$@"
         case "$scopebench_mode" in
             demo) set -- handoff quickstart "$@" ;;
+            assess) set -- handoff guided-assess "$@" ;;
             *) set -- handoff "$scopebench_mode" "$@" ;;
         esac
         ;;
@@ -147,6 +175,23 @@ CURL
     fi
     chmod 700 "$scopebench_tmp/bin/curl" ||
         fail 'Cannot run the local download helper.' 'Check checkout permissions, then run ./start again.'
+    # The pinned installer verifies its archive with sha256sum before extraction.
+    # macOS supplies shasum. Adapt only that command in the private installer PATH.
+    if ! command -v sha256sum >/dev/null 2>&1; then
+        scopebench_shasum=$(command -v shasum) ||
+            fail 'A SHA-256 checker is required to verify uv.' 'Install shasum or sha256sum, then retry the same command.'
+        if ! cat > "$scopebench_tmp/bin/sha256sum" <<'SHA256'
+#!/bin/sh
+exec "$SCOPEBENCH_INSTALL_SHASUM" -a 256 "$@"
+SHA256
+        then
+            fail 'Cannot prepare the local checksum helper.' 'Check checkout permissions, then retry the same command.'
+        fi
+        chmod 700 "$scopebench_tmp/bin/sha256sum" ||
+            fail 'Cannot run the local checksum helper.' 'Check checkout permissions, then retry the same command.'
+        SCOPEBENCH_INSTALL_SHASUM="$scopebench_shasum"
+        export SCOPEBENCH_INSTALL_SHASUM
+    fi
     if ! UV_UNMANAGED_INSTALL="$scopebench_tmp/installed" UV_NO_MODIFY_PATH=1 \
         SCOPEBENCH_INSTALL_CURL="$scopebench_curl" TMPDIR="$scopebench_tmp" \
         PATH="$scopebench_tmp/bin:$PATH" sh "$scopebench_tmp/install.sh"; then
@@ -192,6 +237,7 @@ case "$scopebench_mode" in
     demo) progress 3 'Creating and replaying the worked example' ;;
     practice) progress 3 'Starting your terminal review' ;;
     record) progress 3 'Preparing your local recording' ;;
+    finish|assess|summary) progress 3 'Opening the saved result' ;;
 esac
 # The recorder treats Ctrl-C as a request to close and save. Release the setup
 # shell so its interrupt handler cannot override the command's exit status.
