@@ -32,7 +32,9 @@ an ordinary PR merge does not by itself require full release acceptance.
 | Record validation, active intervals, recovery, effort and quality accounting | `tests/test_handoff_core.py`; add affected interface cases for persisted sessions or recording controls. |
 | Study inputs, participant packets, frozen resource bindings and fixed code checks | `tests/test_handoff_study.py`; add affected interface cases for preparation, verification or assessment. |
 | Local HTTP boundary, recording controls, submission, CLI collection and replay | `tests/test_handoff_interface.py`; include core or study cases when their contracts change. |
-| Terminal practice, recording plans, private receipts and shutdown | `tests/test_practice.py` and `tests/test_record.py`; exercise a terminal and the loopback server for signal handling. |
+| Shared personal practice, terminal controls and private receipts | `tests/test_practice.py`; preserve v2 resumes, failed attempts, interrupted intervals and unknown acceptance. |
+| Browser practice transport, controls, retries and shutdown | `tests/test_practice_browser.py`; use real loopback HTTP for attachment, revision conflicts, continuity and saved results. Check `practice.html` interactions and appearance separately in a native browser. |
+| Recording plans and participant recorder shutdown | `tests/test_record.py`; exercise a terminal and the loopback server for signal handling. |
 | Guided verification, assessment and report summaries | `tests/test_assessment_flow.py` and `tests/test_summary.py`; preserve prior submissions, judgments and replay bindings. |
 | Pilot pack and timing-reference diagnostics | `tests/test_pilot.py`; validate authored resources, independent reference bindings and unknown tolerances. |
 | Root command dispatch, quickstart preview and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
@@ -179,6 +181,15 @@ native Chrome plus Playwright. Follow the normal demo, practice and recording
 routes in the README. Exercise an interrupted practice draft, a failed check
 followed by repair, a planned recording and its resume/finish/assessment flow.
 Record the source revision, macOS version, architecture and actual results.
+
+For browser practice, inspect both desktop and narrow widths. Start a new
+exercise, look up the policy, explicitly keep a one-second maximum and run the
+checks. Repair it to 30 seconds and check again; both attempts must remain in
+the result. Try an unapplied edit before saving, cancel the unresolved dialog,
+pause/resume, refresh during active work and reopen the saved exercise. Check
+keyboard focus, errors and the second-page recovery controls. Finishing must
+leave the saved result visible. These personal fixtures are software acceptance,
+not participant observations.
 
 The existing browser checker can record desktop and narrow screenshots of the
 recorder, demo and derived summary on that machine:

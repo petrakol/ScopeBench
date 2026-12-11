@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>ScopeBench · Review a handoff</title>
+  <style>
+    :root { font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d302d; background: #f5f6f1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    button, input, textarea { font: inherit; }
+    button { cursor: pointer; border: 1px solid #becdc3; border-radius: 7px; color: #214f40; background: white; padding: .65rem .95rem; font-weight: 600; }
+    button:hover { background: #f0f5ef; border-color: #7e9b87; }
+    button:disabled { cursor: wait; opacity: .5; }
+    button.primary { color: white; background: #1d6048; border-color: #1d6048; }
+    button.primary:hover { background: #134a36; }
+    button.text { border-color: transparent; background: transparent; padding-left: 0; text-align: left; text-decoration: underline; text-underline-offset: .2em; font-weight: 500; }
+    button.quiet { font-weight: 500; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #b66c20; outline-offset: 3px; }
+    a { color: #175f48; text-underline-offset: .2em; }
+    main { max-width: 1080px; margin: auto; padding: 1.5rem 1.6rem 3rem; }
+    .masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #cdd7cd; }
+    .wordmark { font-weight: 750; font-size: 1.4rem; letter-spacing: -.05em; }
+    .masthead small { color: #52635a; }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); line-height: 1.14; letter-spacing: -.04em; margin: .4rem 0 1rem; }
+    h2 { font-size: 1.3rem; line-height: 1.3; letter-spacing: -.02em; margin: 0 0 .65rem; }
+    h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
+    p { margin: .6rem 0; }
+    .muted { color: #53645b; font-size: .92rem; }
+    .intro { max-width: 43rem; margin: 3rem 0; }
+    .intro .lead { font-size: 1.1rem; color: #4a5e54; }
+    .intro ol { padding-left: 1.4rem; margin: 1.5rem 0; }
+    .intro li { margin: .6rem 0; }
+    .steps { display: flex; list-style: none; padding: 0; margin: 1.6rem 0; gap: 1.4rem; color: #728078; font-size: .9rem; flex-wrap: wrap; }
+    .steps li { padding-bottom: .35rem; border-bottom: 2px solid transparent; }
+    .steps li[aria-current="step"] { color: #205a43; border-color: #205a43; font-weight: 650; }
+    .steps .done { color: #3c6750; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 1.4rem; align-items: start; }
+    .panel { background: white; border: 1px solid #d5ded2; border-radius: 10px; padding: 1.5rem; margin-bottom: 1.1rem; }
+    .panel.tint { background: #eef4e9; }
+    .handoff { border-left: 3px solid #b7c8b7; padding-left: 1rem; margin: 1rem 0 1.3rem; color: #40594a; }
+    .policy { border-radius: 6px; background: #eef5eb; padding: .9rem 1rem; margin: 1rem 0; }
+    .policy strong { display: block; font-size: 1.2rem; }
+    .policy.unknown { background: #f3f2e7; }
+    .current { margin: .3rem 0 1rem; }
+    .field { display: block; font-weight: 600; margin-bottom: .4rem; }
+    input[type="number"] { width: 9rem; padding: .6rem .7rem; border: 1px solid #aebfae; border-radius: 5px; background: white; color: #1b3228; }
+    .input-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+    textarea { display: block; width: 100%; min-height: 6rem; border: 1px solid #aebfae; padding: .7rem; border-radius: 6px; resize: vertical; }
+    .actions { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; margin-top: 1.2rem; }
+    .primary-action { padding: .8rem 1.2rem; }
+    .bottom-actions { border-top: 1px solid #dde4d9; margin-top: 1.5rem; padding-top: 1rem; }
+    .notice { padding: .8rem 1rem; border-left: 3px solid #a86e26; background: #fff4dc; border-radius: 0 6px 6px 0; margin: 1rem 0; }
+    .error { border-color: #a74433; background: #fff0e9; color: #7f3024; }
+    .success { border-color: #33734c; background: #eaf5e8; }
+    .message { margin: 1rem 0; }
+    .message:empty { display: none; }
+    .timer { font-size: 1.7rem; line-height: 1.3; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.04em; margin: .3rem 0; }
+    .timer-status { display: inline-flex; align-items: center; gap: .4rem; color: #52675a; font-size: .85rem; }
+    .timer-status.running::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: #2a7b49; }
+    .rail .panel { padding: 1.1rem; }
+    .rail h2 { font-size: 1rem; }
+    .rail button { width: 100%; margin-top: .6rem; }
+    .small { font-size: .83rem; color: #607066; }
+    details { margin-top: 1rem; }
+    summary { cursor: pointer; color: #22573f; font-weight: 600; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f5ef; border-radius: 6px; padding: .9rem; font-size: .85rem; line-height: 1.6; margin-bottom: 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+    th, td { padding: .65rem .35rem; border-bottom: 1px solid #dee5d9; vertical-align: top; }
+    th { color: #586b5c; font-size: .8rem; font-weight: 600; }
+    .result-number { font-size: 1.6rem; letter-spacing: -.03em; margin: .6rem 0; font-weight: 650; }
+    .receipt { max-width: 48rem; margin-top: 2rem; }
+    .receipt dl { display: grid; grid-template-columns: minmax(9rem, .7fr) 1fr; gap: .6rem 1.1rem; }
+    .receipt dt { color: #5c6e60; }
+    .receipt dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+    dialog { border: 1px solid #b9c9b8; border-radius: 12px; color: #203629; max-width: 32rem; width: calc(100% - 2rem); padding: 1.5rem; box-shadow: 0 16px 70px #122c2330; }
+    dialog::backdrop { background: #122c2370; }
+    dialog h2 { padding-right: 1rem; }
+    .check-label { display: flex; gap: .6rem; align-items: flex-start; font-size: .9rem; margin-top: 1rem; }
+    .check-label input { flex: 0 0 auto; margin-top: .3rem; }
+    .saved-location { word-break: break-word; }
+    footer { border-top: 1px solid #d3ddce; margin-top: 2rem; padding-top: 1rem; color: #647367; font-size: .8rem; }
+    @media (max-width: 760px) {
+      main { padding: 1rem 1rem 2rem; }
+      .workspace { grid-template-columns: 1fr; }
+      .rail { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+      .rail .panel { margin-bottom: 0; }
+      .panel { padding: 1.1rem; }
+      .steps { gap: .8rem; font-size: .82rem; }
+      .masthead { align-items: baseline; }
+      .intro { margin-top: 2rem; }
+    }
+    @media (max-width: 430px) { .rail { grid-template-columns: 1fr; } .actions > button { width: 100%; } .receipt dl { grid-template-columns: 1fr; gap: .2rem; } .receipt dd { margin-bottom: .6rem; } }
+    @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="masthead"><span class="wordmark">ScopeBench</span><small>Personal practice · Saved on this computer</small></header>
+  <div id="connection-message" class="notice message" role="status" aria-live="polite">Opening your saved exercise…</div>
+  <div id="error-message" class="notice error message" role="alert" tabindex="-1" hidden></div>
+  <div id="recovery-actions" class="actions" hidden>
+    <button id="retry-action">Retry the same action</button><button id="refresh-state" class="quiet">Read saved progress</button><button id="reload-page" class="quiet" hidden>Reload this page</button>
+  </div>
+  <section id="restart-help" class="notice" hidden aria-labelledby="restart-title"><h2 id="restart-title">Reopen your saved exercise</h2><p>Stop the local server with Ctrl-C in its terminal, then run this command. Your last saved checkpoint will be recovered explicitly.</p><pre><code id="restart-command"></code></pre></section>
+
+  <section id="intro" class="intro" hidden aria-labelledby="intro-title">
+    <h1 id="intro-title">Review a change before it is used.</h1>
+    <p class="lead">A request failed. The proposed code waits longer before each retry, but the handoff left out the maximum waiting time. Find that decision and check the change against it.</p>
+    <p>This is a prepared personal exercise. You supply the review decisions; no model, API key or payment is needed.</p>
+    <ol><li>Look up the missing policy.</li><li>Decide which maximum the code should use.</li><li>Check your submission and inspect the work needed to get there.</li></ol>
+    <button id="start-review" class="primary primary-action" data-action>Start my review</button>
+    <p class="muted">The timer starts when you begin. You can pause, save and return at any time.</p>
+  </section>
+
+  <section id="recover" class="intro" hidden aria-labelledby="recover-title">
+    <h1 id="recover-title" tabindex="-1">Your saved work is here.</h1>
+    <p>The page lost recording continuity. Recover through its last saved checkpoint before continuing. The uncertain time away will stay outside your recorded work.</p>
+    <button id="recover-review" class="primary primary-action" data-action>Recover saved work</button>
+    <p class="muted">Your earlier draft, attempts and check results are kept.</p>
+  </section>
+
+  <div id="working" hidden>
+    <ol class="steps" aria-label="Review progress">
+      <li id="step-policy">Understand the handoff</li><li id="step-change">Review the change</li><li id="step-result">Check the result</li>
+    </ol>
+    <div class="workspace">
+      <div>
+        <section id="review-panel" class="panel" aria-labelledby="review-title">
+          <h1 id="review-title" tabindex="-1">How long should the retry wait?</h1>
+          <p>Keep the waits doubling until they reach the maximum selected by the owner.</p>
+          <blockquote id="handoff" class="handoff"></blockquote>
+          <div id="policy-box" class="policy unknown"><span id="policy-label">Missing from the handoff</span><strong id="policy-value">Maximum waiting time unknown</strong></div>
+          <button id="lookup-policy" class="quiet" data-action>Look up the owner’s policy</button>
+          <h2 style="margin-top:1.6rem">Your proposed change</h2>
+          <p id="current-setting" class="current"></p>
+          <p id="wait-preview" class="muted"></p><p id="policy-preview" class="muted" hidden></p>
+          <form id="maximum-form">
+            <label class="field" for="maximum">Maximum waiting time</label>
+            <div class="input-row"><input id="maximum" name="maximum" type="number" min="1" max="999999999" step="1" inputmode="numeric" aria-describedby="maximum-help" autocomplete="off"><span>seconds</span><button id="apply-maximum" type="submit" data-action>Apply maximum</button></div>
+            <p id="maximum-help" class="small">Applying a value updates your draft. Checks run only after you submit it.</p>
+            <p id="unsaved-setting" class="small" hidden>This value is still an edit. Apply it or reset it before running checks. <button id="reset-maximum" class="text" type="button">Reset edit</button></p>
+          </form>
+          <p id="policy-difference" class="notice" hidden></p>
+          <details><summary>Inspect the Python change</summary><pre><code id="source"></code></pre></details>
+          <div class="actions bottom-actions"><button id="next-action" class="primary primary-action" data-action>Look up the missing policy</button><button id="check-current" class="quiet" data-action>Check current code</button></div>
+          <p id="next-help" class="muted"></p>
+          <button id="show-unresolved" class="text" type="button">I need help or cannot finish</button>
+        </section>
+
+        <section id="results-panel" class="panel" hidden aria-labelledby="results-title">
+          <h1 id="results-title" tabindex="-1">Your check result</h1>
+          <p id="result-summary" class="result-number"></p>
+          <p id="failure-example" class="notice" hidden></p>
+          <p id="result-explanation"></p>
+          <div class="actions"><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
+          <p class="small">Task checks cover the stated examples. Independent human acceptance remains unassessed in personal practice.</p>
+        </section>
+
+        <section id="attempts-panel" class="panel" hidden aria-labelledby="attempts-title">
+          <h2 id="attempts-title">Your review history</h2>
+          <div class="table-scroll" tabindex="0" aria-label="Submitted attempts"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="attempts"></tbody></table></div>
+          <p class="small">Every attempt and its repair work stays in this exercise.</p>
+        </section>
+      </div>
+      <aside class="rail" aria-label="Recorded work and session controls">
+        <section class="panel"><h2>Your active work</h2><p id="work-time" class="timer">0 seconds</p><p id="timer-status" class="timer-status">Ready</p><button id="pause-review" class="quiet" data-action>Pause timer</button><button id="resume-review" class="primary" data-action hidden>Continue review</button><p class="small">Pause before stepping away. The running display estimates active time; pauses and checkpoints save the recorded intervals.</p></section>
+        <section class="panel"><h2>Save your progress</h2><p class="muted">You can return to this exercise with its draft and earlier attempts.</p><button id="save-review" class="quiet" data-action>Save and leave</button></section>
+      </aside>
+    </div>
+  </div>
+
+  <section id="saved" class="receipt" hidden aria-labelledby="saved-title">
+    <h1 id="saved-title" tabindex="-1">Your result is saved.</h1>
+    <p id="saved-message" class="lead"></p>
+    <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice" hidden></p><p class="small">Independent acceptance and total team effort remain unmeasured in this personal exercise.</p></div>
+    <section id="saved-history-panel" class="panel" hidden aria-labelledby="saved-history-title"><h2 id="saved-history-title">From first attempt to latest result</h2><div class="table-scroll" tabindex="0" aria-label="Saved attempt history"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="saved-history"></tbody></table></div><p class="small">Earlier attempts and the active work between them remain in the same exercise.</p></section>
+    <div class="actions"><button id="continue-saved" class="primary" data-action>Continue this exercise</button></div>
+    <p class="muted">You can keep this page open or close it after saving.</p>
+    <details><summary>Saved files and terminal resume command</summary><p id="receipt-path" class="saved-location muted"></p><pre><code id="resume-command"></code></pre></details>
+    <details><summary>Start a separate exercise</summary><p class="muted">Keep this result and begin with a fresh handoff. Stop the local server with Ctrl-C in its terminal, then run:</p><pre><code>./start practice --new</code></pre></details>
+  </section>
+
+  <footer>ScopeBench records the checking and repair work behind a usable result. This exercise runs locally on prepared code.</footer>
+</main>
+
+<dialog id="mismatch-dialog" aria-labelledby="mismatch-title">
+  <h2 id="mismatch-title">This differs from the policy.</h2>
+  <p id="mismatch-description"></p><p id="mismatch-example" class="muted"></p>
+  <div class="actions"><button id="use-policy" class="primary" data-action>Use policy maximum</button><button id="keep-maximum" data-action>Keep my value and test it</button><button id="cancel-mismatch" class="quiet">Cancel edit</button></div>
+</dialog>
+
+<dialog id="checks-dialog" aria-labelledby="checks-title">
+  <h2 id="checks-title">Submit this change and run the checks?</h2>
+  <p>Your current draft will be captured. The checks run that Python function locally and compare it with the task’s stated requirements.</p>
+  <div class="actions"><button id="confirm-checks" class="primary" data-action>Run local Python checks</button><button id="cancel-checks" class="quiet">Return to my change</button></div>
+</dialog>
+
+<dialog id="save-dialog" aria-labelledby="save-title">
+  <h2 id="save-title">This number has not been applied.</h2>
+  <p>Your current edit is separate from the saved code. Return to apply it, or discard the edit and save the code as it stands.</p>
+  <div class="actions"><button id="return-to-edit" class="primary">Return and apply my edit</button><button id="save-without-edit" data-action>Discard edit and save current code</button></div>
+</dialog>
+
+<dialog id="unresolved-dialog" aria-labelledby="unresolved-title">
+  <form id="unresolved-form">
+    <h2 id="unresolved-title">What is stopping the review?</h2>
+    <p>Use this when missing information or another blocker prevents you from deciding. It records an unresolved attempt which you can return to later.</p>
+    <label class="field" for="blocker">The remaining blocker</label><textarea id="blocker" required maxlength="2000" placeholder="Describe what you still need to decide." aria-describedby="blocker-help"></textarea><p id="blocker-help" class="small">Your explanation becomes a recorded decision only when you confirm and save below.</p>
+    <label class="check-label"><input id="confirm-unresolved" type="checkbox" required><span>I want to save this attempt as unresolved.</span></label>
+    <div class="actions"><button id="save-unresolved" class="primary" type="submit" data-action>Save as unresolved</button><button id="cancel-unresolved" class="quiet" type="button">Return to the review</button></div>
+  </form>
+</dialog>
+
+<script>
+  'use strict';
+  const token = '__SESSION_TOKEN__';
+  let clientId = crypto.randomUUID();
+  const $ = id => document.getElementById(id);
+  let state = null;
+  let pending = false;
+  let uncertain = null;
+  let tokenExpired = false;
+  let dirty = false;
+  let pendingMaximum = null;
+  let lastPhase = null;
+  let attached = false;
+  let superseded = false;
+  let blocked = false;
+  let hiddenWhileActive = false;
+  let needsReconnect = false;
+  let clockSample = {revision: null, value: 0, at: 0, active: false};
+
+  const seconds = value => {
+    const total = Math.max(0, Math.round(Number(value) || 0));
+    const minutes = Math.floor(total / 60);
+    return minutes ? `${minutes} min ${total % 60} s` : `${total} seconds`;
+  };
+  const maximumText = value => value == null ? 'No maximum' : `${value} second${value === 1 ? '' : 's'}`;
+
+  function message(text, error = false) {
+    $('error-message').hidden = !error;
+    $('error-message').textContent = error ? text : '';
+    $('connection-message').textContent = error ? '' : text;
+  }
+
+  function controls() {
+    const unavailable = pending || !!uncertain || tokenExpired || superseded || blocked || needsReconnect || !state || !attached;
+    document.querySelector('main').setAttribute('aria-busy', String(pending));
+    document.querySelectorAll('button[data-action]').forEach(button => { button.disabled = unavailable; });
+    $('retry-action').hidden = !uncertain || tokenExpired || blocked;
+    $('reload-page').hidden = blocked || (!tokenExpired && !superseded && attached);
+    $('recovery-actions').hidden = blocked || (!uncertain && !tokenExpired && !superseded && attached);
+    $('restart-help').hidden = !blocked;
+    $('restart-command').textContent = state?.resume_command || './start practice';
+    $('apply-maximum').disabled = unavailable || !validMaximum() || !state?.active;
+    $('check-current').disabled = unavailable || dirty || state?.phase !== 'review' || !state?.active;
+    $('confirm-checks').disabled = unavailable || state?.phase !== 'review' || !state?.active;
+    $('next-action').disabled = unavailable || state?.phase !== 'review';
+    $('lookup-policy').disabled = unavailable || !state?.active;
+    $('maximum').disabled = unavailable || state?.phase !== 'review' || !state?.active;
+    $('show-unresolved').disabled = unavailable || !state?.active;
+    $('save-unresolved').disabled = unavailable || !$('blocker').value.trim() || !$('confirm-unresolved').checked;
+    $('refresh-state').disabled = pending;
+    $('retry-action').disabled = pending;
+    $('blocker').disabled = pending;
+    $('confirm-unresolved').disabled = pending;
+  }
+
+  function validMaximum() {
+    return /^[0-9]{1,9}$/.test($('maximum').value) && Number($('maximum').value) > 0;
+  }
+
+  function draftKey() { return state ? `scopebench-practice-draft:${state.practice_id}` : ''; }
+
+  function saveLocalDraft() {
+    if (!state) return;
+    try { sessionStorage.setItem(draftKey(), JSON.stringify({maximum: $('maximum').value, dirty, blocker: $('blocker').value})); } catch (_) { /* The saved exercise remains on disk. */ }
+  }
+
+  function restoreLocalDraft() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey()) || 'null');
+      if (saved && typeof saved.maximum === 'string' && saved.dirty === true) { $('maximum').value = saved.maximum; dirty = true; }
+      if (saved && typeof saved.blocker === 'string') $('blocker').value = saved.blocker;
+    } catch (_) { /* Ignore an unreadable local form draft. */ }
+  }
+
+  function renderHistory() {
+    const attempts = state.attempts || [];
+    const rows = () => attempts.map((attempt, index) => {
+      const row = document.createElement('tr');
+      const decision = attempt.status === 'unresolved' ? 'Unresolved' : 'Submitted';
+      for (const text of [String(index + 1), decision, attempt.check_summary || 'Checks skipped']) {
+        const cell = document.createElement('td'); cell.textContent = text; row.append(cell);
+      }
+      if (attempt.first_failed_example) {
+        const detail = document.createElement('p'); detail.className = 'small'; detail.textContent = attempt.first_failed_example;
+        row.lastElementChild.append(detail);
+      }
+      return row;
+    });
+    $('attempts').replaceChildren(...rows());
+    $('saved-history').replaceChildren(...rows());
+    $('attempts-panel').hidden = attempts.length === 0;
+    $('saved-history-panel').hidden = attempts.length === 0;
+  }
+
+  function renderClock() {
+    const elapsed = clockSample.active ? Math.max(0, performance.now() - clockSample.at) / 1000 : 0;
+    $('work-time').textContent = seconds(clockSample.value + elapsed);
+  }
+
+  function render(next) {
+    if (state && next.practice_id !== state.practice_id) throw new Error('This page now refers to a different exercise. Reload before continuing.');
+    if (state && next.revision < state.revision) return;
+    const first = state === null;
+    if (clockSample.revision !== next.revision || clockSample.active !== !!next.active) {
+      clockSample = {revision: next.revision, value: Number(next.live_seconds ?? next.recorded_seconds) || 0, at: performance.now(), active: !!next.active};
+    }
+    state = next;
+    const phase = state.phase;
+    $('intro').hidden = phase !== 'intro';
+    $('recover').hidden = phase !== 'recovery';
+    $('working').hidden = !['review', 'submitted'].includes(phase);
+    $('saved').hidden = phase !== 'finished';
+    $('review-panel').hidden = phase !== 'review';
+    $('results-panel').hidden = phase !== 'submitted';
+    if (phase === 'recovery') document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    $('pause-review').hidden = !state.active;
+    $('resume-review').hidden = !!state.active || phase !== 'review';
+    $('save-review').textContent = phase === 'submitted' ? 'Save and leave' : 'Save draft and leave';
+    $('timer-status').textContent = state.active ? 'Timer running · live estimate' : 'Timer paused · recorded time';
+    $('timer-status').classList.toggle('running', !!state.active);
+    renderClock();
+    $('handoff').textContent = state.handoff || 'Exponential retry delays are implemented. The maximum setting still needs owner confirmation.';
+    $('source').textContent = state.source || '';
+    const known = state.policy_maximum != null;
+    $('policy-box').classList.toggle('unknown', !known);
+    $('policy-label').textContent = known ? 'The owner’s selected maximum' : 'Missing from the handoff';
+    $('policy-value').textContent = known ? maximumText(state.policy_maximum) : 'Maximum waiting time unknown';
+    $('lookup-policy').hidden = known;
+    $('current-setting').textContent = state.selected_maximum == null ? 'The current code keeps increasing the wait without a maximum.' : `The saved draft limits every retry to ${maximumText(state.selected_maximum).toLowerCase()}.`;
+    const preview = maximum => Array.from({length: 6}, (_, i) => maximum == null ? 2 ** i : Math.min(2 ** i, maximum)).join(', ');
+    $('wait-preview').textContent = `Your current code waits ${preview(state.selected_maximum)} seconds on retry attempts 1–6.`;
+    $('policy-preview').hidden = !known;
+    $('policy-preview').textContent = known ? `The owner’s policy requires ${preview(state.policy_maximum)} seconds on those attempts.` : '';
+    if (!dirty) $('maximum').value = state.selected_maximum ?? state.policy_maximum ?? '';
+    if (first) restoreLocalDraft();
+    $('unsaved-setting').hidden = !dirty;
+    const differs = known && state.selected_maximum != null && state.selected_maximum !== state.policy_maximum;
+    $('policy-difference').hidden = !differs;
+    $('policy-difference').textContent = differs ? `Your saved maximum is ${maximumText(state.selected_maximum)}. The supplied policy specifies ${maximumText(state.policy_maximum)}. You can test this choice or apply the policy value.` : '';
+    let activeStep = phase === 'submitted' ? 2 : known ? 1 : 0;
+    ['step-policy', 'step-change', 'step-result'].forEach((id, index) => {
+      $(id).toggleAttribute('aria-current', index === activeStep);
+      if (index === activeStep) $(id).setAttribute('aria-current', 'step');
+      $(id).classList.toggle('done', index < activeStep);
+    });
+    $('next-action').textContent = !state.active ? 'Continue my review' : dirty ? 'Apply the edited maximum' : !known ? 'Look up the missing policy' : state.selected_maximum == null ? `Apply policy maximum (${maximumText(state.policy_maximum)})` : 'Submit and check this change';
+    $('next-help').textContent = !state.active ? 'Your timer is paused. Continue when you are ready to review.' : dirty ? 'Your input has not changed the saved draft yet.' : !known ? 'The owner’s decision is available for this exercise.' : state.selected_maximum == null ? 'Apply a maximum or inspect the current code with task checks.' : 'Capture this draft and run the local task checks.';
+    renderHistory();
+    const latest = state.latest_check;
+    const unresolved = state.status === 'unresolved';
+    const lastAttempt = (state.attempts || []).at(-1);
+    $('results-title').textContent = unresolved ? 'This attempt is unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
+    $('result-summary').textContent = latest?.summary || 'Task checks skipped';
+    $('failure-example').hidden = !latest?.first_failed_example;
+    $('failure-example').textContent = latest?.first_failed_example || '';
+    const allPassed = latest?.checks?.length > 0 && latest.checks.every(check => check.passed === true);
+    const blocker = state.unresolved_reason || lastAttempt?.reason || 'See the saved attempt.';
+    $('result-explanation').textContent = unresolved ? `Remaining blocker: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'You can return to the review or finish with this recorded result.';
+    $('repair-change').textContent = allPassed ? 'Review the change again' : 'Review and repair the change';
+    $('repair-change').classList.toggle('primary', !allPassed);
+    $('finish-review').classList.toggle('primary', allPassed);
+    $('saved-message').textContent = state.status === 'in_progress' ? 'Your draft is ready to continue whenever you return.' : unresolved ? 'The unresolved attempt and its blocker are retained. Continue when you are ready to review it again.' : 'Your submissions, task checks and recorded work are kept together.';
+    $('saved-time').textContent = seconds(state.recorded_seconds);
+    $('saved-attempts').textContent = String((state.attempts || []).length);
+    $('saved-checks').textContent = latest?.summary || 'Skipped';
+    $('saved-blocker').hidden = !unresolved;
+    $('saved-blocker').textContent = unresolved ? `Remaining blocker: ${blocker}` : '';
+    $('receipt-path').textContent = state.receipt_path || state.run_path || '';
+    $('resume-command').textContent = state.resume_command || '';
+    $('continue-saved').textContent = state.status === 'in_progress' ? 'Continue my saved draft' : 'Review this exercise again';
+    if (phase !== lastPhase && ['recovery', 'review', 'submitted', 'finished'].includes(phase) && !document.querySelector('dialog[open]')) {
+      requestAnimationFrame(() => $(phase === 'submitted' ? 'results-title' : phase === 'finished' ? 'saved-title' : phase === 'recovery' ? 'recover-title' : 'review-title').focus());
+    }
+    lastPhase = phase;
+    controls();
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch('/api/state');
+      const data = await response.json();
+      if (!response.ok) {
+        if (data.detail?.code === 'reopen_required') blocked = true;
+        throw new Error(data.detail?.message || 'Saved progress could not be read.');
+      }
+      render(data);
+      if (!uncertain && !tokenExpired && !superseded && attached) message('Your progress is saved locally.');
+      return true;
+    } catch (error) {
+      message(blocked ? error.message : `${error.message} Keep this page open and reconnect before continuing.`, true);
+      controls();
+      return false;
+    }
+  }
+
+  async function send(operation, quiet = false) {
+    if (pending) return false;
+    pending = true; controls();
+    if (!quiet) message(operation.action === 'submit' ? 'Running the local task checks…' : operation.action === 'attach' ? 'Connecting to your saved exercise…' : 'Saving your progress…');
+    try {
+      const response = await fetch('/api/action', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-ScopeBench-Token': token}, body: JSON.stringify(operation)});
+      const data = await response.json();
+      if (!response.ok) {
+        const detail = data.detail;
+        if (detail?.state) render(detail.state);
+        if (response.status === 403) tokenExpired = true;
+        if (detail?.code === 'stale_client') { superseded = true; attached = false; }
+        if (detail?.code === 'reopen_required') blocked = true;
+        uncertain = null;
+        if (response.status === 409 && !blocked) await refresh();
+        throw {confirmed: true, message: typeof detail === 'string' ? detail : detail?.message || 'The action was not saved.'};
+      }
+      uncertain = null;
+      if (operation.action === 'attach') attached = true;
+      if (operation.action === 'set_maximum') { dirty = false; saveLocalDraft(); }
+      render(data);
+      if (!quiet) message(operation.action === 'submit' ? 'Your submission and task checks are saved.' : operation.action === 'save' || operation.action === 'finish' ? 'Your exercise is saved.' : 'Your progress is saved locally.');
+      return true;
+    } catch (error) {
+      if (!error.confirmed) uncertain = operation;
+      message(error.message || 'The action response was lost. Retry the same action to confirm what was saved.', true);
+      document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+      requestAnimationFrame(() => $('error-message').focus());
+      return false;
+    } finally {
+      pending = false;
+      controls();
+      if (needsReconnect && !uncertain && !blocked && !superseded && !tokenExpired && !document.hidden) reconnect();
+    }
+  }
+
+  function act(action, extra = {}, quiet = false) {
+    if (!state || pending || uncertain || tokenExpired || superseded || blocked || needsReconnect || !attached) return Promise.resolve(false);
+    return send({action, client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision, ...extra}, quiet);
+  }
+
+  function showChecks() {
+    if (dirty) { message('Apply or reset the edited maximum before checking the saved draft.', true); $('maximum').focus(); return; }
+    $('checks-dialog').showModal();
+  }
+
+  async function applyMaximum(value, confirmed = false) {
+    if (state.policy_maximum != null && value !== state.policy_maximum && !confirmed) {
+      pendingMaximum = value;
+      $('mismatch-description').textContent = `You entered ${maximumText(value)}. The owner selected ${maximumText(state.policy_maximum)}.`;
+      const attempt = Array.from({length: 8}, (_, index) => index + 1).find(number => Math.min(2 ** (number - 1), value) !== Math.min(2 ** (number - 1), state.policy_maximum));
+      $('mismatch-example').textContent = attempt ? `For attempt ${attempt}, this setting would wait ${maximumText(Math.min(2 ** (attempt - 1), value))}. The policy requires ${maximumText(Math.min(2 ** (attempt - 1), state.policy_maximum))}.` : 'You can apply the owner’s value, keep yours for the checks, or return to editing.';
+      $('use-policy').textContent = `Use policy maximum (${maximumText(state.policy_maximum)})`;
+      $('keep-maximum').textContent = `Keep ${maximumText(value)} for the checks`;
+      $('mismatch-dialog').showModal();
+      return false;
+    }
+    return act('set_maximum', {maximum: value, confirm_mismatch: confirmed});
+  }
+
+  $('maximum-form').onsubmit = event => {
+    event.preventDefault();
+    if (!validMaximum()) { message('Enter a positive whole number of seconds.', true); $('maximum').focus(); return; }
+    applyMaximum(Number($('maximum').value));
+  };
+  $('maximum').oninput = () => { dirty = true; $('unsaved-setting').hidden = false; saveLocalDraft(); if (state) render(state); };
+  $('reset-maximum').onclick = () => { dirty = false; saveLocalDraft(); render(state); };
+  $('start-review').onclick = () => act('start');
+  $('recover-review').onclick = () => act('recover');
+  $('lookup-policy').onclick = () => act('lookup');
+  $('next-action').onclick = () => {
+    if (!state.active) { act('resume_work'); return; }
+    if (dirty) { $('maximum-form').requestSubmit(); return; }
+    if (state.policy_maximum == null) { act('lookup'); return; }
+    if (state.selected_maximum == null) { applyMaximum(state.policy_maximum); return; }
+    showChecks();
+  };
+  $('check-current').onclick = showChecks;
+  const closeAndFocus = (dialog, id) => { $(dialog).close(); requestAnimationFrame(() => $(id).focus()); };
+  $('use-policy').onclick = async () => { if (await applyMaximum(state.policy_maximum)) closeAndFocus('mismatch-dialog', 'next-action'); };
+  $('keep-maximum').onclick = async () => { if (await applyMaximum(pendingMaximum, true)) closeAndFocus('mismatch-dialog', 'next-action'); };
+  $('cancel-mismatch').onclick = () => $('mismatch-dialog').close();
+  $('confirm-checks').onclick = async () => { if (await act('submit', {run_checks: true})) closeAndFocus('checks-dialog', 'results-title'); };
+  $('cancel-checks').onclick = () => $('checks-dialog').close();
+  $('repair-change').onclick = () => act('repair');
+  $('finish-review').onclick = () => act('finish');
+  $('pause-review').onclick = () => act('pause');
+  $('resume-review').onclick = () => act('resume_work');
+  $('save-review').onclick = () => { saveLocalDraft(); if (dirty) $('save-dialog').showModal(); else act('save'); };
+  $('return-to-edit').onclick = () => closeAndFocus('save-dialog', 'maximum');
+  $('save-without-edit').onclick = async () => {
+    dirty = false; render(state); saveLocalDraft();
+    if (await act('save')) closeAndFocus('save-dialog', 'saved-title');
+  };
+  $('continue-saved').onclick = () => act(state.status === 'in_progress' ? 'resume_work' : 'repair');
+  $('show-unresolved').onclick = () => { $('confirm-unresolved').checked = false; $('unresolved-dialog').showModal(); controls(); };
+  $('cancel-unresolved').onclick = () => $('unresolved-dialog').close();
+  $('blocker').oninput = () => { saveLocalDraft(); controls(); };
+  $('confirm-unresolved').onchange = controls;
+  $('unresolved-form').onsubmit = async event => {
+    event.preventDefault();
+    if (!$('blocker').value.trim() || !$('confirm-unresolved').checked) return;
+    if (await act('unresolved', {reason: $('blocker').value.trim()})) closeAndFocus('unresolved-dialog', 'results-title');
+  };
+  $('retry-action').onclick = () => uncertain && send(uncertain);
+  $('refresh-state').onclick = refresh;
+  $('reload-page').onclick = () => { saveLocalDraft(); location.reload(); };
+  window.addEventListener('beforeunload', saveLocalDraft);
+  setInterval(() => {
+    if (state?.active && !pending && !uncertain && !tokenExpired && !document.hidden) act('heartbeat', {}, true);
+  }, 5000);
+  setInterval(renderClock, 1000);
+  async function initialize() {
+    if (await refresh()) {
+      await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision});
+    }
+  }
+  async function reconnect() {
+    if (pending || uncertain || blocked || superseded || tokenExpired || !state) return;
+    needsReconnect = false;
+    attached = false;
+    clientId = crypto.randomUUID();
+    controls();
+    await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision});
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (state?.active || pending)) {
+      hiddenWhileActive = true;
+      saveLocalDraft();
+    } else if (!document.hidden && hiddenWhileActive) {
+      hiddenWhileActive = false;
+      needsReconnect = true;
+      controls();
+      reconnect();
+    }
+  });
+  initialize();
+</script>
+</body>
+</html>

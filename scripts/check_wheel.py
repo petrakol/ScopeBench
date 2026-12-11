@@ -39,6 +39,7 @@ from scopebench.handoffs.web import create_app
 package = Path(scopebench.__file__).resolve().parent
 assert Path(sys.prefix).resolve() in package.parents, (sys.prefix, package)
 assert (package / 'handoffs/review.html').is_file()
+assert (package / 'handoffs/practice.html').is_file()
 study_dir = default_study_dir().resolve()
 assert Path(sys.prefix).resolve() in study_dir.parents, (sys.prefix, study_dir)
 study = load_study(study_dir)
@@ -117,6 +118,107 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
 # This is a fixed trusted development function, not an observed study record.
 result = verify_artifact(default_study_dir(), 'clamp_correct', work / 'workspace/solution.py', allow_execution=True, assignment_id='wheel-assignment', session_id='wheel-session')
 assert result['accepted'], result
+"""
+
+
+PRACTICE_BROWSER_SMOKE = """
+import http.client
+import json
+import socket
+import sys
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+import uvicorn
+from scopebench.handoffs.practice import PracticeSession
+from scopebench.handoffs.practice_browser import create_app
+
+@contextmanager
+def running(session, resumed=False):
+    app = create_app(session, resumed=resumed)
+    ready = threading.Event()
+    errors = []
+    class ReadyServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            ready.set()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        origin = f'http://127.0.0.1:{port}'
+        server = ReadyServer(uvicorn.Config(app, log_level='error', access_log=False, timeout_graceful_shutdown=1))
+        def serve():
+            try:
+                server.run(sockets=[listener])
+            except BaseException as error:
+                errors.append(str(error))
+            finally:
+                ready.set()
+        def request(method, path, payload=None):
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+            try:
+                connection.request(method, path,
+                    body=json.dumps(payload) if payload is not None else None,
+                    headers={'Content-Type': 'application/json', 'Origin': origin,
+                        'x-scopebench-token': app.state.token})
+                response = connection.getresponse()
+                content = response.read().decode('utf-8')
+                assert response.status == 200, (response.status, content)
+                return content
+            finally:
+                connection.close()
+        def action(name, **values):
+            current = json.loads(request('GET', '/api/state'))
+            return json.loads(request('POST', '/api/action', {
+                'action': name, 'operation_id': uuid4().hex, 'client_id': 'installed-wheel',
+                'expected_revision': current['revision'], **values}))
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            assert ready.wait(5) and server.started and not errors, errors
+            yield request, action
+        finally:
+            server.should_exit = True
+            thread.join(5)
+            if thread.is_alive():
+                server.force_exit = True
+                thread.join(2)
+            assert not thread.is_alive() and not errors, errors
+
+parent = Path(sys.argv[1])
+with PracticeSession(parent) as session, running(session) as (request, action):
+    page = request('GET', '/')
+    assert 'ScopeBench' in page and '__SESSION_TOKEN__' not in page
+    original = json.loads(request('GET', '/api/state'))
+    assert original['phase'] == 'intro' and not original['active']
+    assert action('attach')['revision'] == original['revision']
+    assert action('start')['active']
+    assert action('lookup')['policy_maximum'] == 30
+    assert action('set_maximum', maximum=30)['selected_maximum'] == 30
+    submitted = action('submit', run_checks=True)
+    assert submitted['latest_check']['summary'] == '6 of 6 passed'
+    assert len(submitted['attempts']) == 1
+    finished = action('finish')
+    assert finished['phase'] == 'finished' and not finished['active']
+    assert Path(finished['receipt_path']).is_file()
+    assert json.loads(request('GET', '/api/state'))['phase'] == 'finished'
+    assert 'ScopeBench' in request('GET', '/')
+    saved_run = session.run
+    before = {path.relative_to(saved_run): path.read_bytes()
+        for path in saved_run.rglob('*') if path.is_file()}
+
+with PracticeSession(parent, resume=saved_run) as resumed, running(resumed, resumed=True) as (request, action):
+    current = json.loads(request('GET', '/api/state'))
+    assert current['resumed'] and not current['active']
+    assert current['selected_maximum'] == 30
+    assert current['latest_check']['summary'] == '6 of 6 passed'
+    assert len(current['attempts']) == 1 and current['receipt_path']
+    assert action('attach')['phase'] == 'submitted'
+    assert before == {path.relative_to(saved_run): path.read_bytes()
+        for path in saved_run.rglob('*') if path.is_file()}
+print('Installed browser practice, real HTTP, saved receipt and resume passed.')
 """
 
 
@@ -256,6 +358,11 @@ def check_wheel(wheel: Path) -> None:
         participant = json.loads((work / "participant.json").read_text(encoding="utf-8"))
         assert "grader" not in participant
         run([str(python), "-c", SERVER_SMOKE, str(work)], cwd=root, env=env)
+        run(
+            [str(python), "-c", PRACTICE_BROWSER_SMOKE, str(root / "browser practice work")],
+            cwd=root,
+            env=env,
+        )
         reports = root / "handoff-results"
         run([str(command), "handoff", "demo", "--out", str(reports)], cwd=root, env=env)
         report = json.loads((reports / "report.json").read_text(encoding="utf-8"))
@@ -314,7 +421,7 @@ def check_wheel(wheel: Path) -> None:
         }
     print(
         "Wheel inventory, clean runtime installation, real local HTTP, trusted checks, "
-        "replay and repeat-safe quickstart passed."
+        "browser practice, replay and repeat-safe quickstart passed."
     )
 
 

@@ -7,10 +7,11 @@ import re
 import shlex
 import sys
 import tempfile
+import time
 from pathlib import Path
 from uuid import uuid4
 
-from .recorder import Recorder
+from .recorder import Recorder, _locked
 from .storage import atomic_bundle, atomic_new_bytes, atomic_new_json, validate_run_parent
 from .study import case_by_id, load_study, prepare_assignment, read_json, respondent_view
 from .verification import verify_artifact
@@ -18,6 +19,10 @@ from .web import checkpoint_artifact, submitted_artifact, validated_assignment
 
 REVIEWER = "local-reviewer"
 CASE = "retry_cap"
+
+
+class PracticeConflict(ValueError):
+    """Saved practice changed or a write is uncertain; reopen its durable checkpoint."""
 
 
 class SubmissionCaptureError(Exception):
@@ -218,13 +223,11 @@ def _restore(work: Path, run: Path, context: dict) -> tuple[dict, dict, Recorder
     return assignment, packet, recorder
 
 
-def _review(
-    recorder: Recorder, work: Path, assignment: dict, packet: dict, details: dict, save
-) -> bool:
-    path = work / assignment["artifact_path"]
-    if not recorder.snapshot()["active"]:
-        recorder.start(REVIEWER, "review")
-        save()
+def _review(session: "PracticeSession") -> bool:
+    packet, details = session.packet, session.context["details"]
+    path = session.work / session.assignment["artifact_path"]
+    if not session.state()["active"]:
+        session.dispatch("start")
     print(
         "\nA request failed. This code decides how long to wait before trying again. "
         "The waits double: 1, 2, 4, 8, 16, 32 seconds…\n"
@@ -246,25 +249,16 @@ def _review(
             .strip()
             .lower()
         )
-        if action in {"p", "policy"}:
-            facts = respondent_view(load_study(Path(assignment["study_dir"])), CASE)["facts"]
-            details["policy_lookup"] = facts[0]
-            print(f"Saved policy for this exercise: {facts[0]}")
-            save()
-        elif action in {"c", "change"}:
-            recorder.append_batch(
-                [
-                    {"event_type": "pause", "actor_id": REVIEWER},
-                    {"event_type": "start", "actor_id": REVIEWER, "activity": "repair"},
-                ]
-            )
-            save()
+        if action in {"p", "policy", "lookup", "look up policy"}:
+            state = session.dispatch("lookup")
+            print(f"Saved policy for this exercise: {state['policy_fact']}")
+        elif action in {"c", "change", "change maximum"}:
+            session.dispatch("begin_edit")
             cap = input(
                 "Maximum waiting time in seconds (Enter to keep it, Q to save and leave): "
             ).strip()
             if cap.lower() in {"q", "quit"}:
-                recorder.pause(REVIEWER)
-                save()
+                session.dispatch("pause")
                 return False
             if cap:
                 if cap.isascii() and cap.isdecimal() and len(cap) <= 9 and int(cap) > 0:
@@ -305,67 +299,50 @@ def _review(
                                 maximum = None
                                 break
                             if decision in {"q", "quit"}:
-                                recorder.pause(REVIEWER)
-                                save()
+                                session.dispatch("pause")
                                 return False
                             print("Choose A, K or C.")
                     if maximum is not None:
-                        updated = _candidate(packet["source"], maximum)
-                        path.write_text(updated, encoding="utf-8")
-                        details["selected_cap_seconds"] = maximum
-                        save()
-                        print(f"Updated maximum waiting time to {_seconds(maximum)}.\n\n{updated}")
+                        state = session.dispatch(
+                            "set_maximum", maximum=maximum, confirm_mismatch=True
+                        )
+                        print(
+                            f"Updated maximum waiting time to {_seconds(maximum)}.\n\n{state['source']}"
+                        )
                 else:
                     print("Enter a positive whole number of seconds, such as 30.")
-            recorder.append_batch(
-                [
-                    {"event_type": "pause", "actor_id": REVIEWER},
-                    {"event_type": "start", "actor_id": REVIEWER, "activity": "review"},
-                ]
-            )
-            save()
-        elif action in {"b", "break"}:
-            recorder.pause(REVIEWER)
-            save()
-            if input("Timer paused. Enter to resume, Q to save and leave: ").strip().lower() in {
-                "q",
-                "quit",
-            }:
-                return False
-            recorder.start(REVIEWER, "review")
-            save()
+            if session.state()["active_stage"] == "repair":
+                session.dispatch("end_edit")
+        elif action in {"b", "break", "pause"}:
+            session.dispatch("pause")
+            while True:
+                decision = (
+                    input("Timer paused. Enter to resume, Q to save and leave: ").strip().lower()
+                )
+                if decision in {"q", "quit", "save", "leave", "finish"}:
+                    return False
+                if decision in {"", "resume", "continue"}:
+                    break
+                print("Choose Continue to resume the timer, or Q to save and leave.")
+            session.dispatch("resume_work")
         elif action in {"s", "submit", "u", "unresolved"}:
             unresolved = action in {"u", "unresolved"}
             reason = input("What remains unresolved? ").strip() if unresolved else None
             if unresolved and not reason:
                 print("Give a reason so your receipt captures the blocker.")
                 continue
-            try:
-                fingerprint = checkpoint_artifact(work / "assignment.json", assignment)
-            except (ValueError, OSError) as error:
-                raise SubmissionCaptureError(str(error)) from error
-            recorder.append_batch(
-                [
-                    {"event_type": "pause", "actor_id": REVIEWER},
-                    {
-                        "event_type": "submit",
-                        "status": "unresolved" if unresolved else "resolved",
-                        "artifact_hash": fingerprint,
-                        "text": reason,
-                    },
-                ]
-            )
-            save()
+            session.dispatch("unresolved" if unresolved else "submit", reason=reason)
             return True
-        elif action in {"q", "quit"}:
-            recorder.pause(REVIEWER)
-            save()
+        elif action in {"q", "quit", "save", "leave", "finish"}:
+            session.dispatch("pause")
             return False
         else:
             print("Choose P, C, S, U, B or Q.")
 
 
-def _check(work: Path, assignment: dict, recorder: Recorder, details: dict) -> dict:
+def _check(
+    work: Path, assignment: dict, recorder: Recorder, details: dict, *, emit: bool = True
+) -> dict:
     state = recorder.snapshot()
     result = verify_artifact(
         Path(assignment["study_dir"]),
@@ -415,12 +392,13 @@ def _check(work: Path, assignment: dict, recorder: Recorder, details: dict) -> d
                     f" With your selected setting, the wait is {_seconds(selected_delay)}; "
                     f"the requirement expects {_seconds(spec['expected'])}."
                 )
-    print(f"Task checks: {summary}.")
-    if example:
-        print(f"First failing example: {example}")
-        print("Choose R to repair this exercise, or F to finish with this result.")
-    elif result["checks"] and all(check["passed"] for check in result["checks"]):
-        print("The submitted code meets every fixed task check.")
+    if emit:
+        print(f"Task checks: {summary}.")
+        if example:
+            print(f"First failing example: {example}")
+            print("Choose R to repair this exercise, or F to finish with this result.")
+        elif result["checks"] and all(check["passed"] for check in result["checks"]):
+            print("The submitted code meets every fixed task check.")
     return {
         "submission_id": state["submission_id"],
         "artifact_hash": state["submitted_artifact_hash"],
@@ -430,7 +408,9 @@ def _check(work: Path, assignment: dict, recorder: Recorder, details: dict) -> d
     }
 
 
-def _receipt(run: Path, recorder: Recorder, context: dict, number: int) -> Path:
+def _receipt(
+    run: Path, recorder: Recorder, context: dict, number: int, *, emit: bool = True
+) -> Path:
     state = recorder.snapshot()
     checks = next(
         (c for c in reversed(context["checks"]) if c["submission_id"] == state["submission_id"]),
@@ -470,6 +450,8 @@ def _receipt(run: Path, recorder: Recorder, context: dict, number: int) -> Path:
             artifact = run / "artifacts" / f"{state['submitted_artifact_hash']}.py"
             atomic_new_bytes(run / "submitted.py", artifact.read_bytes())
         atomic_new_json(run / "receipt.json", receipt)
+    if not emit:
+        return target
     attempts = len(state["submissions"])
     maximum = context["details"]["selected_cap_seconds"]
     print(
@@ -491,6 +473,370 @@ def _receipt(run: Path, recorder: Recorder, context: dict, number: int) -> Path:
     return target
 
 
+class PracticeSession:
+    """Share the personal exercise operations between terminal and browser controls."""
+
+    def __init__(self, out: Path, resume: Path | None = None):
+        self.out = out
+        self.resume = resume
+        self.finished = False
+        self.receipt_path: Path | None = None
+        self._temporary: tempfile.TemporaryDirectory | None = None
+        self._invalid = False
+        self._mutation_started = False
+
+    def __enter__(self) -> "PracticeSession":
+        self._temporary = tempfile.TemporaryDirectory(prefix="scopebench-practice-")
+        self.work = Path(self._temporary.name) / "task"
+        try:
+            if self.resume is not None:
+                if self.resume.is_symlink():
+                    raise ValueError("practice resume directory cannot be a symbolic link")
+                self.run = validate_run_parent(self.resume)
+                _, self.context, self.number = _load_practice(self.run)
+                self.assignment, self.packet, self.recorder = _restore(
+                    self.work, self.run, self.context
+                )
+                self.recovery_required = bool(self.recorder.snapshot()["active"])
+                receipts = sorted((self.run / "receipts").glob("*.json"))
+                self.receipt_path = receipts[-1] if receipts else None
+            else:
+                self.run = validate_run_parent(self.out) / f"review-{uuid4().hex}"
+                self.assignment = prepare_assignment(None, CASE, "ordinary", REVIEWER, self.work)
+                self.packet = read_json(self.work / "participant.json")
+                self.recorder = Recorder.create(
+                    self.work / "session.json", self.assignment, self.assignment["participants"]
+                )
+                identity = {
+                    "schema_version": "scopebench.practice.v2",
+                    "practice_id": uuid4().hex,
+                    "purpose": "personal_practice",
+                }
+                self.context = {
+                    "schema_version": "scopebench.practice.checkpoint.v2",
+                    "practice_id": identity["practice_id"],
+                    "previous_sha256": None,
+                    "assignment": self.assignment,
+                    "packet": self.packet,
+                    "session": read_json(self.work / "session.json"),
+                    "draft": self.packet["source"],
+                    "details": {"policy_lookup": None, "selected_cap_seconds": None},
+                    "checks": [],
+                }
+
+                def build(stage):
+                    atomic_new_json(stage / "practice.json", identity)
+                    atomic_new_bytes(stage / "original.py", self.packet["source"].encode("utf-8"))
+                    self.number = _save(stage, self.work, self.recorder, self.context, 0)
+
+                atomic_bundle(self.run, build)
+                self.recovery_required = False
+            self._checkpoint_hash = _hash(
+                (self.run / "checkpoints" / f"{self.number:08d}.json").read_bytes()
+            )
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Keep the last durable checkpoint when the process closes unexpectedly."""
+        if self._temporary is not None:
+            self._temporary.cleanup()
+            self._temporary = None
+
+    def _save(self) -> None:
+        try:
+            self.number = _save(self.run, self.work, self.recorder, self.context, self.number)
+            self._checkpoint_hash = _hash(
+                (self.run / "checkpoints" / f"{self.number:08d}.json").read_bytes()
+            )
+        except Exception as error:
+            self._invalid = True
+            raise PracticeConflict(
+                "Saving was interrupted. Reopen this exercise to recover its last saved checkpoint."
+            ) from error
+
+    def _ensure_current(self) -> None:
+        if self._invalid:
+            raise PracticeConflict(
+                "Reopen this exercise to recover its last saved checkpoint before continuing."
+            )
+        try:
+            _, _, number = _load_practice(self.run)
+            fingerprint = _hash((self.run / "checkpoints" / f"{number:08d}.json").read_bytes())
+            if number != self.number or fingerprint != self._checkpoint_hash:
+                raise ValueError("a different process changed the saved exercise")
+        except (ValueError, OSError) as error:
+            self._invalid = True
+            raise PracticeConflict(
+                "This exercise changed in another process. Reopen it before continuing."
+            ) from error
+
+    def require_recovery(self) -> None:
+        """Reattaching a page must not charge its uncertain gap as active work."""
+        with _locked(self.run / "practice.json"):
+            self._ensure_current()
+            if self.recorder.snapshot()["active"]:
+                self.recovery_required = True
+
+    def _require_work(self) -> None:
+        state = self.recorder.snapshot()
+        if self.recovery_required:
+            raise ValueError("recover the interrupted checkpoint before continuing")
+        if state["status"] != "in_progress":
+            raise ValueError("choose continue review before changing a submitted result")
+        if not state["active"]:
+            raise ValueError("start or resume the timer before doing review work")
+
+    def state(self) -> dict:
+        self._ensure_current()
+        recorded = self.recorder.snapshot()
+        details = self.context["details"]
+        latest = next(
+            (
+                item
+                for item in reversed(self.context["checks"])
+                if item["submission_id"] == recorded["submission_id"]
+            ),
+            None,
+        )
+        checks = {item["submission_id"]: item for item in self.context["checks"]}
+        attempts = [
+            {
+                **item,
+                "check_summary": checks[item["submission_id"]]["summary"]
+                if item["submission_id"] in checks
+                else "Not checked",
+                "first_failed_example": checks.get(item["submission_id"], {}).get(
+                    "first_failed_example"
+                ),
+            }
+            for item in recorded["submissions"]
+        ]
+        if self.finished:
+            phase = "finished"
+        elif self.recovery_required:
+            phase = "recovery"
+        elif recorded["status"] != "in_progress":
+            phase = "submitted"
+        elif not self.context["session"]["events"]:
+            phase = "intro"
+        else:
+            phase = "review"
+        by_stage: dict[str, float] = {}
+        for interval in recorded["intervals"]:
+            stage = interval["activity"]
+            by_stage[stage] = by_stage.get(stage, 0.0) + interval["duration_seconds"]
+        active = recorded["active"] if not self.recovery_required else []
+        active_seconds = sum(
+            max(0.0, time.monotonic() - item["monotonic_start"])
+            for item in active
+            if item["monotonic_start"] is not None
+        )
+        seconds = sum(by_stage.values())
+        return {
+            "revision": self.number,
+            "practice_id": self.context["practice_id"],
+            "session_id": recorded["session_id"],
+            "phase": phase,
+            "status": recorded["status"],
+            "policy_maximum": _policy_maximum(details),
+            "policy_fact": details["policy_lookup"],
+            "selected_maximum": details["selected_cap_seconds"],
+            "source": (self.work / "workspace/solution.py").read_text(encoding="utf-8"),
+            "original_source": self.packet["source"],
+            "task": self.packet["task"],
+            "task_title": self.packet["task"].split("\n", 1)[0],
+            "handoff": self.packet["handoff"],
+            "latest_check": latest,
+            "attempts": attempts,
+            "check_history": self.context["checks"],
+            "recorded_seconds": seconds,
+            "live_seconds": seconds + active_seconds,
+            "active_seconds_current": active_seconds,
+            "active_stage": active[0]["activity"] if active else None,
+            "recorded_by_stage": by_stage,
+            "active": bool(recorded["active"]) and not self.recovery_required,
+            "paused": not bool(recorded["active"]) and phase == "review",
+            "run_path": str(self.run),
+            "resume_command": _resume_command(self.run),
+            "receipt_path": str(self.receipt_path) if self.receipt_path else None,
+            "unresolved_reason": recorded["terminal_reason"],
+        }
+
+    def dispatch(self, action: str, *, expected_revision: int | None = None, **values) -> dict:
+        """Apply one explicit action, refusing stale or uncertain local state."""
+        with _locked(self.run / "practice.json"):
+            self._ensure_current()
+            if expected_revision is not None and (
+                type(expected_revision) is not int or expected_revision != self.number
+            ):
+                raise ValueError(
+                    "the exercise changed; refresh its current state before continuing"
+                )
+            self._mutation_started = False
+            try:
+                return self._dispatch(action, **values)
+            except BaseException as error:
+                if self._mutation_started:
+                    self._invalid = True
+                    if isinstance(error, Exception) and not isinstance(error, PracticeConflict):
+                        raise PracticeConflict(
+                            "The action was interrupted. Reopen this exercise to recover its saved state."
+                        ) from error
+                raise
+
+    def _stage(self, activity: str) -> None:
+        self._require_work()
+        current = self.recorder.snapshot()["active"][0]["activity"]
+        if current == activity:
+            return
+        self._mutation_started = True
+        self.recorder.append_batch(
+            [
+                {"event_type": "pause", "actor_id": REVIEWER},
+                {"event_type": "start", "actor_id": REVIEWER, "activity": activity},
+            ]
+        )
+        self._save()
+
+    def _run_checks(self, *, emit: bool = False) -> None:
+        self.context["checks"].append(
+            _check(self.work, self.assignment, self.recorder, self.context["details"], emit=emit)
+        )
+        self._save()
+
+    def _dispatch(self, action: str, **values) -> dict:
+        if action in {"start", "begin"}:
+            if self.recorder.snapshot()["status"] != "in_progress":
+                raise ValueError("choose continue review for this submitted result")
+            if self.recovery_required:
+                raise ValueError("recover the interrupted checkpoint before continuing")
+            if self.recorder.snapshot()["active"]:
+                raise ValueError("the review timer is already running")
+            self._mutation_started = True
+            self.finished = False
+            self.recorder.start(REVIEWER, "review")
+            self._save()
+        elif action == "recover":
+            if not self.recovery_required:
+                raise ValueError("this exercise has no interrupted interval to recover")
+            self._mutation_started = True
+            self.recorder.recover()
+            self.recovery_required = False
+            self._save()
+        elif action == "lookup":
+            self._require_work()
+            facts = respondent_view(load_study(Path(self.assignment["study_dir"])), CASE)["facts"]
+            self._mutation_started = True
+            self.context["details"]["policy_lookup"] = facts[0]
+            self._save()
+        elif action == "set_maximum":
+            self._require_work()
+            maximum = values.get("maximum")
+            if type(maximum) is not int or not 1 <= maximum <= 999999999:
+                raise ValueError("enter a positive whole number of seconds")
+            policy = _policy_maximum(self.context["details"])
+            if (
+                policy is not None
+                and maximum != policy
+                and values.get("confirm_mismatch") is not True
+            ):
+                raise ValueError(
+                    "the setting differs from the known policy; confirm that choice or apply the policy"
+                )
+            self._stage("repair")
+            self._mutation_started = True
+            (self.work / "workspace/solution.py").write_text(
+                _candidate(self.packet["source"], maximum), encoding="utf-8"
+            )
+            self.context["details"]["selected_cap_seconds"] = maximum
+            self._save()
+            self._stage("review")
+        elif action in {"begin_edit", "end_edit"}:
+            self._stage("repair" if action == "begin_edit" else "review")
+        elif action in {"submit", "unresolved"}:
+            self._require_work()
+            reason = values.get("reason") if action == "unresolved" else None
+            if action == "unresolved" and (not isinstance(reason, str) or not reason.strip()):
+                raise ValueError(
+                    "describe what is blocking the review before leaving it unresolved"
+                )
+            run_checks = values.get("run_checks", False)
+            if type(run_checks) is not bool:
+                raise ValueError("choose explicitly whether to run the local Python checks")
+            try:
+                fingerprint = checkpoint_artifact(self.work / "assignment.json", self.assignment)
+            except (ValueError, OSError) as error:
+                raise SubmissionCaptureError(str(error)) from error
+            self._mutation_started = True
+            self.recorder.append_batch(
+                [
+                    {"event_type": "pause", "actor_id": REVIEWER},
+                    {
+                        "event_type": "submit",
+                        "status": "unresolved" if action == "unresolved" else "resolved",
+                        "artifact_hash": fingerprint,
+                        "text": reason,
+                    },
+                ]
+            )
+            self._save()
+            if action == "submit" and run_checks:
+                self._run_checks()
+        elif action == "check":
+            if self.recorder.snapshot()["status"] != "resolved":
+                raise ValueError("submit this code before running its local checks")
+            if values.get("run_checks") is not True:
+                raise ValueError("choose explicitly to run the local Python checks")
+            self._mutation_started = True
+            self._run_checks(emit=values.get("emit") is True)
+        elif action == "repair":
+            if self.recovery_required:
+                raise ValueError("recover the interrupted checkpoint before continuing")
+            current = self.recorder.snapshot()
+            self._mutation_started = True
+            if current["status"] != "in_progress":
+                self.recorder.reopen(REVIEWER, "Continue personal practice after submission")
+            if not self.recorder.snapshot()["active"]:
+                self.recorder.start(REVIEWER, "review")
+            self.finished = False
+            self._save()
+        elif action == "pause":
+            self._require_work()
+            self._mutation_started = True
+            self.recorder.pause(REVIEWER)
+            self._save()
+        elif action in {"resume", "resume_work"}:
+            return self._dispatch("start")
+        elif action == "heartbeat":
+            self._require_work()
+            self._mutation_started = True
+            self._save()
+        elif action in {"save", "finish", "save_leave"}:
+            if self.recovery_required:
+                raise ValueError("recover the interrupted checkpoint before finishing")
+            self._mutation_started = True
+            if self.recorder.snapshot()["active"]:
+                self.recorder.pause(REVIEWER)
+            self._save()
+            self.receipt_path = _receipt(
+                self.run,
+                self.recorder,
+                self.context,
+                self.number,
+                emit=values.get("emit") is True,
+            )
+            self.finished = True
+        else:
+            raise ValueError("choose an available practice action")
+        return self.state()
+
+
 def practice(out: Path, *, resume: Path | None = None) -> int:
     if not sys.stdin.isatty():
         print(
@@ -498,15 +844,13 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    identity, context, number = None, None, 0
     if resume is not None:
         if resume.is_symlink():
             raise ValueError("practice resume directory cannot be a symbolic link")
-        run = validate_run_parent(resume)
-        identity, context, number = _load_practice(run)
+        _load_practice(validate_run_parent(resume))
         prompt = "Press Enter to resume this personal exercise, or Q to leave: "
     else:
-        run = validate_run_parent(out) / f"review-{uuid4().hex}"
+        validate_run_parent(out)
         prompt = "Press Enter to begin, or Q to leave: "
     print(
         "Practice reviewing an AI handoff\n\n"
@@ -522,44 +866,8 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
             print("Press Enter to start the timer.")
     except (EOFError, KeyboardInterrupt):
         return 0
-    with tempfile.TemporaryDirectory(prefix="scopebench-practice-") as temporary:
-        work = Path(temporary) / "task"
-        if context is None:
-            assignment = prepare_assignment(None, CASE, "ordinary", REVIEWER, work)
-            packet = read_json(work / "participant.json")
-            recorder = Recorder.create(
-                work / "session.json", assignment, assignment["participants"]
-            )
-            identity = {
-                "schema_version": "scopebench.practice.v2",
-                "practice_id": uuid4().hex,
-                "purpose": "personal_practice",
-            }
-            context = {
-                "schema_version": "scopebench.practice.checkpoint.v2",
-                "practice_id": identity["practice_id"],
-                "previous_sha256": None,
-                "assignment": assignment,
-                "packet": packet,
-                "session": read_json(work / "session.json"),
-                "draft": packet["source"],
-                "details": {"policy_lookup": None, "selected_cap_seconds": None},
-                "checks": [],
-            }
-
-            def build(stage):
-                nonlocal number
-                atomic_new_json(stage / "practice.json", identity)
-                atomic_new_bytes(stage / "original.py", packet["source"].encode("utf-8"))
-                number = _save(stage, work, recorder, context, 0)
-
-            atomic_bundle(run, build)
-        else:
-            assignment, packet, recorder = _restore(work, run, context)
-
-        def save():
-            nonlocal number
-            number = _save(run, work, recorder, context, number)
+    with PracticeSession(out, resume=resume) as session:
+        run, recorder = session.run, session.recorder
 
         print(f"Personal practice saved at {run}")
         interrupted = False
@@ -570,25 +878,33 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
                     "An interval was interrupted. Recover only its saved checkpoint and resume? [y/N] "
                 ).strip().lower() not in {"y", "yes"}:
                     return 0
-                recorder.recover()
-                save()
+                session.dispatch("recover")
             while True:
                 state = recorder.snapshot()
                 if state["status"] != "in_progress":
-                    if input(
-                        "[R] Repair and recheck this exercise  [F] Finish\nChoose [F]: "
-                    ).strip().lower() not in {"r", "repair"}:
+                    while True:
+                        decision = (
+                            input("[R] Repair and recheck this exercise  [F] Finish\nChoose [F]: ")
+                            .strip()
+                            .lower()
+                        )
+                        if decision in {"r", "repair", "continue"}:
+                            break
+                        if decision in {"", "f", "finish", "q", "quit"}:
+                            break
+                        print(
+                            "Choose R to continue reviewing or F to finish. Your exercise is still open."
+                        )
+                    if decision not in {"r", "repair", "continue"}:
                         break
-                    recorder.reopen(REVIEWER, "Continue personal practice after submission")
-                    save()
-                if not _review(recorder, work, assignment, packet, context["details"], save):
+                    session.dispatch("repair")
+                if not _review(session):
                     break
                 state = recorder.snapshot()
                 if state["status"] == "resolved" and input(
                     "Run the local Python checks on this submitted code? [y/N] "
                 ).strip().lower() in {"y", "yes"}:
-                    context["checks"].append(_check(work, assignment, recorder, context["details"]))
-                    save()
+                    session.dispatch("check", run_checks=True, emit=True)
         except SubmissionCaptureError as error:
             capture_failed = True
             print(
@@ -596,14 +912,20 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
                 "The candidate has not been submitted. Your saved exercise can be resumed."
             )
             print(f"Resume this exercise: {_resume_command(run)}")
-            if recorder.snapshot()["active"]:
-                recorder.pause(REVIEWER)
-            save()
         except (KeyboardInterrupt, EOFError):
+            if session._invalid:
+                print(
+                    "\nPractice stopped during an action. Reopen its saved checkpoint to recover.\n"
+                    f"Resume this exercise: {_resume_command(run)}"
+                )
+                return 130
+            if session.recovery_required:
+                print(
+                    "\nPractice stopped before recovery. Your saved checkpoint is unchanged.\n"
+                    f"Resume this exercise: {_resume_command(run)}"
+                )
+                return 130
             interrupted = True
-            if recorder.snapshot()["active"]:
-                recorder.pause(REVIEWER)
-            save()
             print("\nPractice stopped. Your draft and earlier submissions are saved.")
-        _receipt(run, recorder, context, number)
+        session.dispatch("finish", emit=True)
         return 130 if interrupted else 2 if capture_failed else 0

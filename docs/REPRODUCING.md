@@ -46,19 +46,44 @@ no GitHub Actions run.
 
 ## Try a personal review
 
-Run `./start practice` in an interactive terminal. You receive a retry-delay
-function and its original handoff. You can consult the supplied policy, choose a
+Run `./start practice` to open the guided local browser workspace. It continues
+your latest saved personal exercise, or prepares the first exercise. Use
+`./start practice --new` to start another. You receive a retry-delay function
+and its original handoff. You can consult the supplied policy, choose a
 change and decide whether to run the fixed checks on your submission. The
 receipt covers your personal exercise. Answering time for an actual policy
 owner and independent acceptance require people in a recorded study.
 
-Practice can continue after each fixed-check result. Choose repair/recheck to
-retain the earlier submission while changing the same exercise. Its private v2
-checkpoints preserve drafts, submitted code and check results. Resume with
+The workspace shows the handoff, missing policy and current maximum together.
+Look up the policy, apply your decision, then submit it for the fixed local
+Python checks. If your choice differs from the policy, the interface explains
+an example before you confirm it. After checking, review and repair the change
+or finish and save the result. Earlier submissions stay in the review history.
+
+Pause before stepping away. Saving or finishing stops the timer and keeps the
+result visible; it does not close the page. Keep the launcher terminal open
+while using the workspace, then press Ctrl-C there when you are done. Use
+`./start practice --no-open` to open the printed local address yourself.
+
+Private v2 checkpoints preserve drafts, submitted code and check results. Resume with
 `./start practice --resume PATH_TO_EXERCISE`. Downtime requires explicit recovery
-and is excluded from work time. Earlier v1 receipts remain inspectable with their
-recorded source; they did not save a resumable draft. The terminal prints the
-latest immutable receipt under `receipts/`.
+and is excluded from work time. Reloading an active workspace also asks you to
+recover its saved checkpoint. A second page must explicitly take over before it
+can change the exercise. The visible page checkpoints active work every five
+seconds. After a connection gap of more than 15 seconds, it requires recovery
+through the last checkpoint. Closing the server during active work also keeps
+that checkpoint rather than charging the gap. This conservative recovery may
+omit work since the last checkpoint; it does not measure attention. Save or
+pause in the workspace before closing it. Earlier v1 receipts remain inspectable
+with their recorded source; they did not save a resumable draft. The result page
+shows the latest immutable receipt under `receipts/`. If the newest exercise cannot be
+safely read, the launcher keeps it and explains how to resume another or start
+separately with `--new`.
+
+For terminal prompts instead, run `./start practice --terminal`. Enter a listed
+choice at each prompt; invalid choices ask again. `Q` saves and leaves, while
+`B` pauses. Resume an existing terminal exercise with
+`./start practice --terminal --resume PATH_TO_EXERCISE`.
 
 If an older Mac run stopped at submission with “submitted artifact must be a
 file inside the prepared workspace”, update the checkout and resume the printed

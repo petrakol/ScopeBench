@@ -250,6 +250,10 @@ def test_repeat_run_reuses_local_tool_and_regular_commands_are_passed_through(ch
         ("demo", "quickstart", ["--no-open", "--out", "demo folder"]),
         ("practice", "practice", ["--out", "private practice"]),
         ("practice", "practice", ["--resume", "previous practice"]),
+        ("practice", "practice", ["--no-open", "--resume", "previous practice"]),
+        ("practice", "practice", ["--new", "--no-open"]),
+        ("practice", "practice", ["--browser", "--out", "browser practice"]),
+        ("practice", "practice", ["--terminal", "--resume", "terminal practice"]),
         ("record", "record", ["--out", "pilot folder", "--no-open"]),
         ("record", "record", ["--resume", "previous recording"]),
         (
@@ -286,7 +290,10 @@ def test_named_modes_forward_options_to_their_own_entrypoint(checkout, mode, com
     checkout.write_uv(checkout.bin / "uv")
     result = checkout.run(mode, *options)
     assert result.returncode == 0, result.stderr
-    expected = ["scopebench", "handoff", command, *options]
+    forwarded = options
+    if mode == "practice" and not ({"--browser", "--terminal"} & set(options)):
+        forwarded = ["--browser", *options]
+    expected = ["scopebench", "handoff", command, *forwarded]
     assert checkout.commands()[-1]["args"][-len(expected) :] == expected
 
 
@@ -399,7 +406,17 @@ def test_mode_help_is_available_before_setup(checkout, args):
         ("--out",),
         ("--out", ""),
         ("--",),
-        ("practice", "--no-open"),
+        ("practice", "--terminal", "--no-open"),
+        ("practice", "--no-open", "--terminal"),
+        ("practice", "--browser", "--terminal"),
+        ("practice", "--terminal", "--browser"),
+        ("practice", "--new", "--terminal"),
+        ("practice", "--terminal", "--new"),
+        ("practice", "--new", "--resume", "previous practice"),
+        ("practice", "--resume", "previous practice", "--new"),
+        ("demo", "--browser"),
+        ("demo", "--new"),
+        ("record", "--terminal"),
         ("record", "--out"),
         ("record", "--case"),
         ("practice", "--resume"),
@@ -483,4 +500,28 @@ def test_missing_checksum_tool_refuses_instead_of_skipping(checkout):
     assert "SHA-256 checker is required" in result.stderr
     assert not checkout.calls("uv")
     assert not (checkout.root / ".scopebench-tools/uv-0.13.13/uv").exists()
+    checkout.assert_clean()
+
+
+def test_practice_defaults_to_browser_and_terminal_is_explicit(checkout):
+    checkout.write_uv(checkout.bin / "uv")
+    browser = checkout.run("practice")
+    assert browser.returncode == 0, browser.stderr
+    assert checkout.commands()[-1]["args"][-4:] == [
+        "scopebench",
+        "handoff",
+        "practice",
+        "--browser",
+    ]
+    assert "guided review workspace" in browser.stdout
+
+    terminal = checkout.run("practice", "--terminal")
+    assert terminal.returncode == 0, terminal.stderr
+    assert checkout.commands()[-1]["args"][-4:] == [
+        "scopebench",
+        "handoff",
+        "practice",
+        "--terminal",
+    ]
+    assert "Starting your terminal review" in terminal.stdout
     checkout.assert_clean()

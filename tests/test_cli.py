@@ -32,6 +32,50 @@ def test_handoff_help_is_forwarded(capsys):
     assert "prepare" in output and "replay" in output and "quickstart" in output
 
 
+def test_practice_browser_options_reach_workspace(tmp_path, monkeypatch):
+    from scopebench.handoffs import practice_browser
+
+    calls = []
+    monkeypatch.setattr(
+        practice_browser, "browser_practice", lambda *a, **kw: calls.append((a, kw)) or 0
+    )
+    assert (
+        main(["handoff", "practice", "--browser", "--new", "--no-open", "--out", str(tmp_path)])
+        == 0
+    )
+    assert calls == [((tmp_path,), {"resume": None, "open_browser": False, "start_new": True})]
+
+
+@pytest.mark.parametrize("option", ["--no-open", "--new"])
+def test_practice_browser_only_options_fail_before_creating_work(tmp_path, capsys, option):
+    out = tmp_path / "absent"
+    with pytest.raises(SystemExit) as result:
+        main(["handoff", "practice", "--terminal", option, "--out", str(out)])
+    assert result.value.code == 2
+    assert "add --browser" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_practice_new_and_resume_fail_before_creating_work(tmp_path, capsys):
+    with pytest.raises(SystemExit) as result:
+        main(["handoff", "practice", "--browser", "--new", "--resume", str(tmp_path / "absent")])
+    assert result.value.code == 2
+    assert "choose a fresh exercise" in capsys.readouterr().err
+
+
+def test_installed_demo_points_to_browser_practice(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    run = introduction.quickstart(tmp_path / "demo", open_browser=False)
+    output = capsys.readouterr().out
+    command = next(
+        line.removeprefix("Try a review yourself: ")
+        for line in output.splitlines()
+        if line.startswith("Try a review yourself: ")
+    )
+    assert shlex.split(command)[-2:] == ["practice", "--browser"]
+    assert "guided review workspace in your browser" in (run / "index.html").read_text()
+
+
 def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, capsys, monkeypatch):
     def forbidden_browser(*args, **kwargs):
         pytest.fail("--no-open must not launch a browser")
