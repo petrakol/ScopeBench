@@ -275,6 +275,57 @@ def test_workspace_cannot_escape_through_symlink(tmp_path):
         create_app(directory / "assignment.json")
 
 
+def test_aliased_assignment_ancestor_can_capture_and_resume_submissions(tmp_path):
+    actual = tmp_path / "private" / "var"
+    actual.mkdir(parents=True)
+    alias = tmp_path / "var"
+    alias.symlink_to(actual, target_is_directory=True)
+    directory = alias / "prepared"
+    assignment = prepare_assignment(None, "retry_cap", "ordinary", "reviewer", directory)
+    source = directory / "workspace/solution.py"
+    source.write_text(source.read_text().replace("return 2 ** (attempt - 1)", "return 1"))
+    recorder = Recorder.create(directory / "session.json", assignment, assignment["participants"])
+    recorder.start("reviewer", "review")
+    recorder.pause("reviewer")
+    first = web.checkpoint_artifact(directory / "assignment.json", assignment)
+    recorder.submit("resolved", first)
+    original = web.submitted_artifact(directory / "assignment.json", assignment, first).read_bytes()
+
+    resumed = Recorder(directory / "session.json", assignment)
+    resumed.reopen("reviewer", "Repair the submitted retry cap")
+    resumed.start("reviewer", "repair")
+    source.write_text(source.read_text().replace("return 1", "return min(2 ** (attempt - 1), 30)"))
+    resumed.pause("reviewer")
+    second = web.checkpoint_artifact(directory / "assignment.json", assignment)
+    resumed.submit("resolved", second)
+
+    assert first != second
+    assert len(resumed.snapshot()["submissions"]) == 2
+    assert (
+        web.submitted_artifact(directory / "assignment.json", assignment, first).read_bytes()
+        == original
+    )
+    assert web.artifact_path(directory / "assignment.json", assignment) == source.resolve()
+
+
+@pytest.mark.parametrize("kind", ["file", "directory"])
+def test_nested_workspace_symlink_is_refused_even_inside_same_assignment(tmp_path, kind):
+    directory = prepared(tmp_path)
+    assignment = json.loads((directory / "assignment.json").read_text())
+    workspace = directory / "workspace"
+    if kind == "file":
+        (workspace / "linked.py").symlink_to(workspace / "solution.py")
+        assignment["artifact_path"] = "workspace/linked.py"
+    else:
+        actual = workspace / "actual"
+        actual.mkdir()
+        shutil.copyfile(workspace / "solution.py", actual / "solution.py")
+        (workspace / "linked").symlink_to(actual, target_is_directory=True)
+        assignment["artifact_path"] = "workspace/linked/solution.py"
+    with pytest.raises(ValueError, match="inside the prepared workspace"):
+        web.artifact_path(directory / "assignment.json", assignment)
+
+
 def test_offline_demo_is_fixture_only_and_replays_immutable_records(tmp_path):
     out = tmp_path / "demo"
     demo(out)

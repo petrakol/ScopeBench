@@ -60,6 +60,13 @@ and is excluded from work time. Earlier v1 receipts remain inspectable with thei
 recorded source; they did not save a resumable draft. The terminal prints the
 latest immutable receipt under `receipts/`.
 
+If an older Mac run stopped at submission with “submitted artifact must be a
+file inside the prepared workspace”, update the checkout and resume the printed
+personal exercise directory. A macOS temporary-path alias caused the earlier
+workspace check to reject the file. The saved v2 draft is retained. Confirm
+checkpoint recovery when prompted; the gap since the stopped process stays
+outside recorded work.
+
 ## Record a participant session
 
 Run `./start record` in an interactive terminal with the participant. It sets

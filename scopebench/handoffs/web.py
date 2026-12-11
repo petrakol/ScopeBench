@@ -30,15 +30,20 @@ def artifact_path(assignment_path: Path, assignment: dict) -> Path:
     """Only a regular prepared workspace file can be read or submitted."""
     relative = Path(assignment["artifact_path"])
     workspace = _workspace_root(assignment_path)
+    root = assignment_path.parent.resolve()
     if relative.is_absolute() or any(part in {".", ".."} for part in relative.parts):
         raise ValueError("artifact_path must be a relative prepared workspace path")
-    unresolved = assignment_path.parent / relative
+    # macOS temp paths can reach the same prepared root through /var and
+    # /private/var. Only links within that root redefine the artifact boundary.
+    unresolved = root / relative
     path = unresolved.resolve()
     if (
         unresolved.is_symlink()
         or not path.is_relative_to(workspace)
         or any(
-            parent.is_symlink() for parent in unresolved.parents if parent != assignment_path.parent
+            parent.is_symlink()
+            for parent in unresolved.parents
+            if parent != root and parent.is_relative_to(root)
         )
     ):
         raise ValueError("submitted artifact must be a file inside the prepared workspace")
