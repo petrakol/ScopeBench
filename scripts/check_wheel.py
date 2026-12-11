@@ -207,6 +207,20 @@ def check_wheel(wheel: Path) -> None:
         run([str(python), "-c", SMOKE], cwd=root, env=env)
         for arguments in (["--help"], ["handoff", "--help"], ["handoff", "validate-study"]):
             run([str(command), *arguments], cwd=root, env=env)
+        # Resolve the new command modules in the clean installed environment.
+        for mode, answer, expected in (("practice", "", 2), ("record", "n\n", 0)):
+            destination = root / f"unstarted-{mode}"
+            result = subprocess.run(
+                [str(command), "handoff", mode, "--out", str(destination)],
+                input=answer,
+                text=True,
+                cwd=root,
+                env=env,
+                capture_output=True,
+                timeout=15,
+            )
+            assert result.returncode == expected, (mode, result.stdout, result.stderr)
+            assert not destination.exists()
         work = root / "work"
         run(
             [

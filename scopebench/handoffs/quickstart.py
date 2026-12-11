@@ -13,10 +13,11 @@ from pathlib import Path
 from string import Template
 from uuid import uuid4
 
-from .storage import atomic_bundle
+from .storage import atomic_bundle, is_report_directory, validate_run_parent
+from .study import load_study, participant_view
 
 
-def _open_preview(preview: Path) -> bool:
+def open_local(target: Path | str) -> bool:
     """Use a bounded OS opener; browser availability never blocks the demo."""
     opener = {"Darwin": "open", "Linux": "xdg-open"}.get(platform.system())
     if opener is None:
@@ -24,7 +25,7 @@ def _open_preview(preview: Path) -> bool:
     try:
         return (
             subprocess.run(
-                [opener, str(preview)],
+                [opener, str(target)],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=5,
@@ -36,32 +37,50 @@ def _open_preview(preview: Path) -> bool:
         return False
 
 
-def render_preview(report: dict, replay_command: str) -> str:
-    """Present actual fixture accounting without implying observed performance."""
-    conditions = report["conditions"]
-    effort = [condition["total_active_human_minutes"] for condition in conditions]
-    total = "Unknown" if any(value is None for value in effort) else f"{sum(effort):g} min"
+def _duration(seconds: float) -> str:
+    minutes, remainder = divmod(seconds, 60)
+    return f"{int(minutes)}m {remainder:g}s" if minutes else f"{remainder:g}s"
+
+
+def _takeaway(report: dict) -> str:
+    # The demo contains one handoff condition. Keep lower bounds and total distinct.
+    (condition,) = report["conditions"]
+    completed = sum(
+        row["observed_operational_seconds_lower_bound"]
+        for row in report["attempts"]
+        if row["verified_success"]
+    )
+    recorded = condition["observed_operational_seconds_lower_bound"]
+    return (
+        f"Counting only completed reviews gives {_duration(completed)}. "
+        f"Including unfinished reviews brings recorded work to {_duration(recorded)}."
+    )
+
+
+def render_preview(report: dict, packet: dict, replay_command: str, practice_command: str) -> str:
+    """Present the saved fixture counts with the handoff the reviewer received."""
+    (condition,) = report["conditions"]
     rows = []
     for index, row in enumerate(report["attempts"], 1):
-        complete = row["verified_success"]
-        status = "Fixture completion" if complete else str(row["status"]).replace("_", " ").title()
-        quality = "Fixture check passed" if complete else "Unknown"
-        timing = "Recorded (invented)" if row["timing_complete"] else "Unknown"
+        seconds = row["observed_operational_seconds_lower_bound"]
+        duration = "Unknown" if seconds is None else _duration(seconds)
+        status = "Fixture completion" if row["verified_success"] else row["status"].title()
         rows.append(
-            "<tr>"
-            f'<th scope="row">{index}</th>'
-            f"<td><code>{escape(str(row['case_id']))}</code></td>"
-            f'<td><span class="status {"complete" if complete else "unknown"}">{escape(status)}</span></td>'
-            f"<td>{quality}</td><td>{timing}</td></tr>"
+            f'<tr><th scope="row">{index}</th><td>{escape(status)}</td><td>{duration}</td></tr>'
         )
+    total = condition["total_active_human_minutes"]
     values = {
-        "assigned": escape(str(report["assigned_attempts"])),
-        "completed": str(sum(c["verified_completions"] for c in conditions)),
-        "unresolved": str(sum(c["unresolved"] for c in conditions)),
-        "missing": str(sum(c["missing_sessions"] for c in conditions)),
-        "effort": escape(total),
+        "takeaway": escape(_takeaway(report)),
+        "missing": str(condition["missing_sessions"]),
+        "effort": "Unknown" if total is None else _duration(total * 60),
+        "preparation": _duration(condition["by_activity_seconds"].get("preparation", 0)),
+        "review": _duration(condition["by_activity_seconds"].get("review", 0)),
+        "task": escape(packet["task"]),
+        "handoff": escape(packet["handoff"]),
+        "source": escape(packet["source"].rstrip()),
         "rows": "\n".join(rows),
         "replay": escape(replay_command),
+        "practice": escape(practice_command),
     }
     return Template(
         Path(__file__).with_name("preview.html").read_text(encoding="utf-8")
@@ -72,38 +91,48 @@ def quickstart(out: Path, *, open_browser: bool = True) -> Path:
     """Save a unique, complete demo and preview; never replace an earlier run."""
     from .cli import demo, replay_report
 
-    out = out.expanduser().resolve()
+    default_parent = Path(".scopebench-runs/demo").absolute()
+    out = out.expanduser().absolute()
+    # The original demo command used the default parent as the bundle itself.
+    if out == default_parent and is_report_directory(out):
+        out = out.with_name("demo-runs")
+    out = validate_run_parent(out)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     run = out / f"{stamp}-{uuid4().hex[:8]}"
-    replay_args = [
-        sys.executable,
-        "-m",
-        "scopebench.cli",
-        "handoff",
-        "replay",
-        str(run / "evidence"),
-    ]
-    replay_command = (
-        subprocess.list2cmdline(replay_args) if os.name == "nt" else shlex.join(replay_args)
+    cli = [sys.executable, "-m", "scopebench.cli", "handoff"]
+    join_args = subprocess.list2cmdline if os.name == "nt" else shlex.join
+    replay_command = join_args([*cli, "replay", str(run / "evidence")])
+    checkout = Path(__file__).resolve().parents[2]
+    practice_command = (
+        "./start practice"
+        if Path.cwd() == checkout and (checkout / "start").is_file() and os.name != "nt"
+        else join_args([*cli, "practice"])
     )
 
-    def build(stage: Path) -> None:
+    def build(stage: Path) -> str:
         demo(stage / "evidence")
         report = replay_report(stage / "evidence")
-        (stage / "index.html").write_text(render_preview(report, replay_command), encoding="utf-8")
+        first = report["attempts"][0]
+        packet = participant_view(load_study(), first["case_id"], first["condition_id"])
+        preview_html = render_preview(report, packet, replay_command, practice_command)
+        (stage / "index.html").write_text(preview_html, encoding="utf-8")
         # The nested atomic evidence publication leaves a cooperative lock next
         # to its target. It is not part of this read-only demonstration package.
         (stage / ".scopebench-evidence.publish.lock").unlink(missing_ok=True)
+        return _takeaway(report)
 
-    atomic_bundle(run, build)
+    takeaway = atomic_bundle(run, build)
     preview = run / "index.html"
     print("Demo ready. Saved evidence reproduced exactly.")
     print("Synthetic demonstration: no human observations or model runs.")
+    print(takeaway)
+    print("The missing session leaves total effort unknown.")
+    print(f"Try a review yourself: {practice_command}")
     print(f"Preview: {preview}")
     print(f"Evidence: {run / 'evidence'}")
     print(f"Replay this evidence: {replay_command}")
     if open_browser:
-        if not _open_preview(preview):
+        if not open_local(preview):
             print("Browser did not open. Open the preview file above in your browser.")
     else:
         print("Open the preview file above in your browser when ready.")

@@ -36,7 +36,7 @@ def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, cap
     def forbidden_browser(*args, **kwargs):
         pytest.fail("--no-open must not launch a browser")
 
-    monkeypatch.setattr(introduction, "_open_preview", forbidden_browser)
+    monkeypatch.setattr(introduction, "open_local", forbidden_browser)
     out = tmp_path / "démonstration with spaces"
     out.mkdir()
     (out / "previous-work.txt").write_text("keep this")
@@ -64,8 +64,17 @@ def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, cap
         assert condition["unresolved"] == 1 and condition["missing_sessions"] == 1
         assert condition["total_active_human_minutes"] is None
         html = preview.read_text(encoding="utf-8")
-        assert "Synthetic demonstration. These are not human study results." in html
-        assert '<span class="value">Unknown</span>' in html
+        assert "Synthetic records" in html
+        assert "Total effort across all assignments: Unknown." in html
+        takeaway = (
+            "Counting only completed reviews gives 2m 20s. "
+            "Including unfinished reviews brings recorded work to 4m 40s."
+        )
+        assert takeaway in html and takeaway in output
+        assert "preparation took 40s and review took 4m 0s" in html
+        assert "Implemented the clamp and checked a middle value" in html
+        assert "return min(max(value, lower), upper)" in html
+        assert "Try a review yourself:" in output
         assert 'href="evidence/report.md"' in html and "Fixture completion" in html
         replay_line = next(
             line.removeprefix("Replay this evidence: ")
@@ -86,6 +95,26 @@ def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, cap
     }
 
 
+def test_quickstart_preserves_legacy_demo_bundle(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    legacy = Path(".scopebench-runs/demo")
+    cli.demo(legacy)
+    original = {p.relative_to(legacy): p.read_bytes() for p in legacy.rglob("*") if p.is_file()}
+    fresh = introduction.quickstart(legacy, open_browser=False)
+    assert fresh.parent == legacy.resolve().with_name("demo-runs")
+    cli.replay_report(fresh / "evidence")
+    alias = tmp_path / "saved-inputs"
+    alias.symlink_to(legacy.resolve() / "inputs", target_is_directory=True)
+    for destination in (legacy / "inputs" / "new", alias / "new"):
+        with pytest.raises(ValueError, match="output is inside a saved report"):
+            introduction.quickstart(destination, open_browser=False)
+    assert not (legacy / "inputs" / "new").exists()
+    assert original == {
+        p.relative_to(legacy): p.read_bytes() for p in legacy.rglob("*") if p.is_file()
+    }
+    cli.replay_report(legacy)
+
+
 @pytest.mark.parametrize("result", [True, False])
 def test_quickstart_opens_local_preview_or_gives_recovery(tmp_path, capsys, monkeypatch, result):
     previews = []
@@ -94,7 +123,7 @@ def test_quickstart_opens_local_preview_or_gives_recovery(tmp_path, capsys, monk
         previews.append(preview)
         return result
 
-    monkeypatch.setattr(introduction, "_open_preview", opener)
+    monkeypatch.setattr(introduction, "open_local", opener)
     run = introduction.quickstart(tmp_path)
     assert previews == [run / "index.html"]
     assert ("Browser did not open." in capsys.readouterr().out) is (result is not True)
@@ -119,7 +148,7 @@ def test_preview_opener_is_bounded_and_fails_nonfatally(
     monkeypatch.setattr(introduction.platform, "system", lambda: system)
     monkeypatch.setattr(introduction.subprocess, "run", run)
     preview = tmp_path / "démonstration with spaces.html"
-    assert introduction._open_preview(preview) is (result == 0)
+    assert introduction.open_local(preview) is (result == 0)
     assert calls == [
         (
             [opener, str(preview)],
@@ -130,7 +159,7 @@ def test_preview_opener_is_bounded_and_fails_nonfatally(
 
 def test_preview_without_supported_opener_keeps_manual_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(introduction.platform, "system", lambda: "unsupported")
-    assert introduction._open_preview(tmp_path / "index.html") is False
+    assert introduction.open_local(tmp_path / "index.html") is False
 
 
 def test_quickstart_preview_failure_does_not_publish_partial_run(tmp_path, monkeypatch):
@@ -146,12 +175,22 @@ def test_quickstart_preview_failure_does_not_publish_partial_run(tmp_path, monke
 
 def test_demo_preview_escapes_report_fields_and_command(tmp_path):
     report = cli.demo(tmp_path / "evidence")
-    report["attempts"][0]["case_id"] = '<script>alert("case")</script>'
     report["attempts"][1]["status"] = '<img src=x onerror="status">'
-    preview = introduction.render_preview(report, 'python "<artifact>" && exit')
+    packet = {
+        "task": "Task",
+        "handoff": "<b>authored</b>",
+        "source": '<script>alert("case")</script>',
+    }
+    preview = introduction.render_preview(report, packet, 'python "<artifact>" && exit', "practice")
     assert "<script>" not in preview and "<img src=x" not in preview
     assert "&lt;script&gt;alert(&quot;case&quot;)&lt;/script&gt;" in preview
+    assert "&lt;b&gt;authored&lt;/b&gt;" in preview
     assert "python &quot;&lt;artifact&gt;&quot; &amp;&amp; exit" in preview
+    # The lesson must follow the actual replay when a fixture's time changes.
+    report["attempts"][0]["observed_operational_seconds_lower_bound"] = 65
+    report["conditions"][0]["observed_operational_seconds_lower_bound"] = 205
+    assert "completed reviews gives 1m 5s" in introduction._takeaway(report)
+    assert "recorded work to 3m 25s" in introduction._takeaway(report)
 
 
 def test_unknown_command_is_rejected():

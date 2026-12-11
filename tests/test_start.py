@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UV_VERSION = "uv 0.13.13 (fixture-platform)"
 
 UV_STUB = """#!{python} -I
-import json, os, sys
+import json, os, signal, sys
 with open(os.environ["TEST_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({{"tool": "uv", "args": sys.argv[1:], "cwd": os.getcwd(),
         "env": {{key: os.environ.get(key) for key in (
@@ -27,6 +27,10 @@ elif os.environ.get("TEST_UV_FAIL") == sys.argv[1]:
     print("fixture setup failure", file=sys.stderr)
     sys.exit(7)
 elif sys.argv[1] == "run":
+    if os.environ.get("TEST_CLOSE_RECORDING"):
+        # A terminal sends Ctrl-C to its foreground process group.
+        signal.signal(signal.SIGINT, lambda signum, frame: print("Recording saved"))
+        os.killpg(os.getpgrp(), signal.SIGINT)
     sys.exit(int(os.environ.get("TEST_COMMAND_EXIT", "0")))
 """
 
@@ -93,7 +97,7 @@ class Checkout:
     def write_uv(self, path, version=UV_VERSION):
         self.write(path, UV_STUB.format(python=sys.executable, version=version))
 
-    def run(self, *args, cwd=None):
+    def run(self, *args, cwd=None, start_new_session=False):
         return subprocess.run(
             [str(self.root / "start"), *args],
             cwd=cwd or self.root,
@@ -101,6 +105,7 @@ class Checkout:
             capture_output=True,
             text=True,
             timeout=10,
+            start_new_session=start_new_session,
         )
 
     def calls(self, tool=None):
@@ -217,6 +222,22 @@ def test_repeat_run_reuses_local_tool_and_regular_commands_are_passed_through(ch
     checkout.assert_clean()
 
 
+@pytest.mark.parametrize(
+    "mode,command,options",
+    [
+        ("demo", "quickstart", ["--no-open", "--out", "demo folder"]),
+        ("practice", "practice", ["--out", "private practice"]),
+        ("record", "record", ["--out", "pilot folder", "--no-open"]),
+    ],
+)
+def test_named_modes_forward_options_to_their_own_entrypoint(checkout, mode, command, options):
+    checkout.write_uv(checkout.bin / "uv")
+    result = checkout.run(mode, *options)
+    assert result.returncode == 0, result.stderr
+    expected = ["scopebench", "handoff", command, *options]
+    assert checkout.commands()[-1]["args"][-len(expected) :] == expected
+
+
 @pytest.mark.parametrize("version,downloads", [(UV_VERSION, 0), ("uv 0.12.0", 2)])
 def test_path_uv_is_reused_only_at_the_pinned_version(checkout, version, downloads):
     checkout.write_uv(checkout.bin / "uv", version)
@@ -296,17 +317,37 @@ def test_prerequisite_failure_has_one_recovery_and_does_not_run_tools(checkout, 
     assert list(checkout.home.iterdir()) == [checkout.profile]
 
 
-@pytest.mark.parametrize("args", [("--help",), ("--unknown",), ("--out",), ("--out", ""), ("--",)])
-def test_help_and_invalid_arguments_do_not_bootstrap(checkout, args):
+@pytest.mark.parametrize(
+    "args", [("--help",), ("demo", "-h"), ("practice", "--help"), ("record", "-h")]
+)
+def test_mode_help_is_available_before_setup(checkout, args):
     result = checkout.run(*args)
-    assert result.returncode == (0 if args == ("--help",) else 1)
+    assert result.returncode == 0
+    assert all(
+        text in result.stdout
+        for text in ("demo", "practice", "record", "-- <scopebench arguments>")
+    )
     assert not checkout.calls()
     assert not (checkout.root / ".scopebench-tools").exists()
-    assert (
-        "-- <scopebench arguments>" in result.stdout
-        if args == ("--help",)
-        else "Next step:" in result.stderr
-    )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--unknown",),
+        ("--out",),
+        ("--out", ""),
+        ("--",),
+        ("practice", "--no-open"),
+        ("record", "--out"),
+    ],
+)
+def test_invalid_arguments_do_not_bootstrap(checkout, args):
+    result = checkout.run(*args)
+    assert result.returncode == 1
+    assert "Next step:" in result.stderr
+    assert not checkout.calls()
+    assert not (checkout.root / ".scopebench-tools").exists()
 
 
 def test_signal_cleans_only_owned_temporary_files(checkout):
@@ -328,4 +369,12 @@ def test_scopebench_failure_exit_status_is_preserved(checkout):
     assert result.returncode == 4
     assert len(checkout.commands()) == 3
     assert "ScopeBench stopped" not in result.stderr
+
+
+def test_record_handles_terminal_interrupt_after_setup(checkout):
+    checkout.env["TEST_CLOSE_RECORDING"] = "1"
+    result = checkout.run("record", start_new_session=True)
+    assert result.returncode == 0, result.stderr
+    assert "Recording saved" in result.stdout
+    assert "interrupted" not in result.stderr
     checkout.assert_clean()
