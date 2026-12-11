@@ -39,14 +39,31 @@ git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start
 | What would you like to do? | Command | What you get |
 |---|---|---|
 | See how the accounting works | `./start demo` | A worked example, a readable local report and the evidence to replay it. `./start` opens the same demo. |
-| Try a review yourself | `./start practice` | A guided terminal exercise. Inspect a retry-delay change, consult the supplied policy, choose a repair or leave it unresolved, and see a receipt for your work. |
+| Try a review yourself | `./start practice` | A guided local browser workspace. Continue your saved review, inspect the policy and change, run checks, and compare attempts and recorded effort. |
 | Record a session with a participant | `./start record` | A local browser recorder for a pagination review. The participant chooses a pseudonym before recording. On exit, inspect the saved report and follow-up instructions. |
 
 On macOS or Linux, first setup needs Git, `curl` and internet access to install
 the pinned tools and dependencies. All three experiences run locally without a
 model API key. Use `./start demo --no-open` for terminal output only and
-`./start --help` for options. Runs get fresh folders under `.scopebench-runs/`.
+`./start --help` for options. New runs get fresh folders under `.scopebench-runs/`;
+practice continues saved work unless you choose `--new`.
 [Setup recovery and recording guide](docs/REPRODUCING.md)
+
+## Guided practice
+
+`./start practice` opens a local browser workspace and continues your latest
+saved personal exercise. Its labeled controls guide policy lookup, review,
+checking and repair. An unfinished result remains available to continue. Saving
+or finishing shows the result in the workspace.
+
+```bash
+./start practice --new
+./start practice --resume PATH_TO_EXERCISE
+```
+
+Use `--no-open` to open the printed local address yourself. Keep the launcher
+terminal open while using the workspace. The terminal interface is available
+with `./start practice --terminal`.
 
 ## Continue to an assessed result
 
@@ -64,12 +81,6 @@ The finish command offers ordinary verification and a guided assessor audit.
 Verification records the operator’s work. An assessor supplies their own findings
 against the exact captured code. Each new snapshot keeps the earlier evidence
 and opens a readable summary of work, assessment and missing information.
-
-Interrupted personal exercises can also be resumed:
-
-```bash
-./start practice --resume PATH_TO_EXERCISE
-```
 
 The [pilot guide](docs/PILOT.md) provides the new request-retry task pack and
 measurement worksheet. Its tasks are authored pilot material awaiting a

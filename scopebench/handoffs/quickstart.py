@@ -106,7 +106,7 @@ def quickstart(out: Path, *, open_browser: bool = True) -> Path:
     practice_command = (
         "./start practice"
         if Path.cwd() == checkout and (checkout / "start").is_file() and os.name != "nt"
-        else join_args([*cli, "practice"])
+        else join_args([*cli, "practice", "--browser"])
     )
 
     def build(stage: Path) -> str:

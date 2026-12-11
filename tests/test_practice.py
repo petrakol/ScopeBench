@@ -356,3 +356,288 @@ def test_policy_warning_uses_a_retry_where_the_choices_differ(
         f"attempt {attempt} must wait {expected}; the setting you entered would wait {selected}"
         in capsys.readouterr().out
     )
+
+
+def test_invalid_finish_choice_keeps_terminal_review_open(tmp_path, monkeypatch, capsys):
+    assert (
+        exercise(
+            monkeypatch,
+            tmp_path,
+            "",
+            "policy",
+            "change",
+            "1",
+            "apply",
+            "unresolved",
+            "a",
+            "a",
+            "repair",
+            "submit",
+            "yes",
+            "finish",
+        )
+        == 0
+    )
+    data, _ = receipt(tmp_path)
+    assert "Your exercise is still open" in capsys.readouterr().out
+    assert [attempt["status"] for attempt in data["submissions"]] == ["unresolved", "resolved"]
+    assert data["submissions"][0]["reason"] == "a"
+    assert data["fixed_checks"] == "6 of 6 passed"
+
+
+def test_shared_session_keeps_checks_attempts_and_receipts_bound(tmp_path, capsys):
+    with practice.PracticeSession(tmp_path) as session:
+        initial = session.state()
+        assert initial["phase"] == "intro" and not initial["active"]
+        assert initial["recorded_seconds"] == initial["live_seconds"] == 0
+        assert session.context["session"]["events"] == []
+        with pytest.raises(ValueError, match="start or resume"):
+            session.dispatch("lookup")
+        assert session.state()["revision"] == initial["revision"]
+        session.dispatch("start", expected_revision=initial["revision"])
+        state = session.dispatch("lookup")
+        assert state["policy_maximum"] == 30
+        with pytest.raises(ValueError, match="confirm that choice"):
+            session.dispatch("set_maximum", maximum=1)
+        assert session.state()["revision"] == state["revision"]
+        session.dispatch("set_maximum", maximum=1, confirm_mismatch=True)
+        first = session.dispatch("submit", run_checks=True)
+        assert first["phase"] == "submitted" and first["status"] == "resolved"
+        assert first["latest_check"]["first_failed_example"]
+        first_attempt = first["attempts"][0]
+        artifact = session.run / "artifacts" / f"{first_attempt['artifact_hash']}.py"
+        original_bytes = artifact.read_bytes()
+        session.dispatch("repair")
+        session.dispatch("set_maximum", maximum=30)
+        second = session.dispatch("submit", run_checks=True)
+        assert second["latest_check"]["summary"] == "6 of 6 passed"
+        assert len(second["attempts"]) == 2
+        assert second["attempts"][0] == first_attempt
+        assert artifact.read_bytes() == original_bytes
+        finished = session.dispatch("finish", expected_revision=second["revision"])
+        assert finished["phase"] == "finished" and finished["status"] == "resolved"
+        assert finished["revision"] > second["revision"]
+        data = json.loads(Path(finished["receipt_path"]).read_text())
+        assert data["human_assessment"] == "unassessed" and data["team_effort_seconds"] is None
+        assert len(data["submissions"]) == len(data["check_history"]) == 2
+        assert finished["recorded_seconds"] == data["reviewer_seconds"]
+        assert sum(finished["recorded_by_stage"].values()) == data["reviewer_seconds"]
+        assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("maximum", [True, 0, -1, 1000000000, "30", 1.5])
+def test_shared_session_rejects_invalid_settings_without_mutation(tmp_path, maximum):
+    with practice.PracticeSession(tmp_path) as session:
+        before = session.dispatch("start")
+        with pytest.raises(ValueError, match="positive whole number"):
+            session.dispatch("set_maximum", maximum=maximum)
+        after = session.state()
+        assert (after["revision"], after["source"]) == (before["revision"], before["source"])
+        session.dispatch("save")
+
+
+def test_shared_session_uses_explicit_checks_and_valid_unresolved_reasons(tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("checks must require an explicit submit opt-in")
+
+    monkeypatch.setattr(practice, "verify_artifact", forbidden)
+    with practice.PracticeSession(tmp_path) as session:
+        before = session.dispatch("begin")
+        with pytest.raises(ValueError, match="blocking the review"):
+            session.dispatch("unresolved", reason=" ")
+        with pytest.raises(ValueError, match="explicitly whether"):
+            session.dispatch("submit", run_checks="yes")
+        assert session.state()["revision"] == before["revision"]
+        unresolved = session.dispatch("unresolved", reason="need a decision", run_checks=True)
+        assert unresolved["attempts"][0]["reason"] == "need a decision"
+        assert unresolved["latest_check"] is None
+        session.dispatch("repair")
+        submitted = session.dispatch("submit")
+        assert submitted["latest_check"] is None
+        assert len(submitted["attempts"]) == 2
+        session.dispatch("finish")
+
+
+def test_shared_session_refuses_stale_tabs_before_changing_work(tmp_path):
+    with practice.PracticeSession(tmp_path) as session:
+        initial = session.state()
+        session.dispatch("start", expected_revision=initial["revision"])
+        before = session.state()
+        raw = session.recorder.path.read_bytes()
+        with pytest.raises(ValueError, match="refresh"):
+            session.dispatch("lookup", expected_revision=initial["revision"])
+        assert session.recorder.path.read_bytes() == raw
+        assert session.state()["revision"] == before["revision"]
+        session.dispatch("pause")
+        paused = session.state()
+        finished = session.dispatch("finish", expected_revision=paused["revision"])
+        with pytest.raises(ValueError, match="refresh"):
+            session.dispatch("repair", expected_revision=paused["revision"])
+        assert session.state()["revision"] == finished["revision"]
+
+
+def test_shared_session_rejects_other_process_changes_before_mutating(tmp_path):
+    with practice.PracticeSession(tmp_path) as first:
+        with practice.PracticeSession(tmp_path, resume=first.run) as second:
+            untouched = second.recorder.path.read_bytes()
+            first.dispatch("start")
+            with pytest.raises(practice.PracticeConflict, match="another process"):
+                second.dispatch("start")
+            assert second.recorder.path.read_bytes() == untouched
+            with pytest.raises(practice.PracticeConflict, match="Reopen"):
+                second.state()
+        first.dispatch("save")
+
+
+def test_shared_session_checkpoint_failure_requires_reopen(tmp_path, monkeypatch):
+    with practice.PracticeSession(tmp_path) as session:
+        run = session.run
+        before = session.state()["revision"]
+        writer = practice.atomic_new_json
+
+        def fail_checkpoint(path, value):
+            if path.parent.name == "checkpoints":
+                raise OSError("disk unavailable")
+            return writer(path, value)
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(practice, "atomic_new_json", fail_checkpoint)
+            with pytest.raises(practice.PracticeConflict, match="Saving was interrupted"):
+                session.dispatch("start")
+        with pytest.raises(practice.PracticeConflict, match="Reopen"):
+            session.state()
+        assert len(list((run / "checkpoints").glob("*.json"))) == before
+    with practice.PracticeSession(tmp_path, resume=run) as reopened:
+        assert reopened.state()["phase"] == "intro"
+        assert not reopened.state()["active"]
+        reopened.dispatch("start")
+        reopened.dispatch("save")
+
+
+def test_shared_session_recovery_and_pause_exclude_uncertain_downtime(tmp_path, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(practice.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(practice.time, "time", lambda: now[0])
+    with practice.PracticeSession(tmp_path) as session:
+        session.dispatch("start")
+        now[0] += 5
+        running = session.state()
+        assert running["live_seconds"] == 5 and running["recorded_seconds"] == 0
+        session.dispatch("heartbeat")
+        checkpoints = len(list((session.run / "checkpoints").glob("*.json")))
+        now[0] += 100
+        session.require_recovery()
+        assert session.state()["phase"] == "recovery" and not session.state()["active"]
+        assert len(list((session.run / "checkpoints").glob("*.json"))) == checkpoints
+        with pytest.raises(ValueError, match="recover"):
+            session.dispatch("submit")
+        recovered = session.dispatch("recover")
+        assert recovered["recorded_seconds"] == 5
+        session.dispatch("resume_work")
+        now[0] += 3
+        paused = session.dispatch("pause")
+        assert paused["recorded_seconds"] == 8
+        now[0] += 100
+        session.dispatch("resume_work")
+        now[0] += 2
+        finished = session.dispatch("save")
+        assert finished["recorded_seconds"] == 10
+        run = session.run
+    now[0] += 1000
+    with practice.PracticeSession(tmp_path, resume=run) as reopened:
+        assert reopened.state()["paused"]
+        assert reopened.state()["recorded_seconds"] == 10
+        reopened.dispatch("start")
+        now[0] += 4
+        reopened.dispatch("unresolved", reason="still waiting")
+        assert reopened.dispatch("finish")["recorded_seconds"] == 14
+
+
+def test_shared_session_resumes_terminal_v2_and_preserves_receipt(tmp_path, monkeypatch):
+    assert exercise(monkeypatch, tmp_path, "", "policy", "change", "30", "save") == 0
+    original, run = receipt(tmp_path)
+    original_bytes = (run / "receipt.json").read_bytes()
+    with practice.PracticeSession(tmp_path, resume=run) as session:
+        assert session.state()["selected_maximum"] == 30
+        assert session.state()["policy_maximum"] == 30
+        session.dispatch("start")
+        session.dispatch("submit", run_checks=True)
+        result = session.dispatch("finish")
+        assert result["latest_check"]["summary"] == "6 of 6 passed"
+        assert result["recorded_seconds"] >= original["reviewer_seconds"]
+    assert (run / "receipt.json").read_bytes() == original_bytes
+
+
+def test_terminal_finish_refuses_another_process_update(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    choices = iter(["", "submit", "no"])
+    other_receipt = None
+    retained_bytes = None
+
+    def answer(prompt):
+        nonlocal other_receipt, retained_bytes
+        if "Choose [F]" in prompt:
+            run = next(tmp_path.glob("review-*"))
+            with practice.PracticeSession(tmp_path, resume=run) as other:
+                other.dispatch("repair")
+                other.dispatch("set_maximum", maximum=30)
+                other.dispatch("submit")
+                result = other.dispatch("finish")
+                other_receipt = Path(result["receipt_path"])
+                retained_bytes = other_receipt.read_bytes()
+            return "finish"
+        return next(choices)
+
+    monkeypatch.setattr("builtins.input", answer)
+    with pytest.raises(SystemExit) as error:
+        main(["handoff", "practice", "--terminal", "--out", str(tmp_path)])
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert "changed in another process" in captured.err
+    assert "Personal receipt:" not in captured.out
+    assert other_receipt is not None and other_receipt.read_bytes() == retained_bytes
+    assert len(list(other_receipt.parent.glob("*.json"))) == 1
+    assert len(json.loads(other_receipt.read_text())["submissions"]) == 2
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, EOFError])
+def test_terminal_cancelling_recovery_keeps_saved_checkpoint_untouched(
+    tmp_path, monkeypatch, capsys, interruption
+):
+    with practice.PracticeSession(tmp_path) as session:
+        session.dispatch("start")
+        run = session.run
+    before = {str(p.relative_to(run)): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+    assert resume_exercise(monkeypatch, run, "", interruption()) == 130
+    assert "stopped before recovery" in capsys.readouterr().out
+    after = {str(p.relative_to(run)): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+    assert before == after
+
+
+def test_terminal_interrupted_edit_preserves_last_durable_draft(tmp_path, monkeypatch, capsys):
+    write = Path.write_text
+
+    def interrupted_write(path, data, *args, **kwargs):
+        if path.name == "solution.py" and "return min(" in data:
+            write(path, "partial write\n", *args, **kwargs)
+            raise KeyboardInterrupt
+        return write(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", interrupted_write)
+    assert exercise(monkeypatch, tmp_path, "", "change", "30") == 130
+    assert "stopped during an action" in capsys.readouterr().out
+    (run,) = tmp_path.glob("review-*")
+    assert not list((run / "receipts").glob("*.json"))
+    saved = json.loads(sorted((run / "checkpoints").glob("*.json"))[-1].read_text())
+    assert saved["draft"] == (run / "original.py").read_text()
+    assert saved["details"]["selected_cap_seconds"] is None
+    assert saved["session"]["events"][-1]["event_type"] == "heartbeat"
+    monkeypatch.setattr(Path, "write_text", write)
+    with practice.PracticeSession(tmp_path, resume=run) as reopened:
+        assert reopened.state()["phase"] == "recovery"
+        assert reopened.state()["source"] == (run / "original.py").read_text()
+        reopened.dispatch("recover")
+        reopened.dispatch("start")
+        reopened.dispatch("set_maximum", maximum=30)
+        reopened.dispatch("submit", run_checks=True)
+        assert reopened.dispatch("finish")["latest_check"]["summary"] == "6 of 6 passed"

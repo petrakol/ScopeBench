@@ -408,6 +408,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("--out", type=Path, default=Path(".scopebench-runs/practice"))
     command.add_argument("--resume", type=Path, help="Continue the saved personal exercise.")
+    interface = command.add_mutually_exclusive_group()
+    interface.add_argument(
+        "--browser", action="store_true", help="Open the guided local browser workspace."
+    )
+    interface.add_argument("--terminal", action="store_true", help="Use terminal prompts.")
+    command.add_argument(
+        "--no-open", action="store_true", help="Print the browser workspace address."
+    )
+    command.add_argument("--new", action="store_true", help="Start a fresh browser exercise.")
     command = sub.add_parser(
         "quickstart", help="Create, replay and open a clearly labeled synthetic demo."
     )
@@ -584,6 +593,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "practice":
             from .practice import practice
 
+            if args.browser:
+                from .practice_browser import browser_practice
+
+                if args.new and args.resume is not None:
+                    raise ValueError("choose a fresh exercise or an existing resume path")
+                return browser_practice(
+                    args.out, resume=args.resume, open_browser=not args.no_open, start_new=args.new
+                )
+            if args.no_open or args.new:
+                raise ValueError(
+                    "--no-open and --new apply to the browser workspace; add --browser"
+                )
             return practice(args.out, resume=args.resume)
         if args.command in {"finish", "guided-assess"}:
             from .assessment_flow import follow_up
