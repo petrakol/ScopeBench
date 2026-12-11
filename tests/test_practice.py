@@ -32,14 +32,18 @@ def receipt(root):
 
 @pytest.mark.parametrize("cap,passed", [("30", 6), ("10", 3)])
 def test_practice_lookup_and_repair_are_bound_to_actual_checks(tmp_path, monkeypatch, cap, passed):
-    assert exercise(monkeypatch, tmp_path, "", "p", "c", cap, "s", "y", "f") == 0
+    choices = ("", "p", "c", cap) + (("k",) if cap != "30" else ()) + ("s", "y", "f")
+    assert exercise(monkeypatch, tmp_path, *choices) == 0
     data, run = receipt(tmp_path)
     assert data["schema_version"] == "scopebench.practice.v2"
     assert data["policy_lookup"] == "The selected maximum delay is 30 seconds."
     assert data["fixed_checks"] == f"{passed} of 6 passed"
     assert sum(check["passed"] for check in data["check_details"]) == passed
     if cap == "10":
-        assert data["first_failed_example"] == "At attempt 5, the code should return 16 seconds."
+        assert data["first_failed_example"] == (
+            "At attempt 5, the code should return 16 seconds. With your selected setting, "
+            "the wait is 10 seconds; the requirement expects 16 seconds."
+        )
     else:
         assert data["first_failed_example"] is None
     assert data["reviewer_seconds"] == sum(t["duration_seconds"] for t in data["intervals"])
@@ -237,3 +241,118 @@ def test_contradictory_check_summary_fails_before_resume_writes(tmp_path, monkey
     with pytest.raises(ValueError, match="summary contradicts"):
         resume_exercise(monkeypatch, run, "")
     assert len(list((run / "checkpoints").iterdir())) == before
+
+
+def test_known_policy_mismatch_can_be_kept_then_repaired_with_aliased_temp_root(
+    tmp_path, monkeypatch, capsys
+):
+    actual = tmp_path / "private" / "var"
+    actual.mkdir(parents=True)
+    alias = tmp_path / "var"
+    alias.symlink_to(actual, target_is_directory=True)
+    monkeypatch.setattr(practice.tempfile, "tempdir", str(alias))
+    out = tmp_path / "personal work"
+    assert (
+        exercise(monkeypatch, out, "", "p", "c", "1", "k", "s", "y", "r", "c", "30", "s", "y", "f")
+        == 0
+    )
+    data, run = receipt(out)
+    output = capsys.readouterr().out
+    assert "You chose 1 second. The policy you looked up requires 30 seconds." in output
+    assert "attempt 2 must wait 2 seconds; the setting you entered would wait 1 second" in output
+    assert [row["summary"] for row in data["check_history"]] == ["2 of 6 passed", "6 of 6 passed"]
+    assert len(data["submissions"]) == 2
+    assert data["selected_cap_seconds"] == 30
+    assert "the wait is 1 second; the requirement expects 2 seconds" in output
+    assert "Earlier attempts and their check results are kept" in output
+    assert all(
+        hashlib.sha256(
+            (run / "artifacts" / (row["artifact_hash"] + ".py")).read_bytes()
+        ).hexdigest()
+        == row["artifact_hash"]
+        for row in data["submissions"]
+    )
+
+
+@pytest.mark.parametrize("choice,expected", [("", 30), ("a", 30), ("c", None)])
+def test_policy_mismatch_requires_choice_without_silent_override(
+    tmp_path, monkeypatch, choice, expected
+):
+    assert exercise(monkeypatch, tmp_path, "", "p", "c", "1", choice, "q") == 0
+    data, run = receipt(tmp_path)
+    checkpoint = json.loads(sorted((run / "checkpoints").glob("*.json"))[-1].read_text())
+    assert data["selected_cap_seconds"] == expected
+    assert not data["submissions"]
+    assert ("min(" in checkpoint["draft"]) is (expected is not None)
+    assert data["decision"] == "Stopped before submission"
+
+
+def test_capture_failure_saves_draft_and_prints_resume(tmp_path, monkeypatch, capsys):
+    original = practice.checkpoint_artifact
+
+    def fail_capture(*args, **kwargs):
+        raise ValueError("injected capture failure")
+
+    monkeypatch.setattr(practice, "checkpoint_artifact", fail_capture)
+    assert exercise(monkeypatch, tmp_path, "", "p", "c", "30", "s") == 2
+    data, run = receipt(tmp_path)
+    output = capsys.readouterr().out
+    assert "Your submission could not be captured. injected capture failure" in output
+    assert "Resume this exercise:" in output and str(run) in output
+    assert data["submissions"] == []
+    assert data["selected_cap_seconds"] == 30
+    monkeypatch.setattr(practice, "checkpoint_artifact", original)
+    original_receipt = (run / "receipt.json").read_bytes()
+    assert resume_exercise(monkeypatch, run, "", "s", "y", "f") == 0
+    assert latest_receipt(run)["fixed_checks"] == "6 of 6 passed"
+    assert (run / "receipt.json").read_bytes() == original_receipt
+
+
+def test_quit_from_change_and_pause_preserves_resume(tmp_path, monkeypatch):
+    assert exercise(monkeypatch, tmp_path, "", "c", "q") == 0
+    data, run = receipt(tmp_path)
+    assert data["submissions"] == []
+    assert resume_exercise(monkeypatch, run, "", "b", "q") == 0
+    assert latest_receipt(run)["submissions"] == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("policy_lookup", 30),
+        ("policy_lookup", "wrong policy"),
+        ("selected_cap_seconds", True),
+        ("selected_cap_seconds", -1),
+    ],
+)
+def test_resume_refuses_invalid_personal_settings_before_new_checkpoints(
+    tmp_path, monkeypatch, field, value
+):
+    assert exercise(monkeypatch, tmp_path, "", "q") == 0
+    _, run = receipt(tmp_path)
+    checkpoint = sorted((run / "checkpoints").glob("*.json"))[-1]
+    saved = json.loads(checkpoint.read_text())
+    saved["details"][field] = value
+    checkpoint.write_text(json.dumps(saved))
+    before = len(list((run / "checkpoints").glob("*.json")))
+    with pytest.raises(ValueError, match="saved practice"):
+        resume_exercise(monkeypatch, run, "")
+    assert len(list((run / "checkpoints").glob("*.json"))) == before
+
+
+@pytest.mark.parametrize(
+    "chosen,attempt,expected,selected",
+    [
+        ("1", 2, "2 seconds", "1 second"),
+        ("17", 6, "30 seconds", "17 seconds"),
+        ("99", 6, "30 seconds", "32 seconds"),
+    ],
+)
+def test_policy_warning_uses_a_retry_where_the_choices_differ(
+    tmp_path, monkeypatch, capsys, chosen, attempt, expected, selected
+):
+    assert exercise(monkeypatch, tmp_path, "", "p", "c", chosen, "k", "q") == 0
+    assert (
+        f"attempt {attempt} must wait {expected}; the setting you entered would wait {selected}"
+        in capsys.readouterr().out
+    )

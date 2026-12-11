@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shlex
 import sys
 import tempfile
@@ -17,6 +18,35 @@ from .web import checkpoint_artifact, submitted_artifact, validated_assignment
 
 REVIEWER = "local-reviewer"
 CASE = "retry_cap"
+
+
+class SubmissionCaptureError(Exception):
+    """The candidate could not be captured before a submission event was written."""
+
+
+def _resume_command(run: Path) -> str:
+    return shlex.join(
+        [sys.executable, "-m", "scopebench.cli", "handoff", "practice", "--resume", str(run)]
+    )
+
+
+def _policy_maximum(details: dict) -> int | None:
+    match = re.fullmatch(
+        r"The selected maximum delay is ([0-9]+) seconds\.", details["policy_lookup"] or ""
+    )
+    return int(match[1]) if match else None
+
+
+def _seconds(value: int) -> str:
+    return f"{value} second" + ("" if value == 1 else "s")
+
+
+def _candidate(source: str, maximum: int) -> str:
+    expression = "2 ** (attempt - 1)"
+    original_line = f"    return {expression}\n"
+    if not source.endswith(original_line):
+        raise ValueError("the practice edit no longer matches the frozen candidate")
+    return source.removesuffix(original_line) + f"    return min({expression}, {maximum})\n"
 
 
 def _hash(data: bytes) -> str:
@@ -86,6 +116,12 @@ def _load_practice(run: Path) -> tuple[dict, dict, int]:
         or not isinstance(state["checks"], list)
     ):
         raise ValueError("invalid saved practice draft or details")
+    details = state["details"]
+    maximum = details["selected_cap_seconds"]
+    if details["policy_lookup"] is not None and not isinstance(details["policy_lookup"], str):
+        raise ValueError("saved practice policy must be text or unknown")
+    if maximum is not None and (type(maximum) is not int or not 1 <= maximum <= 999999999):
+        raise ValueError("saved practice maximum must be a positive whole number or unknown")
     return identity, state, len(paths)
 
 
@@ -129,6 +165,9 @@ def _restore(work: Path, run: Path, context: dict) -> tuple[dict, dict, Recorder
     if assignment["case_id"] != CASE or assignment["participant_id"] != REVIEWER:
         raise ValueError("saved practice is bound to another exercise")
     recorder = Recorder(work / "session.json", assignment)
+    facts = respondent_view(load_study(Path(assignment["study_dir"])), CASE)["facts"]
+    if context["details"]["policy_lookup"] not in {None, facts[0]}:
+        raise ValueError("saved practice policy differs from the frozen supplied fact")
     original = run / "original.py"
     if (
         original.is_symlink()
@@ -181,22 +220,28 @@ def _restore(work: Path, run: Path, context: dict) -> tuple[dict, dict, Recorder
 
 def _review(
     recorder: Recorder, work: Path, assignment: dict, packet: dict, details: dict, save
-) -> None:
+) -> bool:
     path = work / assignment["artifact_path"]
     if not recorder.snapshot()["active"]:
         recorder.start(REVIEWER, "review")
         save()
     print(
-        "\nA retry is another try after a request fails. The waits double: 1, 2, 4, 8, 16, 32 seconds…"
+        "\nA request failed. This code decides how long to wait before trying again. "
+        "The waits double: 1, 2, 4, 8, 16, 32 seconds…\n"
+        "Find the owner's maximum waiting time, update the code if needed, then check your decision."
     )
-    print(
-        f"\n{packet['title']}\n\n{packet['task']}\n\nHandoff: {packet['handoff']}\n\n{path.read_text()}"
-    )
+    print(f"\nHandoff: {packet['handoff']}\n\n{path.read_text()}")
     while True:
+        policy = _policy_maximum(details)
+        current = details["selected_cap_seconds"]
+        print(
+            f"\nPolicy maximum: {_seconds(policy) if policy is not None else 'look it up with P'}. "
+            f"Your code: {_seconds(current) + ' maximum' if current is not None else 'no maximum yet'}."
+        )
         action = (
             input(
-                "\n[P] Look up policy  [C] Change the cap  [S] Submit  [U] Leave unresolved  "
-                "[B] Take a break\nChoose: "
+                "[P] Look up policy  [C] Change maximum  [S] Submit and check\n"
+                "[U] Leave unresolved  [B] Pause  [Q] Save and leave\nChoose: "
             )
             .strip()
             .lower()
@@ -214,24 +259,64 @@ def _review(
                 ]
             )
             save()
-            cap = input("Maximum delay in whole seconds (Enter to keep current code): ").strip()
+            cap = input(
+                "Maximum waiting time in seconds (Enter to keep it, Q to save and leave): "
+            ).strip()
+            if cap.lower() in {"q", "quit"}:
+                recorder.pause(REVIEWER)
+                save()
+                return False
             if cap:
                 if cap.isascii() and cap.isdecimal() and len(cap) <= 9 and int(cap) > 0:
-                    source = packet["source"]
-                    expression = "2 ** (attempt - 1)"
-                    original_line = f"    return {expression}\n"
-                    if not source.endswith(original_line):
-                        raise ValueError("the practice edit no longer matches the frozen candidate")
-                    updated = (
-                        source.removesuffix(original_line)
-                        + f"    return min({expression}, {int(cap)})\n"
-                    )
-                    path.write_text(updated, encoding="utf-8")
-                    details["selected_cap_seconds"] = int(cap)
-                    save()
-                    print(f"Updated candidate:\n\n{updated}")
+                    requested = int(cap)
+                    maximum: int | None = requested
+                    policy = _policy_maximum(details)
+                    if policy is not None and requested != policy:
+                        print(
+                            f"You chose {_seconds(requested)}. The policy you looked up requires "
+                            f"{_seconds(policy)}. Your choice would limit every retry to at most "
+                            f"{_seconds(requested)}."
+                        )
+                        attempt = next(
+                            number
+                            for number in range(1, 9)
+                            if min(2 ** (number - 1), requested) != min(2 ** (number - 1), policy)
+                        )
+                        delay = 2 ** (attempt - 1)
+                        print(
+                            f"For example, attempt {attempt} must wait {_seconds(min(delay, policy))}; "
+                            f"the setting you entered would wait {_seconds(min(delay, requested))}."
+                        )
+                        while True:
+                            decision = (
+                                input(
+                                    f"[A] Apply policy ({policy})  [K] Keep {requested} to test it  "
+                                    "[C] Cancel change\nChoose [A]: "
+                                )
+                                .strip()
+                                .lower()
+                            )
+                            if decision in {"", "a", "apply"}:
+                                maximum = policy
+                                break
+                            if decision in {"k", "keep"}:
+                                break
+                            if decision in {"c", "cancel"}:
+                                maximum = None
+                                break
+                            if decision in {"q", "quit"}:
+                                recorder.pause(REVIEWER)
+                                save()
+                                return False
+                            print("Choose A, K or C.")
+                    if maximum is not None:
+                        updated = _candidate(packet["source"], maximum)
+                        path.write_text(updated, encoding="utf-8")
+                        details["selected_cap_seconds"] = maximum
+                        save()
+                        print(f"Updated maximum waiting time to {_seconds(maximum)}.\n\n{updated}")
                 else:
-                    print("Enter a positive whole number of up to nine digits to change the cap.")
+                    print("Enter a positive whole number of seconds, such as 30.")
             recorder.append_batch(
                 [
                     {"event_type": "pause", "actor_id": REVIEWER},
@@ -242,7 +327,11 @@ def _review(
         elif action in {"b", "break"}:
             recorder.pause(REVIEWER)
             save()
-            input("Timer paused. Press Enter to resume reviewing.")
+            if input("Timer paused. Enter to resume, Q to save and leave: ").strip().lower() in {
+                "q",
+                "quit",
+            }:
+                return False
             recorder.start(REVIEWER, "review")
             save()
         elif action in {"s", "submit", "u", "unresolved"}:
@@ -251,7 +340,10 @@ def _review(
             if unresolved and not reason:
                 print("Give a reason so your receipt captures the blocker.")
                 continue
-            fingerprint = checkpoint_artifact(work / "assignment.json", assignment)
+            try:
+                fingerprint = checkpoint_artifact(work / "assignment.json", assignment)
+            except (ValueError, OSError) as error:
+                raise SubmissionCaptureError(str(error)) from error
             recorder.append_batch(
                 [
                     {"event_type": "pause", "actor_id": REVIEWER},
@@ -264,12 +356,16 @@ def _review(
                 ]
             )
             save()
-            return
+            return True
+        elif action in {"q", "quit"}:
+            recorder.pause(REVIEWER)
+            save()
+            return False
         else:
-            print("Choose P, C, S, U or B.")
+            print("Choose P, C, S, U, B or Q.")
 
 
-def _check(work: Path, assignment: dict, recorder: Recorder) -> dict:
+def _check(work: Path, assignment: dict, recorder: Recorder, details: dict) -> dict:
     state = recorder.snapshot()
     result = verify_artifact(
         Path(assignment["study_dir"]),
@@ -297,10 +393,34 @@ def _check(work: Path, assignment: dict, recorder: Recorder) -> dict:
                 if "raises" in spec
                 else f"return {spec['expected']} seconds"
             )
-            example = f"At attempt {spec['args'][0]}, the code should {expected}."
-    print(f"Fixed checks: {summary}.")
+            attempt = spec["args"][0]
+            example = f"At attempt {attempt}, the code should {expected}."
+            maximum = details["selected_cap_seconds"]
+            packet = read_json(work / "participant.json")
+            expected_source = (
+                packet["source"] if maximum is None else _candidate(packet["source"], maximum)
+            )
+            captured = submitted_artifact(
+                work / "assignment.json", assignment, state["submitted_artifact_hash"]
+            )
+            if (
+                "expected" in spec
+                and type(attempt) is int
+                and 0 < attempt <= 32
+                and captured.read_text(encoding="utf-8") == expected_source
+            ):
+                delay = 2 ** (attempt - 1)
+                selected_delay = delay if maximum is None else min(delay, maximum)
+                example += (
+                    f" With your selected setting, the wait is {_seconds(selected_delay)}; "
+                    f"the requirement expects {_seconds(spec['expected'])}."
+                )
+    print(f"Task checks: {summary}.")
     if example:
-        print(f"First failed check: {example}")
+        print(f"First failing example: {example}")
+        print("Choose R to repair this exercise, or F to finish with this result.")
+    elif result["checks"] and all(check["passed"] for check in result["checks"]):
+        print("The submitted code meets every fixed task check.")
     return {
         "submission_id": state["submission_id"],
         "artifact_hash": state["submitted_artifact_hash"],
@@ -350,17 +470,24 @@ def _receipt(run: Path, recorder: Recorder, context: dict, number: int) -> Path:
             artifact = run / "artifacts" / f"{state['submitted_artifact_hash']}.py"
             atomic_new_bytes(run / "submitted.py", artifact.read_bytes())
         atomic_new_json(run / "receipt.json", receipt)
+    attempts = len(state["submissions"])
+    maximum = context["details"]["selected_cap_seconds"]
     print(
-        f"\n{receipt['decision']}. Your recorded review and repair time: {seconds:.1f} s.\n"
-        f"Fixed checks: {receipt['fixed_checks']}. Independent acceptance: unassessed.\n"
-        f"Total team effort: unknown. Your receipt and code: {run}\nPersonal receipt: {target}"
+        f"\n{receipt['decision']}. Task checks: {receipt['fixed_checks']}.\n"
+        f"{attempts} submitted attempt{'s' if attempts != 1 else ''}. "
+        f"Your recorded review and repair time: {seconds:.1f} seconds."
     )
+    if maximum is not None:
+        print(f"Your selected maximum waiting time is {_seconds(maximum)}.")
+    if context["details"]["policy_lookup"] is not None:
+        print("You checked a missing handoff fact against the supplied policy before deciding.")
+    if attempts > 1:
+        print("Earlier attempts and their check results are kept, including the repair work.")
     print(
-        "Resume this exercise: "
-        + shlex.join(
-            [sys.executable, "-m", "scopebench.cli", "handoff", "practice", "--resume", str(run)]
-        )
+        "This personal exercise leaves independent acceptance and all-team effort unmeasured.\n"
+        f"Personal receipt: {target}"
     )
+    print(f"Resume this exercise: {_resume_command(run)}")
     return target
 
 
@@ -382,7 +509,11 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
         run = validate_run_parent(out) / f"review-{uuid4().hex}"
         prompt = "Press Enter to begin, or Q to leave: "
     print(
-        "Practice a software handoff\n\nReview the retry policy, decide whether to change the code, then check your decision. Your drafts and personal receipts are saved locally. Press B during review to pause."
+        "Practice reviewing an AI handoff\n\n"
+        "Your goal is to find a missing policy decision, check the code against it, and "
+        "see the review and repair work recorded.\n"
+        "You can look up the supplied policy, change one setting and test your decision. "
+        "Drafts are saved locally. Q saves your progress and leaves; B pauses the timer."
     )
     try:
         while answer := input(prompt).strip().lower():
@@ -432,6 +563,7 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
 
         print(f"Personal practice saved at {run}")
         interrupted = False
+        capture_failed = False
         try:
             if recorder.snapshot()["active"]:
                 if input(
@@ -449,13 +581,24 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
                         break
                     recorder.reopen(REVIEWER, "Continue personal practice after submission")
                     save()
-                _review(recorder, work, assignment, packet, context["details"], save)
+                if not _review(recorder, work, assignment, packet, context["details"], save):
+                    break
                 state = recorder.snapshot()
                 if state["status"] == "resolved" and input(
                     "Run the local Python checks on this submitted code? [y/N] "
                 ).strip().lower() in {"y", "yes"}:
-                    context["checks"].append(_check(work, assignment, recorder))
+                    context["checks"].append(_check(work, assignment, recorder, context["details"]))
                     save()
+        except SubmissionCaptureError as error:
+            capture_failed = True
+            print(
+                f"\nYour submission could not be captured. {error}\n"
+                "The candidate has not been submitted. Your saved exercise can be resumed."
+            )
+            print(f"Resume this exercise: {_resume_command(run)}")
+            if recorder.snapshot()["active"]:
+                recorder.pause(REVIEWER)
+            save()
         except (KeyboardInterrupt, EOFError):
             interrupted = True
             if recorder.snapshot()["active"]:
@@ -463,4 +606,4 @@ def practice(out: Path, *, resume: Path | None = None) -> int:
             save()
             print("\nPractice stopped. Your draft and earlier submissions are saved.")
         _receipt(run, recorder, context, number)
-        return 130 if interrupted else 0
+        return 130 if interrupted else 2 if capture_failed else 0
