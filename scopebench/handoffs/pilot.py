@@ -16,6 +16,25 @@ TOLERANCES = {
     "max_missing_actor_stages",
     "max_recording_burden_seconds",
 }
+PILOT_TEXT_FIELDS = {
+    "workflow",
+    "operational_endpoint",
+    "normal_verification_and_repair_rule",
+    "timing_reference",
+    "timing_reference_permission",
+    "stop_and_repair_rule",
+    "practitioner_realism_review",
+    "participant_information_and_consent",
+    "data_access_retention_and_withdrawal",
+    "source_commit",
+    "pilot_size_and_reason",
+    "training_and_task_exposure",
+}
+METRIC_DEFINITIONS = {
+    "timing": "Maximum absolute timing discrepancy in seconds across assignment/actor/stage cells; no averaging.",
+    "coverage": "Count of assignment/actor/stage cells with positive reference work and no recorded interval across this report.",
+    "burden": "Sum of recording-burden seconds across all assignment/actor/stage cells in this report; not a per-person ceiling.",
+}
 OBSERVATION_FIELDS = {
     "assignment_id",
     "actor_id",
@@ -30,14 +49,55 @@ def _seconds(value: Any, field: str) -> float | None:
     if value is None:
         return None
     if type(value) not in {int, float} or not math.isfinite(value) or value < 0:
-        raise ValueError(f"{field} must be finite nonnegative seconds or null")
+        raise ValueError(
+            f"{field} must be finite nonnegative {'count' if field == 'max_missing_actor_stages' else 'seconds'} or null"
+        )
     return float(value)
 
 
-def _comparison(value: float | None, tolerance: float | None, complete: bool) -> str:
-    if value is None or tolerance is None or not complete:
+def parse_tolerances(value: Any) -> dict[str, float | None]:
+    if not isinstance(value, dict) or set(value) != TOLERANCES:
+        raise ValueError("supply the three predeclared tolerances, leaving unknown values null")
+    parsed = {key: _seconds(item, key) for key, item in value.items()}
+    count = parsed["max_missing_actor_stages"]
+    if count is not None and not count.is_integer():
+        raise ValueError("max_missing_actor_stages must be a whole count or null")
+    return parsed
+
+
+def pilot_metadata(value: Any) -> dict:
+    """Validate declared method fields without supplying or authenticating decisions."""
+    if not isinstance(value, dict) or set(value) - PILOT_TEXT_FIELDS - {"predeclared_tolerances"}:
+        raise ValueError("pilot metadata must be an object with supported method fields")
+    for key in PILOT_TEXT_FIELDS & value.keys():
+        if value[key] is not None and (not isinstance(value[key], str) or not value[key].strip()):
+            raise ValueError(f"pilot {key} must be nonblank text or null (unknown)")
+    if "predeclared_tolerances" in value:
+        parse_tolerances(value["predeclared_tolerances"])
+    return value
+
+
+def pilot_missing_decisions(value: dict | None) -> list[str]:
+    value = pilot_metadata(value or {})
+    # The optional planning notes do not change the frozen v2 plan contract.
+    required = PILOT_TEXT_FIELDS - {"pilot_size_and_reason", "training_and_task_exposure"}
+    missing = [key for key in sorted(required) if value.get(key) is None]
+    limits = value.get("predeclared_tolerances", {})
+    missing.extend(
+        f"predeclared_tolerances.{key}" for key in sorted(TOLERANCES) if limits.get(key) is None
+    )
+    return missing
+
+
+def _comparison(
+    value: float | None, tolerance: float | None, complete: bool, *, bound: bool
+) -> str:
+    if value is None or tolerance is None or not bound:
         return "unknown"
-    return "met" if value <= tolerance else "exceeded"
+    # Monotone known lower bounds can establish failure before all cells exist.
+    if value > tolerance:
+        return "exceeded"
+    return "met" if complete else "unknown"
 
 
 def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
@@ -73,12 +133,8 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         if not isinstance(supplied[field], str) or not supplied[field].strip():
             raise ValueError(f"the timing reference needs actual {field}")
     tolerances = supplied["predeclared_tolerances"]
-    if not isinstance(tolerances, dict) or set(tolerances) != TOLERANCES:
-        raise ValueError("supply the three predeclared tolerances, leaving unknown values null")
-    parsed_tolerances = {key: _seconds(value, key) for key, value in tolerances.items()}
+    parsed_tolerances = parse_tolerances(tolerances)
     missing_limit = parsed_tolerances["max_missing_actor_stages"]
-    if missing_limit is not None and not missing_limit.is_integer():
-        raise ValueError("max_missing_actor_stages must be a whole count or null")
     observations = supplied["observations"]
     if not isinstance(observations, list):
         raise ValueError("timing observations must be a list")
@@ -92,15 +148,14 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     )
     tolerances_bound_to_plan = planned_tolerances is not None
     if tolerances_bound_to_plan:
-        if not isinstance(planned_tolerances, dict) or set(planned_tolerances) != TOLERANCES:
-            raise ValueError("the sealed collection plan has invalid pilot tolerances")
-        planned_values = {key: _seconds(value, key) for key, value in planned_tolerances.items()}
+        planned_values = parse_tolerances(planned_tolerances)
         if planned_values != parsed_tolerances:
             raise ValueError("reference tolerances differ from the sealed collection plan")
 
     assignments = read_json(report_dir / "inputs/assignments.json")
     indexed = {a["assignment_id"]: a for a in assignments}
     recorded: dict[tuple[str, str, str], float] = {}
+    exact_recorded: set[tuple[str, str, str]] = set()
     expected = {
         (a["assignment_id"], requirement["actor_id"], requirement["activity"])
         for a in assignments
@@ -111,6 +166,11 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     for value in sessions:
         facts = derive(parse_session(value))
         timing_complete = timing_complete and facts["timing_complete"]
+        if facts["timing_complete"]:
+            exact_recorded.update(
+                (value["assignment_id"], row["actor_id"], row["activity"])
+                for row in facts["work_coverage"]
+            )
         for interval in facts["intervals"]:
             if interval["activity"] != "measurement":
                 key = (value["assignment_id"], interval["actor_id"], interval["activity"])
@@ -154,8 +214,9 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
                 "recorded_seconds_lower_bound": lower_bound,
                 "reference_seconds": reference_seconds,
                 "absolute_discrepancy_seconds": abs(lower_bound - reference_seconds)
-                if reference_seconds is not None
+                if reference_seconds is not None and key in exact_recorded
                 else None,
+                "recorded_actor_stage_complete": key in exact_recorded,
                 "recording_burden_seconds": reference_row["recording_burden_seconds"]
                 if reference_row
                 else None,
@@ -184,17 +245,23 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         "timing": _comparison(
             maximum,
             parsed_tolerances["max_absolute_timing_error_seconds"],
-            complete_references and timing_complete and declared_scope and tolerances_bound_to_plan,
+            complete_references
+            and timing_complete
+            and declared_scope
+            and all(r["recorded_actor_stage_complete"] for r in rows),
+            bound=tolerances_bound_to_plan,
         ),
         "coverage": _comparison(
             float(omitted),
             missing_limit,
-            complete_references and declared_scope and tolerances_bound_to_plan,
+            complete_references and declared_scope,
+            bound=tolerances_bound_to_plan,
         ),
         "burden": _comparison(
             burden,
             parsed_tolerances["max_recording_burden_seconds"],
-            complete_burden and tolerances_bound_to_plan,
+            complete_burden,
+            bound=tolerances_bound_to_plan,
         ),
     }
     status = (
@@ -215,6 +282,15 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         "predeclared_tolerances": tolerances,
         "tolerances_bound_to_collection_plan": tolerances_bound_to_plan,
         "comparison": comparisons,
+        "metric_definitions": METRIC_DEFINITIONS,
+        "covered_assignment_ids": sorted(indexed),
+        "covered_assignment_count": len(assignments),
+        "actor_stage_cell_count": len(rows),
+        "known_timing_discrepancy_cell_count": sum(
+            r["absolute_discrepancy_seconds"] is not None for r in rows
+        ),
+        "known_reference_cell_count": sum(r["reference_seconds"] is not None for r in rows),
+        "known_burden_cell_count": sum(r["recording_burden_seconds"] is not None for r in rows),
         "all_operational_scope_declared": declared_scope,
         "all_recorded_timing_complete": timing_complete,
         "missing_reference_actor_stages": sum(r["reference_seconds"] is None for r in rows),
@@ -232,13 +308,21 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         atomic_new_json(stage / "reference.json", supplied)
         text = (
             f"# Measurement pilot diagnostic\n\nOutcome: {status}\n\n"
-            f"Timing comparison: {comparisons['timing']}\n\n"
+            f"Covered assignments: {len(assignments)}; assignment/actor/stage cells: {len(rows)}.\n\n"
+            + "\n\n".join(
+                f"{name.title()}: {definition}" for name, definition in METRIC_DEFINITIONS.items()
+            )
+            + "\n\n"
+            + f"Timing comparison: {comparisons['timing']}\n\n"
             f"Coverage comparison: {comparisons['coverage']}\n\n"
             f"Burden comparison: {comparisons['burden']}\n\n"
             f"Missing reference actor/stages: {result['missing_reference_actor_stages']}\n\n"
             f"Observed omitted actor/stages: {omitted}\n\n"
             "Inspect diagnostic.json for each supplied reference, recorded lower bound, "
             "discrepancy and missing value. The comparison uses the supplied plan tolerances. "
+            "Known burden and omission lower bounds above a bound threshold require repair even when other cells are unknown. "
+            "Absolute discrepancy is calculated only for complete recorded timing; a difference from an incomplete lower bound cannot establish timing failure. "
+            "Adding an assignment adds its cells to the maximum, count and total; thresholds are not rescaled. "
             "The observer's identity, permission and independence remain declarations.\n"
         )
         (stage / "diagnostic.md").write_text(text, encoding="utf-8")

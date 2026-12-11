@@ -96,11 +96,34 @@ outside recorded work.
 
 Run `./start record` in an interactive terminal with the participant. It sets
 up one ordinary handoff for a pagination task and starts the browser recorder.
+This is exploratory v1 material. Planned measurement collection follows the
+[v2 retry pilot procedure](PILOT.md), with actual people, a filled private plan
+and an agreed timing reference. The planner can save an unfinished private
+roster before any recording is created; invalid entries are corrected in place.
 Read the local recording prompt together. The terminal prints the editable
 workspace and the location of `NEXT_STEPS.md`, which contains the resume,
 verification and assessment commands. After recording work, finish with Ctrl-C
 in the terminal to save a report snapshot. Use
 `./start record --no-open` to open the printed local URL yourself.
+
+Use one local shared recording console. Select the actual person and stage
+before starting work; the page names everyone still active. The assigned
+reviewer explicitly reveals task material after starting their relevant stage.
+Preparation or answering work does not silently reveal a future reviewer's
+task. A second page can inspect state, but must explicitly take over before it
+writes. A second server for the same recording is refused while the first is
+running. These controls do not authenticate participant identity.
+
+The browser shows the exact prepared file path and distinguishes working bytes
+from an immutable captured submission. Save edits in the external editor, then
+refresh the working source before capture. Submitted results include readable
+coverage and the exact next commands. Missing prerequisites are explained by
+the corresponding control; coverage and corrections remain explicit declarations.
+
+Contact and sleep gaps require recovery through confirmed checkpoints. The
+browser being in the background does not imply the person stopped working in
+their editor. Keep uncertain work unknown or make a permitted explicit timing
+correction with its reason; never infer complete effort from an unconfirmed gap.
 
 For the measurement pilot, agree on the task’s acceptance criteria and an
 independent timing reference with the participant before starting. Compare the
@@ -122,11 +145,23 @@ the fixed-check results and decides whether to submit the checked candidate.
 The audit asks the actual assessor for criterion findings, reasons, a decision
 and their independence declaration. The result remains bound to that captured
 submission. Missing judgments and incomplete coverage stay visible.
+Type `cancel` to retain an unfinished assessor draft and its timed segment.
+Starting that assessor flow again resumes the same submission-bound criteria.
+Invalid answers reprompt locally. A changed submitted candidate needs a separate
+audit; earlier findings and effort remain attached to their original attempt.
+Study-only audit work stays separate from ordinary operational sign-off. An
+unbound older judgment with no supplied duration has unknown audit time; an
+unrelated measurement interval for the same person cannot establish its coverage.
 
 Use `./start summary PATH_TO_REPORT --run PATH_TO_SEALED_RUN` to generate a
 readable HTML summary. The optional run supplies captured submitted-code links.
 The summary stays outside the evidence bundle so its original replay remains
 valid. `--no-open` prints the file path on a headless machine.
+The header identifies capture time, manifest digest, run and recorded source.
+Continuation commands use the live recording and can show newer work; they do
+not update this saved snapshot. New reports use fresh destinations. With only
+an evidence export, the summary offers inspection/replay without inventing a
+local editable workspace.
 
 The pilot protocol, timing-reference worksheet and diagnostics are described in
 [PILOT.md](PILOT.md). A protected comparison and publication require the human
@@ -143,8 +178,10 @@ inputs listed in [COMPARISON.md](COMPARISON.md) and [PUBLICATION.md](PUBLICATION
 | The report does not open automatically | Open the printed `index.html` file yourself, or use `./start --no-open` on a headless machine. |
 | An output directory already exists with the older `handoff demo --out` command | Choose a fresh path. `./start` allocates a new run automatically. |
 
-Current session v2 and report/manifest v3 have explicit version boundaries.
-Reproduce session v1/report v2 with [the pinned 0.6.2 source](ARCHIVE.md).
+Session/practice v2 and new report/manifest v4 have explicit version boundaries.
+Version 0.8.0 binds assessment-attempt inputs and UTC capture time in each new
+report. Reproduce earlier report/manifest v3 using its recorded 0.7.0 source,
+and session v1/report v2 with [the pinned 0.6.2 source](ARCHIVE.md).
 Replay verifies frozen inputs and reconstructs accounting offline. It is not a
 second human performance, and old data is not backfilled with invented coverage.
 

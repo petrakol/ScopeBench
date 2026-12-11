@@ -8,19 +8,22 @@ from scopebench.handoffs import assessment_flow as flow
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.study import prepare_assignment, read_json
 from scopebench.handoffs.web import checkpoint_artifact
-from scopebench.handoffs.workflow import initialize_run, run_records
+from scopebench.handoffs.workflow import initialize_run, run_assessment_attempts, run_records
 
 
-def recorded(tmp_path):
+def recorded(tmp_path, *, prior_measurement=False, study=None):
     directory = tmp_path / "local record"
     work = directory / "work"
     assignment = prepare_assignment(
-        None,
+        study,
         "clamp_correct",
         "ordinary",
         "reviewer",
         work,
-        participants=[{"actor_id": "reviewer", "role": "reviewer"}],
+        participants=[
+            {"actor_id": "reviewer", "role": "reviewer"},
+            *([{"actor_id": "assessor", "role": "assessor"}] if prior_measurement else []),
+        ],
         work_scope_declared=True,
         work_requirements=[
             {"actor_id": "reviewer", "activity": "review"},
@@ -29,6 +32,9 @@ def recorded(tmp_path):
     )
     initialize_run([work / "assignment.json"], directory / "run")
     recorder = Recorder.create(work / "session.json", assignment, assignment["participants"])
+    if prior_measurement:
+        recorder.start("assessor", "measurement", at=100)
+        recorder.pause("assessor", at=105)
     recorder.start("reviewer", "review")
     recorder.pause("reviewer")
     fingerprint = checkpoint_artifact(work / "assignment.json", assignment)
@@ -105,7 +111,11 @@ def test_assessor_is_real_input_and_all_criteria_are_saved(tmp_path, monkeypatch
     assert assessment["evidence_kind"] == "human_assessment"
     assert assessment["assessor_id"] == "assessor"
     assert assessment["submission_id"] == recorder.snapshot()["submission_id"]
-    assert assessment["assessment_seconds"] >= 0
+    assert assessment["assessment_seconds"] is None
+    (attempt,) = run_assessment_attempts(directory / "run")
+    assert attempt["assessment_seconds_lower_bound"] >= 0
+    assert assessment["assessment_attempt_id"] == attempt["attempt_id"]
+    assert attempt["judgment_record_id"] == assessment["record_id"]
     assert assessment["independence_declared"] is True
     assert len(assessment["criteria"]) == 3
     assert all(c["satisfied"] is True for c in assessment["criteria"])
@@ -113,10 +123,12 @@ def test_assessor_is_real_input_and_all_criteria_are_saved(tmp_path, monkeypatch
 
 def test_assessor_blank_finding_does_not_publish_judgment(tmp_path, monkeypatch):
     directory, _ = recorded(tmp_path)
-    answers(monkeypatch, "yes", "assessor", "yes", "yes", "")
-    with pytest.raises(ValueError, match="finding and its reason"):
-        flow.follow_up(directory, action="assess")
-    assert not list((directory / "run/checks").iterdir())
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "", "cancel")
+    assert flow.follow_up(directory, action="assess") == 0
+    assert not run_records(directory / "run")[2]
+    (attempt,) = run_assessment_attempts(directory / "run")
+    assert attempt["status"] == "cancelled"
 
 
 def test_operational_actor_cannot_claim_independent_audit(tmp_path, monkeypatch):
@@ -151,7 +163,7 @@ def test_corrected_judgment_keeps_previous_rating(tmp_path, monkeypatch):
     monkeypatch.setattr(flow, "_publish", lambda _: None)
     answers(monkeypatch, *assessment_answers())
     assert flow.follow_up(directory, action="assess") == 0
-    (first_file,) = (directory / "run/checks").iterdir()
+    (first_file,) = directory.glob("run/assessment-attempts/*/judgment.json")
     old = first_file.read_bytes()
     first = json.loads(old)
     script = assessment_answers(accepted="no", material="1", overall="found a material issue")
@@ -251,3 +263,539 @@ def test_finish_points_pending_work_to_the_same_resume_command(
     command = shlex.split(line.removeprefix("Resume the same recording with "))
     assert command[-2:] == ["--resume", str(directory)]
     assert not list((directory / "run/checks").iterdir())
+
+
+def stop_input():
+    raise EOFError
+
+
+def test_interrupted_assessment_resumes_same_draft_and_counts_segments_once(tmp_path, monkeypatch):
+    from scopebench.handoffs.analysis import analyze
+
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "first checked", stop_input)
+    assert flow.follow_up(directory, action="assess") == 130
+    first = run_assessment_attempts(directory / "run")[0]
+    answers(
+        monkeypatch,
+        "yes",
+        "assessor",
+        "yes",
+        "second checked",
+        "yes",
+        "third checked",
+        "yes",
+        "0",
+        "complete",
+    )
+    assert flow.follow_up(directory, action="assess") == 0
+    attempts = sorted(
+        run_assessment_attempts(directory / "run"), key=lambda row: row["segment_index"]
+    )
+    assert [row["status"] for row in attempts] == ["interrupted", "completed"]
+    assert {row["attempt_id"] for row in attempts} == {first["attempt_id"]}
+    assert attempts[-1]["criteria"][0]["rationale"] == "first checked"
+    assignments, sessions, outcomes = run_records(directory / "run")
+    report = analyze(assignments, sessions, outcomes, assessment_attempts=attempts)
+    condition = report["conditions"][0]
+    assert condition["assessment_attempts"] == 1
+    assert condition["incomplete_assessment_attempts"] == 0
+    assert condition["assessment_seconds_lower_bound"] == sum(
+        row["assessment_seconds_lower_bound"] for row in attempts
+    )
+    assert condition["assessment_time_unknown_records"] == 0
+
+
+def test_unknown_draft_resumes_only_unknown_criteria(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(
+        monkeypatch,
+        "yes",
+        "assessor",
+        "yes",
+        "unknown",
+        "need policy",
+        "yes",
+        "second",
+        "yes",
+        "third",
+    )
+    assert flow.follow_up(directory, action="assess") == 0
+    answers(monkeypatch, "yes", "assessor", "yes", "policy established", "yes", "0", "all reviewed")
+    assert flow.follow_up(directory, action="assess") == 0
+    (judgment,) = run_records(directory / "run")[2]
+    assert [row["rationale"] for row in judgment["criteria"]] == [
+        "policy established",
+        "second",
+        "third",
+    ]
+    assert len(list(directory.glob("assessments/*/finding-1*.json"))) == 2
+
+
+def test_typo_reprompts_at_current_criterion_and_numeric_field(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    script = assessment_answers()
+    script[7:7] = ["yess"]
+    script[-3:-3] = ["maybe"]
+    script[-2:-2] = ["minus one", "-1", "1.5"]
+    answers(monkeypatch, *script)
+    assert flow.follow_up(directory, action="assess") == 0
+    (judgment,) = run_records(directory / "run")[2]
+    assert len(judgment["criteria"]) == 3
+    assert len(list(directory.glob("assessments/*/finding-*.json"))) == 3
+
+
+def test_back_revisits_preceding_criterion_and_retains_original_finding(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(
+        monkeypatch,
+        "yes",
+        "assessor",
+        "yes",
+        "yes",
+        "first",
+        "yes",
+        "second",
+        "back",
+        "no",
+        "second corrected",
+        "yes",
+        "third",
+        "no",
+        "1",
+        "needs repair",
+    )
+    assert flow.follow_up(directory, action="assess") == 0
+    (judgment,) = run_records(directory / "run")[2]
+    assert judgment["criteria"][1]["satisfied"] is False
+    assert len(list(directory.glob("assessments/*/finding-2*.json"))) == 2
+
+
+def test_unrelated_prior_interval_does_not_cover_later_audit(tmp_path, monkeypatch):
+    from scopebench.handoffs.analysis import analyze
+
+    directory, _ = recorded(tmp_path, prior_measurement=True)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, *assessment_answers())
+    assert flow.follow_up(directory, action="assess") == 0
+    attempts = run_assessment_attempts(directory / "run")
+    assignments, sessions, judgments = run_records(directory / "run")
+    condition = analyze(assignments, sessions, judgments, assessment_attempts=attempts)[
+        "conditions"
+    ][0]
+    seconds = sum(row["assessment_seconds_lower_bound"] for row in attempts)
+    assert condition["assessment_seconds_lower_bound"] == seconds
+    assert condition["measurement_seconds_lower_bound"] == 5 + seconds
+    assert seconds > 0
+
+
+def test_active_measurement_requires_pause_before_guided_audit(tmp_path, monkeypatch):
+    directory, recorder = recorded(tmp_path, prior_measurement=True)
+    recorder.reopen("reviewer", "open interval test")
+    recorder.start("assessor", "measurement")
+    monkeypatch.setattr(
+        "builtins.input", lambda _: pytest.fail("active timer must be refused first")
+    )
+    with pytest.raises(ValueError, match="pause the recorded people"):
+        flow.follow_up(directory, action="assess")
+    assert not run_assessment_attempts(directory / "run")
+
+
+def test_changed_submission_refuses_resuming_draft_without_rewriting(tmp_path, monkeypatch):
+    directory, recorder = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "first", stop_input)
+    assert flow.follow_up(directory, action="assess") == 130
+    (draft_path,) = directory.glob("assessments/*/draft.json")
+    before = draft_path.read_bytes()
+    assignment = read_json(directory / "work/assignment.json")
+    fingerprint = checkpoint_artifact(directory / "work/assignment.json", assignment)
+    recorder.reopen("reviewer", "later correction")
+    recorder.submit("resolved", fingerprint, reason="new submission")
+    answers(monkeypatch, "yes", "assessor", "resume")
+    with pytest.raises(ValueError, match="candidate changed"):
+        flow.follow_up(directory, action="assess")
+    assert draft_path.read_bytes() == before
+    assert not run_records(directory / "run")[2]
+
+
+def test_changed_criterion_file_refuses_resume_without_rewriting(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "first", stop_input)
+    assert flow.follow_up(directory, action="assess") == 130
+    (draft_path,) = directory.glob("assessments/*/draft.json")
+    before = draft_path.read_bytes()
+    (finding,) = directory.glob("assessments/*/finding-1.json")
+    finding.write_text('{"criterion_id":"criterion-1","satisfied":true,"rationale":"changed"}')
+    answers(monkeypatch, "yes", "assessor")
+    with pytest.raises(ValueError, match="finding file differs"):
+        flow.follow_up(directory, action="assess")
+    assert draft_path.read_bytes() == before
+
+
+def test_crashed_draft_recovery_excludes_downtime_and_retains_unknown(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    original = flow.atomic_new_json
+
+    def lose_receipt(path, value):
+        if path.parent.name == "assessment-attempts":
+            raise OSError("synthetic interrupted receipt write")
+        original(path, value)
+
+    monkeypatch.setattr(flow, "atomic_new_json", lose_receipt)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "first", stop_input)
+    with pytest.raises(OSError, match="synthetic interrupted"):
+        flow.follow_up(directory, action="assess")
+    (draft_path,) = directory.glob("assessments/*/draft.json")
+    lower_bound = read_json(draft_path)["active_segment"]["seconds_lower_bound"]
+    monkeypatch.setattr(flow, "atomic_new_json", original)
+    answers(monkeypatch, "yes", "assessor", "yes", "second", "yes", "third", "yes", "0", "complete")
+    assert flow.follow_up(directory, action="assess") == 0
+    attempts = sorted(
+        run_assessment_attempts(directory / "run"), key=lambda row: row["segment_index"]
+    )
+    assert attempts[0]["assessment_seconds_lower_bound"] == lower_bound
+    assert attempts[0]["time_unknown"] is True
+    assert attempts[-1]["status"] == "completed"
+
+
+def test_completion_pair_failure_never_publishes_half_judgment(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    original = flow.atomic_new_json
+
+    def fail_pair(path, value):
+        if path.name == "attempt.json":
+            raise OSError("synthetic pair failure")
+        original(path, value)
+
+    monkeypatch.setattr(flow, "atomic_new_json", fail_pair)
+    answers(monkeypatch, *assessment_answers())
+    with pytest.raises(OSError, match="synthetic pair failure"):
+        flow.follow_up(directory, action="assess")
+    assert not run_records(directory / "run")[2]
+    assert not run_assessment_attempts(directory / "run")
+    monkeypatch.setattr(flow, "atomic_new_json", original)
+    answers(monkeypatch, "yes", "assessor")
+    assert flow.follow_up(directory, action="assess") == 0
+    assert len(run_records(directory / "run")[2]) == 1
+    assert len(run_assessment_attempts(directory / "run")) == 2
+
+
+def test_unsupported_attempt_and_draft_versions_are_not_rewritten(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "cancel")
+    assert flow.follow_up(directory, action="assess") == 0
+    (draft_path,) = directory.glob("assessments/*/draft.json")
+    value = read_json(draft_path)
+    value["schema_version"] = "scopebench.handoff.assessment_draft.v99"
+    draft_path.write_text(json.dumps(value))
+    before = draft_path.read_bytes()
+    answers(monkeypatch, "yes", "assessor")
+    with pytest.raises(ValueError, match="unsupported assessment draft"):
+        flow.follow_up(directory, action="assess")
+    assert draft_path.read_bytes() == before
+    (receipt,) = (directory / "run/assessment-attempts").glob("*.json")
+    value = read_json(receipt)
+    value["schema_version"] = "scopebench.handoff.assessment_attempt.v99"
+    receipt.write_text(json.dumps(value))
+    before = receipt.read_bytes()
+    with pytest.raises(ValueError, match="unsupported assessment attempt"):
+        run_assessment_attempts(directory / "run")
+    assert receipt.read_bytes() == before
+
+
+def test_populated_v2_judgment_stays_intact_beside_new_attempt_correction(tmp_path, monkeypatch):
+    from scopebench.handoffs.analysis import analyze
+
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, *assessment_answers())
+    assert flow.follow_up(directory, action="assess") == 0
+    (judgment_path,) = directory.glob("run/assessment-attempts/*/judgment.json")
+    pair = judgment_path.parent
+    old = read_json(judgment_path)
+    old["schema_version"] = "scopebench.handoff.assessment.v2"
+    old.pop("assessment_attempt_id")
+    old["assessment_seconds"] = 2.5
+    legacy = directory / "run/checks/old-judgment.json"
+    legacy.write_text(json.dumps(old))
+    for child in pair.iterdir():
+        child.unlink()
+    pair.rmdir()
+    original = legacy.read_bytes()
+    script = assessment_answers()
+    script[3:3] = [old["record_id"], "retained correction reason"]
+    answers(monkeypatch, *script)
+    assert flow.follow_up(directory, action="assess") == 0
+    assignments, sessions, outcomes = run_records(directory / "run")
+    attempts = run_assessment_attempts(directory / "run")
+    condition = analyze(assignments, sessions, outcomes, assessment_attempts=attempts)[
+        "conditions"
+    ][0]
+    assert legacy.read_bytes() == original
+    assert len(outcomes) == 2 and len(attempts) == 1
+    assert (
+        condition["assessment_seconds_lower_bound"]
+        == 2.5 + attempts[0]["assessment_seconds_lower_bound"]
+    )
+
+
+def test_finish_menu_and_verification_actor_typo_reprompt_locally(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "wrong menu", "v", "yes", "typo", "reviewer", "", "yes")
+    assert flow.follow_up(directory) == 0
+    assert len(run_records(directory / "run")[2]) == 2
+
+
+def test_stale_draft_preserved_while_assessor_explicitly_starts_current_audit(
+    tmp_path, monkeypatch
+):
+    directory, recorder = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "old finding", stop_input)
+    assert flow.follow_up(directory, action="assess") == 130
+    (draft_path,) = directory.glob("assessments/*/draft.json")
+    original = draft_path.read_bytes()
+    assignment = read_json(directory / "work/assignment.json")
+    fingerprint = checkpoint_artifact(directory / "work/assignment.json", assignment)
+    recorder.reopen("reviewer", "new submitted attempt")
+    recorder.submit("resolved", fingerprint, reason="new submission")
+    script = assessment_answers()
+    script[2:2] = ["new"]
+    answers(monkeypatch, *script)
+    assert flow.follow_up(directory, action="assess") == 0
+    assert draft_path.read_bytes() == original
+    assert len({row["attempt_id"] for row in run_assessment_attempts(directory / "run")}) == 2
+    (judgment,) = run_records(directory / "run")[2]
+    assert judgment["submission_id"] == recorder.snapshot()["submission_id"]
+
+
+def test_receipt_committed_before_draft_update_recovers_without_rewriting(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    original = flow.atomic_replace_json
+
+    def lose_update(path, value):
+        if value.get("active_segment") is None and value.get("segments"):
+            raise OSError("synthetic lost draft update")
+        original(path, value)
+
+    monkeypatch.setattr(flow, "atomic_replace_json", lose_update)
+    answers(monkeypatch, "yes", "assessor", "yes", "cancel")
+    with pytest.raises(OSError, match="synthetic lost draft update"):
+        flow.follow_up(directory, action="assess")
+    (receipt,) = (directory / "run/assessment-attempts").glob("*.json")
+    retained = receipt.read_bytes()
+    monkeypatch.setattr(flow, "atomic_replace_json", original)
+    answers(
+        monkeypatch,
+        "yes",
+        "assessor",
+        "yes",
+        "first",
+        "yes",
+        "second",
+        "yes",
+        "third",
+        "yes",
+        "0",
+        "complete",
+    )
+    assert flow.follow_up(directory, action="assess") == 0
+    assert receipt.read_bytes() == retained
+    assert len(run_assessment_attempts(directory / "run")) == 2
+
+
+@pytest.mark.skipif(__import__("os").name == "nt", reason="PTY acceptance uses POSIX terminals")
+def test_actual_terminal_fifth_criterion_typo_eof_and_exact_resume(tmp_path):
+    import os
+    import pty
+    import select
+    import shutil
+    import subprocess
+    import sys
+    import time
+
+    from scopebench.handoffs.cli import replay_report
+    from scopebench.handoffs.study import default_study_dir, freeze_study
+
+    study = tmp_path / "five-criterion-study"
+    shutil.copytree(default_study_dir(), study)
+    cases = read_json(study / "cases.json")
+    selected = next(row for row in cases["cases"] if row["case_id"] == "clamp_correct")
+    selected["acceptance_criteria"] += ["Fourth authored criterion.", "Fifth authored criterion."]
+    (study / "cases.json").write_text(json.dumps(cases))
+    plan = read_json(study / "plan.json")
+    plan["study_id"] = "five_criterion_terminal_fixture"
+    (study / "plan.json").write_text(json.dumps(plan))
+    freeze_study(study, overwrite=True, study_id="five_criterion_terminal_fixture")
+    directory, _ = recorded(tmp_path, study=study)
+
+    class Terminal:
+        def __init__(self):
+            self.master, slave = pty.openpty()
+            self.process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "scopebench.cli",
+                    "handoff",
+                    "guided-assess",
+                    str(directory),
+                ],
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+            )
+            os.close(slave)
+            self.pending = ""
+            self.transcript = ""
+
+        def expect(self, value):
+            deadline = time.monotonic() + 10
+            while value not in self.pending:
+                assert time.monotonic() < deadline, self.transcript
+                ready, _, _ = select.select([self.master], [], [], 0.1)
+                if ready:
+                    try:
+                        raw = os.read(self.master, 65536)
+                    except OSError:
+                        raw = b""
+                    assert raw, self.transcript
+                    text = raw.decode("utf-8", errors="replace")
+                    self.pending += text
+                    self.transcript += text
+            self.pending = self.pending.split(value, 1)[1]
+
+        def answer(self, prompt, value):
+            self.expect(prompt)
+            os.write(self.master, (value + "\n").encode())
+
+        def close(self):
+            if self.process.poll() is None:
+                self.process.terminate()
+            self.process.wait(timeout=10)
+            os.close(self.master)
+
+    first = Terminal()
+    try:
+        first.answer("[y/N] ", "yes")
+        first.answer("Your assessor ID: ", "assessor")
+        first.answer("[y/N] ", "yes")
+        for index in range(4):
+            first.answer("Criterion satisfied? [yes/no/unknown] ", "yes")
+            first.answer("Your finding and supporting reason: ", f"retained finding {index + 1}")
+        first.answer("Criterion satisfied? [yes/no/unknown] ", "yess")
+        first.expect("Choose yes, no or unknown for this criterion.")
+        first.expect("Criterion satisfied? [yes/no/unknown] ")
+        os.write(first.master, b"\x04")
+        first.expect("Follow-up stopped.")
+        assert first.process.wait(timeout=10) == 130
+    finally:
+        first.close()
+    (interrupted,) = run_assessment_attempts(directory / "run")
+    assert len(interrupted["criteria"]) == 4
+    assert not run_records(directory / "run")[2]
+    second = Terminal()
+    try:
+        second.answer("[y/N] ", "yes")
+        second.answer("Your assessor ID: ", "assessor")
+        second.expect("Fifth authored criterion.")
+        assert "Fourth authored criterion." not in second.transcript
+        second.answer("Criterion satisfied? [yes/no/unknown] ", "yes")
+        second.answer("Your finding and supporting reason: ", "fifth checked")
+        second.answer("[y/N] ", "maybe")
+        second.answer("[y/N] ", "yes")
+        second.answer("Number of material errors you found (including zero): ", "zero")
+        second.answer("Number of material errors you found (including zero): ", "0")
+        second.answer("Overall judgment and rationale: ", "all five checked")
+        second.expect("Assessment saved at ")
+        assert second.process.wait(timeout=10) == 0
+    finally:
+        second.close()
+    (judgment,) = run_records(directory / "run")[2]
+    assert len(judgment["criteria"]) == 5
+    assert judgment["criteria"][0]["rationale"] == "retained finding 1"
+    attempts = run_assessment_attempts(directory / "run")
+    assert len(attempts) == 2 and len({row["attempt_id"] for row in attempts}) == 1
+    saved = [
+        directory / "report",
+        *(path.parent for path in directory.glob("reports/*/report.json")),
+    ]
+    assert all(
+        replay_report(path)["schema_version"] == "scopebench.handoff.report.v4" for path in saved
+    )
+
+
+def test_export_retains_unfinished_attempt_and_requires_its_assessor_permission(
+    tmp_path, monkeypatch
+):
+    from scopebench.handoffs.cli import replay_report
+    from scopebench.handoffs.record import publish_report
+    from scopebench.handoffs.workflow import export_evidence
+
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "retained partial finding", "cancel")
+    assert flow.follow_up(directory, action="assess") == 0
+    report = publish_report(directory)
+    before = (report / "inputs/assessment_attempts.json").read_bytes()
+    consent = {
+        "schema_version": "scopebench.handoff.permission.v1",
+        "publication_authorized": True,
+        "participant_ids": ["reviewer"],
+        "include_interactions": True,
+        "include_artifacts": True,
+        "include_judgments": True,
+        "include_study_material": True,
+        "include_collection_plan": True,
+        "collection_closed": True,
+        "authorization_reference": "synthetic test authorization",
+    }
+    permission = tmp_path / "permission.json"
+    permission.write_text(json.dumps(consent))
+    out = tmp_path / "permitted-evidence"
+    with pytest.raises(ValueError, match="permission participant roster"):
+        export_evidence(report, directory, permission, out)
+    assert not out.exists()
+    consent["participant_ids"].append("assessor")
+    permission.write_text(json.dumps(consent))
+    export_evidence(report, directory, permission, out)
+    assert (out / "report/inputs/assessment_attempts.json").read_bytes() == before
+    result = replay_report(out / "report")
+    assert result["conditions"][0]["incomplete_assessment_attempts"] == 1
+    assert not read_json(out / "report/inputs/verifications.json")
+    assert (report / "inputs/assessment_attempts.json").read_bytes() == before
+
+
+def test_committed_criterion_file_recovers_after_lost_draft_index_update(tmp_path, monkeypatch):
+    directory, _ = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    original = flow.atomic_replace_json
+
+    def lose_finding_index(path, value):
+        if value.get("finding_files"):
+            raise OSError("synthetic lost finding index")
+        original(path, value)
+
+    monkeypatch.setattr(flow, "atomic_replace_json", lose_finding_index)
+    answers(monkeypatch, "yes", "assessor", "yes", "yes", "committed first finding")
+    with pytest.raises(OSError, match="synthetic lost finding index"):
+        flow.follow_up(directory, action="assess")
+    (finding,) = directory.glob("assessments/*/finding-1.json")
+    before = finding.read_bytes()
+    monkeypatch.setattr(flow, "atomic_replace_json", original)
+    answers(monkeypatch, "yes", "assessor", "yes", "second", "yes", "third", "yes", "0", "complete")
+    assert flow.follow_up(directory, action="assess") == 0
+    assert finding.read_bytes() == before
+    (judgment,) = run_records(directory / "run")[2]
+    assert judgment["criteria"][0]["rationale"] == "committed first finding"

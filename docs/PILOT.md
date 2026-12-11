@@ -22,13 +22,63 @@ repair and ordinary verification when they occur. Set `work_scope_declared` only
 after agreeing on that boundary. The `pilot` fields hold the operational endpoint,
 normal feedback/repair rule, timing reference, observation permission, tolerances,
 stop/repair rule, practitioner review and retention terms. Unknown values stay
-null. Keep the private identity mapping elsewhere.
+null. Keep the private identity mapping elsewhere. Supplied pilot text fields must
+be nonblank text or null; the tolerance object must contain exactly the three
+named limits, each finite and nonnegative or null. Omitted-stage limits are whole
+counts. Unsupported fields, booleans used as numbers and malformed structures
+are refused before a recording is created.
+
+The recorder shows the people/stages and names every absent or null method
+field before starting. Missing decisions identify exploratory recording. Filling
+all fields means that method declarations were supplied; it does not authenticate
+identity, consent, observation permission, practitioner review or independence.
+Actual people make those decisions. A work plan without pilot metadata remains
+supported for exploratory recording.
+
+For guided roster entry, run `./start record`, supply your reviewer ID, and choose
+to set up the actual people and stages. IDs, roles and stages are validated while
+you enter them; an invalid entry leaves the accepted roster intact. Use `back`
+to correct the preceding entry, or `save` to leave a private unfinished plan.
+At a stage prompt, `back` returns to the preceding participant. The final review
+shows the scope declaration and missing pilot decisions; enter `start` only when
+you intend to begin the displayed recording. The guided roster does not invent
+method metadata; use a filled `--plan` for a planned pilot.
+
+An unfinished plan is saved under the selected output directory in
+`.scopebench-plan-drafts/REVIEWER_ID.json` with a private directory and file mode.
+No assignment, session or collection run exists from saving that draft. Repeat
+the same record command, reviewer ID, task, condition and guided setup to resume
+it at the saved entry. EOF or Ctrl-C during guided entry preserves accepted
+entries. A successful final start removes the unfinished draft. Private file
+permissions do not establish participant permission or a retention policy.
 
 Choose tolerances before observing sessions. A practitioner and method reviewer
 must decide the acceptable absolute timing discrepancy, omitted actor/stages and
 recording burden for this workflow. The repository supplies no numerical default.
 Choose the pilot size from the required workflow coverage and available people.
-Record that choice with its reasoning in the local plan.
+Record that choice with its reasoning in the local plan, using the optional
+`pilot_size_and_reason` text field. The optional `training_and_task_exposure`
+text field can retain the training and task-exposure decisions. These help fields
+live outside the frozen pack; copying the existing template does not alter it.
+
+Each reference cell is identified by **assignment, actor and operational stage**.
+The report's covered cells are the union of planned required stages, recorded
+operational intervals and supplied reference observations, including an omitted
+person. A person working on two assignments contributes separate cells.
+
+| Plan/reference tolerance | Quantity compared | Units and aggregation |
+|---|---|---|
+| `max_absolute_timing_error_seconds` | Largest absolute difference between complete recorded timing and the independent reference for any covered cell | Seconds; maximum across all assignments/actors/stages, with no averaging |
+| `max_missing_actor_stages` | Cells with positive reference work and no recorded interval | Whole count across all assignments/actors/stages in this report |
+| `max_recording_burden_seconds` | Recording burden supplied for all covered cells | Total seconds summed across this report; not a per-person, per-stage or per-assignment ceiling |
+
+For example, two cells with timing discrepancies of 1 and 4 seconds have a maximum
+of 4 seconds. If one cell has positive reference work without a recorded interval,
+the omitted count is 1. Burden of 2 and 3 seconds totals 5 seconds. Adding an
+assignment adds its cells to these same aggregates: the maximum can increase,
+and omission count and burden can increase. Limits do not automatically rescale.
+A method reviewer must choose thresholds for the intended report scope before
+collection, including the number and coverage of planned assignments.
 
 The public pilot pack is useful for developing the instrument. A later protected
 comparison needs independently constructed tasks and controlled prior exposure.
@@ -104,8 +154,21 @@ The new diagnostic directory contains the supplied reference, per-actor/stage
 recorded lower bounds and discrepancies, omitted stages and burden. It reports
 whether the supplied tolerances were met, exceeded or remain unknown. Empty
 observations, incomplete recording and missing tolerances cannot establish a
-passing measurement pilot. Identity, permission and reference independence remain
-supplied declarations.
+passing measurement pilot. The diagnostic names the covered assignment IDs,
+assignment count, cell count and the known cells for each metric so its scope is
+inspectable. Identity, permission and reference independence remain supplied
+declarations.
+
+A known monotone lower bound above a tolerance bound to the collection plan is
+already a failure: burden of 10 seconds against a 5-second report ceiling yields
+`repair_required` even if another cell has unknown burden. Known omissions above
+the bound count behave the same way. An incomplete bound at or below its ceiling
+stays unknown. The timing metric uses only cells with complete recorded timing;
+an absolute difference from an incomplete recorded lower bound is not itself a
+lower bound on timing error. A known complete timing cell above its bound still
+requires repair when another reference cell is unknown. Unbound or unknown
+thresholds cannot establish a passing pilot, and a reference that changes the
+sealed thresholds is refused.
 
 Review discrepancies and feedback against the predeclared stop/repair rule. List
 the affected observations, actual instrument changes and any repeat observations.

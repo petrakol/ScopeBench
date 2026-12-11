@@ -23,6 +23,7 @@
     td, th { padding: .55rem .5rem; border-bottom: 1px solid #d6ded7; vertical-align: top; }
     thead th { font-size: .9rem; color: #475b51; }
     code { font: .85rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f4ef; border-radius: .4rem; padding: .8rem; }
     details { margin: 1rem 0; }
     summary { cursor: pointer; color: #145e49; font-weight: 650; }
     a { color: #145e49; text-underline-offset: .15em; }
@@ -37,6 +38,7 @@
 <main>
   <header><b>ScopeBench</b><h1>$evidence</h1><p>$assigned assigned attempts</p></header>
   <p class="notice">$notice</p>
+  $snapshot
   <p>Each condition below keeps all assigned work, failed submissions and missing evidence visible. Recorded effort is a lower bound while required work remains unaccounted for.</p>
   $sections
   <footer><h2>Inspect the saved evidence</h2><nav aria-label="Saved evidence">$links</nav><p>Study-only effort is shown separately from operational work. Comparisons require the declared task, assignment and analysis plan.</p></footer>

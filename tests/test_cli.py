@@ -537,6 +537,7 @@ def test_planned_assessor_independence_depends_on_actual_work(tmp_path, operatio
         assert main(args) == 0
         record = json.loads(output.read_text())
         assert record["independence_declared"]
+        recorder.start("assessor", "measurement", at=184)
         duplicate = tmp_path / "duplicate-duration.json"
         with pytest.raises(SystemExit):
             main(
@@ -736,3 +737,151 @@ def test_wheel_inventory_rejects_internally_consistent_stale_study(tmp_path, whe
     payload[prefix + "freeze_manifest.json"] = json.dumps(manifest).encode()
     with pytest.raises(ValueError, match="frozen study resource differs from source"):
         verify_inventory(write_wheel(tmp_path, payload))
+
+
+@pytest.mark.parametrize("invalid", ["missing", "cross_assessor", "wrong_submission"])
+def test_assessment_references_are_rejected_before_publication(tmp_path, invalid):
+    work, assignment = prepared_work(tmp_path)
+    recorder = submit_work(work, assignment)
+    criteria = actual_criteria(tmp_path)
+    original_path = tmp_path / "original.json"
+    assert main(assess_arguments(work, criteria, original_path)) == 0
+    original = original_path.read_bytes()
+    reference = json.loads(original)["record_id"]
+    actor = "assessor"
+    if invalid == "missing":
+        reference = "absent-record"
+    elif invalid == "cross_assessor":
+        actor = "different-assessor"
+    else:
+        recorder.reopen("reviewer", "Synthetic second submission", at=200)
+        recorder.submit("resolved", artifact_hash=json.loads(original)["artifact_hash"], at=201)
+    output = tmp_path / "invalid-correction.json"
+    with pytest.raises(SystemExit) as failure:
+        main(
+            assess_arguments(work, criteria, output, assessor=actor)
+            + [
+                "--supersedes",
+                reference,
+                "--supersession-reason",
+                "Synthetic correction reason",
+            ]
+        )
+    assert failure.value.code == 2
+    assert not output.exists()
+    assert original_path.read_bytes() == original
+
+
+def test_explicit_adjudication_publishes_all_original_judgments(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    submit_work(work, assignment)
+    criteria = actual_criteria(tmp_path)
+    first, second, final = (tmp_path / name for name in ("first.json", "second.json", "final.json"))
+    assert main(assess_arguments(work, criteria, first)) == 0
+    assert main(assess_arguments(work, criteria, second, assessor="second-assessor")) == 0
+    originals = [first.read_bytes(), second.read_bytes()]
+    ids = [json.loads(value)["record_id"] for value in originals]
+    assert (
+        main(
+            assess_arguments(work, criteria, final, assessor="adjudicator")
+            + [
+                "--adjudicates",
+                ids[0],
+                "--adjudicates",
+                ids[1],
+            ]
+        )
+        == 0
+    )
+    assert [first.read_bytes(), second.read_bytes()] == originals
+    assert json.loads(final.read_text())["adjudicates"] == ids
+
+
+def test_attempt_report_snapshot_replays_exact_evidence_and_capture_time(tmp_path):
+    from test_handoff_core import assignment, finished, assessment_segment
+
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    receipt = assessment_segment(plan, current, seconds=7.0, unknown=True)
+    output = tmp_path / "attempt-report"
+    report = cli.write_report([plan], [current], [], output, assessment_attempts=[receipt])
+    assert cli.replay_report(output) == report
+    assert report["assessment_attempt_records"] == [receipt]
+    assert report["conditions"][0]["assessment_seconds_lower_bound"] == 7
+    manifest_path = output / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+    assert "assessment_attempts.py" in manifest["analysis_code"]
+    assert "inputs/assessment_attempts.json" in manifest["files"]
+    manifest["captured_at"] = "2026-12-11T00:00:00"
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="explicit UTC"):
+        cli.replay_report(output)
+
+
+def test_direct_correction_loads_nested_attempt_bound_evidence_from_sealed_run(tmp_path):
+    work, assignment = prepared_work(tmp_path)
+    run = tmp_path / "run"
+    initialize_run([work / "assignment.json"], run)
+    submit_work(work, assignment)
+    criteria = actual_criteria(tmp_path)
+    first = run / "checks/first.json"
+    assert main(assess_arguments(work, criteria, first)) == 0
+    judgment = json.loads(first.read_text())
+    judgment.update(
+        schema_version="scopebench.handoff.assessment.v3", assessment_attempt_id="audit"
+    )
+    bundle = run / "assessment-attempts/completed-segment"
+    bundle.mkdir(parents=True)
+    nested = bundle / "judgment.json"
+    nested.write_text(json.dumps(judgment))
+    receipt = {
+        key: judgment[key]
+        for key in (
+            "assignment_id",
+            "session_id",
+            "submission_id",
+            "case_id",
+            "case_hash",
+            "study_hash",
+            "artifact_hash",
+            "assessor_id",
+            "independence_declared",
+            "session_evidence_kind",
+            "criteria",
+        )
+    }
+    receipt.update(
+        schema_version="scopebench.handoff.assessment_attempt.v1",
+        record_id="completed-segment",
+        attempt_id="audit",
+        segment_index=1,
+        status="completed",
+        assessment_seconds_lower_bound=5.0,
+        time_unknown=False,
+        timing_source="attempt_elapsed",
+        judgment_record_id=judgment["record_id"],
+        recorded_at="2026-12-11T00:00:00+00:00",
+    )
+    (bundle / "attempt.json").write_text(json.dumps(receipt))
+    first.unlink()
+    original = nested.read_bytes()
+    corrected = run / "checks/correction.json"
+    assert (
+        main(
+            assess_arguments(work, criteria, corrected)
+            + [
+                "--supersedes",
+                judgment["record_id"],
+                "--supersession-reason",
+                "Synthetic own correction",
+            ]
+        )
+        == 0
+    )
+    assert nested.read_bytes() == original
+    report = tmp_path / "nested-report"
+    assert main(["handoff", "report", "--run", str(run), "--out", str(report)]) == 0
+    restored = cli.replay_report(report)
+    assert restored["conditions"][0]["assessment_seconds_lower_bound"] == 5
+    assert len(restored["outcome_records"]) == 2

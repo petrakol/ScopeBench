@@ -121,8 +121,8 @@ On Python 3.11+, the manual helpers accept explicit arguments. Replace
 verification notes with the results:
 
 ```bash
-python scripts/release_guard.py request --version 0.7.0 --tag v0.7.0 --target-sha FULL_REVIEWED_SHA
-python scripts/release_receipt.py --target-sha FULL_REVIEWED_SHA --version 0.7.0 --out-dir dist --verification-reference local-checks.md dist/scopebench-0.7.0-py3-none-any.whl dist/scopebench-0.7.0.tar.gz uv.lock
+python scripts/release_guard.py request --version 0.8.0 --tag v0.8.0 --target-sha FULL_REVIEWED_SHA
+python scripts/release_receipt.py --target-sha FULL_REVIEWED_SHA --version 0.8.0 --out-dir release-receipt --verification-reference local-checks.md dist/scopebench-0.8.0-py3-none-any.whl dist/scopebench-0.8.0.tar.gz uv.lock
 ```
 
 The guard validates source/version/tag/notes consistency without publishing. The
@@ -158,9 +158,18 @@ runtime dependencies. Record their versions and run the focused synthetic journe
 python scripts/check_browser.py --chromium /absolute/path/to/chromium --out .scopebench-runs/browser-check
 ```
 
-The command exercises the actual controls and writes a receipt plus desktop/mobile
-screenshots. Inspect those screenshots and the affected focus/keyboard behavior;
-geometry assertions alone do not prove appearance. `--headed` is available when
+The command exercises the recorder, personal practice, landing page, demo and
+summary using actual controls over loopback HTTP. It writes a receipt plus
+desktop/mobile screenshots. The recorder journey includes preparation without
+reviewer exposure, explicit reviewer reveal and focus, the exact editable path,
+question-response reconciliation, a readable captured receipt, bound continuation
+commands, same-run report publication and read-only second-page ownership before
+explicit takeover/recovery. The practice journey includes the full authorized
+task, original source, unresolved and failed attempts followed by repair, every
+check and captured submission, unsaved edits, dialog focus, a lost committed
+response, disconnected-read recovery and confirmed time during uncertainty.
+Inspect those screenshots and the affected focus/keyboard behavior; geometry
+assertions alone do not prove appearance. `--headed` is available when
 the acceptance machine has a graphical display. The fixture is synthetic and
 never human-study evidence.
 
@@ -191,8 +200,8 @@ keyboard focus, errors and the second-page recovery controls. Finishing must
 leave the saved result visible. These personal fixtures are software acceptance,
 not participant observations.
 
-The existing browser checker can record desktop and narrow screenshots of the
-recorder, demo and derived summary on that machine:
+The browser checker records desktop and narrow screenshots of the recorder,
+personal practice, same-run result, demo and derived summary on that machine:
 
 ```bash
 uv run --frozen --extra dev python scripts/check_browser.py --native-macos --out .scopebench-runs/mac-acceptance

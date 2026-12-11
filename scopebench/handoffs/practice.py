@@ -58,6 +58,46 @@ def _hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _history_signature(run: Path) -> tuple:
+    """Notice changed bytes/paths without reparsing every unchanged v2 snapshot.
+
+    A fresh open still validates the complete hash chain. ctime also detects a
+    same-size edit whose mtime was restored; a changed signature is revalidated.
+    This is a local filesystem continuity guard, not tamper-proof storage.
+    """
+    paths = [run / "practice.json", run / "checkpoints"]
+    paths.extend(sorted((run / "checkpoints").glob("*.json")))
+    signature = []
+    for path in paths:
+        stat = path.lstat()
+        if path.is_symlink():
+            raise ValueError("practice state cannot be a symbolic link")
+        signature.append(
+            (
+                path.name,
+                stat.st_dev,
+                stat.st_ino,
+                stat.st_mode,
+                stat.st_size,
+                stat.st_mtime_ns,
+                stat.st_ctime_ns,
+            )
+        )
+    return tuple(signature)
+
+
+def _choice(source: str, original: str) -> tuple[int | None, str]:
+    """Describe only choices proven by the retained captured bytes."""
+    if source == original:
+        return None, "Original code; no maximum"
+    match = re.search(r"    return min\(2 \*\* \(attempt - 1\), ([0-9]+)\)\n\Z", source)
+    if match:
+        maximum = int(match[1])
+        if source == _candidate(original, maximum):
+            return maximum, f"Maximum {_seconds(maximum)}"
+    return None, "Custom captured code; maximum not inferred"
+
+
 def _load_practice(run: Path) -> tuple[dict, dict, int]:
     marker = run / "practice.json"
     if not marker.is_file():
@@ -534,6 +574,7 @@ class PracticeSession:
             self._checkpoint_hash = _hash(
                 (self.run / "checkpoints" / f"{self.number:08d}.json").read_bytes()
             )
+            self._history_signature = _history_signature(self.run)
             return self
         except BaseException:
             self.close()
@@ -554,6 +595,19 @@ class PracticeSession:
             self._checkpoint_hash = _hash(
                 (self.run / "checkpoints" / f"{self.number:08d}.json").read_bytes()
             )
+            signature = _history_signature(self.run)
+            prior = self._history_signature
+            # Only our appended checkpoint and its directory metadata may have
+            # changed. Never bless an edited older snapshot as a side effect.
+            if (
+                signature[0] != prior[0]
+                or signature[1][:4] != prior[1][:4]
+                or signature[2:-1] != prior[2:]
+            ):
+                _load_practice(self.run)
+                if _history_signature(self.run) != signature:
+                    raise ValueError("practice changed while saving its checkpoint")
+            self._history_signature = signature
         except Exception as error:
             self._invalid = True
             raise PracticeConflict(
@@ -566,10 +620,16 @@ class PracticeSession:
                 "Reopen this exercise to recover its last saved checkpoint before continuing."
             )
         try:
+            signature = _history_signature(self.run)
+            if signature == self._history_signature:
+                return
             _, _, number = _load_practice(self.run)
             fingerprint = _hash((self.run / "checkpoints" / f"{number:08d}.json").read_bytes())
             if number != self.number or fingerprint != self._checkpoint_hash:
                 raise ValueError("a different process changed the saved exercise")
+            if _history_signature(self.run) != signature:
+                raise ValueError("saved exercise changed while its history was validated")
+            self._history_signature = signature
         except (ValueError, OSError) as error:
             self._invalid = True
             raise PracticeConflict(
@@ -605,18 +665,54 @@ class PracticeSession:
             None,
         )
         checks = {item["submission_id"]: item for item in self.context["checks"]}
-        attempts = [
-            {
-                **item,
-                "check_summary": checks[item["submission_id"]]["summary"]
-                if item["submission_id"] in checks
-                else "Not checked",
-                "first_failed_example": checks.get(item["submission_id"], {}).get(
-                    "first_failed_example"
-                ),
-            }
-            for item in recorded["submissions"]
-        ]
+        specs = {}
+        if any(result["checks"] for result in checks.values()):
+            study = load_study(Path(self.assignment["study_dir"]))
+            grader = read_json(study["study_dir"] / case_by_id(study, CASE)["grader_path"])
+            specs = {item["check_id"]: item for item in grader["checks"]}
+        attempts = []
+        for item in recorded["submissions"]:
+            result = checks.get(item["submission_id"])
+            artifact = self.run / "artifacts" / f"{item['artifact_hash']}.py"
+            if artifact.is_symlink() or _hash(artifact.read_bytes()) != item["artifact_hash"]:
+                raise PracticeConflict("Saved practice submission changed; reopen the exercise.")
+            source = artifact.read_text(encoding="utf-8")
+            maximum, choice = _choice(source, self.packet["source"])
+            check_details = []
+            for check in result["checks"] if result else []:
+                spec = specs[check["check_id"]]
+                expected = (
+                    f"raise {spec['raises']}"
+                    if "raises" in spec
+                    else f"return {_seconds(spec['expected'])}"
+                )
+                check_details.append(
+                    {
+                        **check,
+                        "description": f"At attempt {spec['args'][0]}, {expected}.",
+                    }
+                )
+            status = (
+                "not_checked"
+                if result is None
+                else "execution_error"
+                if not result["checks"]
+                else "passed"
+                if all(check["passed"] for check in result["checks"])
+                else "failed"
+            )
+            attempts.append(
+                {
+                    **item,
+                    "captured_source": source,
+                    "selected_maximum": maximum,
+                    "choice_summary": choice,
+                    "check_status": status,
+                    "check_details": check_details,
+                    "check_summary": result["summary"] if result else "Not checked",
+                    "first_failed_example": result["first_failed_example"] if result else None,
+                }
+            )
         if self.finished:
             phase = "finished"
         elif self.recovery_required:
@@ -661,6 +757,7 @@ class PracticeSession:
             "active_stage": active[0]["activity"] if active else None,
             "recorded_by_stage": by_stage,
             "active": bool(recorded["active"]) and not self.recovery_required,
+            "supported_practice_minutes": 5,
             "paused": not bool(recorded["active"]) and phase == "review",
             "run_path": str(self.run),
             "resume_command": _resume_command(self.run),

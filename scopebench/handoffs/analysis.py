@@ -14,48 +14,45 @@ from scopebench.handoffs.records import (
     validate_assignment_binding,
     operational_actor_ids,
 )
-from scopebench.handoffs.outcomes import Outcome, parse_outcome
+from scopebench.handoffs.assessment_attempts import AssessmentAttempt, parse_assessment_attempt
+from scopebench.handoffs.outcomes import (
+    Outcome,
+    active_outcomes,
+    parse_outcome,
+    primary_outcome,
+    validate_outcome_references,
+)
 
 
-def _primary(records: list[Outcome]) -> Outcome | None:
-    """Select only a unique explicit successor; preserve disagreement as unknown."""
-    if not records:
-        return None
-    indexed = {record.record_id: record for record in records}
-    if len(indexed) != len(records):
-        raise ValueError("duplicate outcome record identifier")
-    consumed: set[str] = set()
-    graph: dict[str, list[str]] = {}
-    for record in records:
-        references = ([record.supersedes] if record.supersedes else []) + record.adjudicates
-        if record.adjudicates and len(record.adjudicates) < 2:
-            raise ValueError("adjudication must reference at least two prior judgments")
-        if any(reference not in indexed for reference in references):
-            raise ValueError(
-                "supersession/adjudication must bind the same assignment, submission and method"
-            )
-        graph[record.record_id] = references
-        consumed.update(references)
-    visiting: set[str] = set()
-    visited: set[str] = set()
-
-    def visit(identifier: str) -> None:
-        if identifier in visiting:
-            raise ValueError("cyclic outcome supersession or adjudication")
-        if identifier in visited:
-            return
-        visiting.add(identifier)
-        for reference in graph[identifier]:
-            visit(reference)
-        visiting.remove(identifier)
-        visited.add(identifier)
-
-    for identifier in graph:
-        visit(identifier)
-    remaining = [record for record in records if record.record_id not in consumed]
-    if len(remaining) > 1 and records[0].evidence_kind != "human_assessment":
-        raise ValueError("duplicate verification method without explicit supersession")
-    return remaining[0] if len(remaining) == 1 else None
+def _quality(
+    methods: dict[str, list[Outcome]], checks: dict[str, Outcome], evidence_kind: str
+) -> dict[str, Any]:
+    """Use one tri-state quality contract for current and retained submissions."""
+    automatic = checks.get("automated_checks") or checks.get("fixture")
+    human = checks.get("human_assessment")
+    complete = bool(
+        automatic
+        and automatic.verification_status == "completed"
+        and (evidence_kind == "fixture" or (human and human.verification_status == "completed"))
+    )
+    active = [record for records in methods.values() for record in active_outcomes(records)]
+    error = any(
+        record.verification_status == "completed" and record.material_errors > 0
+        for record in active
+    )
+    disputed = "human_assessment" in methods and "human_assessment" not in checks
+    missing = []
+    if automatic is None:
+        missing.append("automated_checks" if evidence_kind != "fixture" else "fixture")
+    if evidence_kind != "fixture" and human is None and not disputed:
+        missing.append("human_assessment")
+    return {
+        "quality_assessment_complete": complete,
+        "material_error_detected": True if error else False if complete else None,
+        "verification_errors": sum(record.verification_status == "error" for record in active),
+        "missing_quality_methods": missing,
+        "assessment_disputed": disputed,
+    }
 
 
 def _verified(checks: dict[str, Outcome], evidence_kind: str, status: str) -> bool:
@@ -77,6 +74,8 @@ def analyze(
     assignments: list[dict[str, Any]],
     sessions: list[dict[str, Any]],
     verifications: list[dict[str, Any]],
+    *,
+    assessment_attempts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Include every assigned attempt, failed-work effort and missing observation.
 
@@ -213,21 +212,102 @@ def analyze(
             and any(
                 interval["actor_id"] == checked.assessor_id
                 and interval["activity"] == "measurement"
-                for interval in facts["intervals"]
+                for interval in facts["active"]
             )
         ):
             raise ValueError(
-                "assessment effort has both interval and supplied-seconds sources; choose one measurement basis"
+                "assessment effort has both active interval and supplied-seconds sources; pause and declare one measurement basis"
             )
         verification_index.setdefault((checked.assignment_id, submission_id), {}).setdefault(
             checked.evidence_kind, []
         ).append(checked)
         outcome_records.append(checked)
+    validate_outcome_references(outcome_records)
+    audit_segments = [parse_assessment_attempt(value) for value in assessment_attempts or []]
+    segment_ids: set[str] = set()
+    attempts: dict[str, list[AssessmentAttempt]] = defaultdict(list)
+    judgment_index = {record.record_id: record for record in outcome_records}
+    for segment in audit_segments:
+        if segment.record_id in segment_ids or segment.record_id in record_ids:
+            raise ValueError("duplicate assessment attempt receipt identifier")
+        segment_ids.add(segment.record_id)
+        bound_session = session_index.get(segment.assignment_id)
+        if bound_session is None:
+            raise ValueError("assessment attempt has no recorded assigned session")
+        facts = derive(bound_session)
+        submitted = next(
+            (row for row in facts["submissions"] if row["submission_id"] == segment.submission_id),
+            None,
+        )
+        if (
+            submitted is None
+            or segment.session_id != bound_session.session_id
+            or segment.case_id != bound_session.case_id
+            or segment.case_hash != bound_session.case_hash
+            or segment.study_hash != bound_session.study_hash
+            or segment.artifact_hash != submitted["artifact_hash"]
+            or segment.session_evidence_kind != bound_session.evidence_kind
+        ):
+            raise ValueError("assessment attempt is bound to another case, session or submission")
+        if segment.independence_declared and segment.assessor_id in operational_actor_ids(
+            bound_session
+        ):
+            raise ValueError("independence declaration needs a separate named assessor")
+        plan = indexed[segment.assignment_id]
+        if plan.criterion_ids is not None and not {
+            row.criterion_id for row in segment.criteria
+        }.issubset(plan.criterion_ids):
+            raise ValueError("assessment attempt criteria do not match the frozen assignment")
+        attempts[segment.attempt_id].append(segment)
+    context_fields = (
+        "assignment_id",
+        "session_id",
+        "submission_id",
+        "case_id",
+        "case_hash",
+        "study_hash",
+        "artifact_hash",
+        "assessor_id",
+        "independence_declared",
+        "session_evidence_kind",
+    )
+    linked_judgments: set[str] = set()
+    for attempt_id, segments in attempts.items():
+        segments.sort(key=lambda row: row.segment_index)
+        if [row.segment_index for row in segments] != list(range(1, len(segments) + 1)):
+            raise ValueError("assessment attempt segments must be unique and contiguous")
+        for segment in segments:
+            if any(
+                getattr(segment, field) != getattr(segments[0], field) for field in context_fields
+            ):
+                raise ValueError("assessment attempt segments changed their declared context")
+            if segment.status != "completed":
+                continue
+            judgment = judgment_index.get(segment.judgment_record_id or "")
+            if (
+                segment is not segments[-1]
+                or judgment is None
+                or judgment.evidence_kind != "human_assessment"
+                or judgment.assessment_attempt_id != attempt_id
+                or judgment.record_id in linked_judgments
+                or any(
+                    getattr(segment, field) != getattr(judgment, field) for field in context_fields
+                )
+                or [row.model_dump() for row in segment.criteria]
+                != [row.model_dump() for row in judgment.criteria]
+            ):
+                raise ValueError("completed assessment attempt must bind its exact unique judgment")
+            linked_judgments.add(judgment.record_id)
+    if any(
+        record.assessment_attempt_id is not None and record.record_id not in linked_judgments
+        for record in outcome_records
+    ):
+        raise ValueError("attempt-bound judgment is missing its completed assessment receipt")
     selected: dict[tuple[str, str], dict[str, Outcome]] = {}
     for key, methods in verification_index.items():
         selected[key] = {}
         for method, records in methods.items():
-            primary = _primary(records)
+            primary = primary_outcome(records)
             if primary is not None:
                 selected[key][method] = primary
     conditions: dict[str, dict[str, Any]] = {}
@@ -259,6 +339,8 @@ def analyze(
                 "measurement_seconds_lower_bound": 0.0,
                 "assessment_seconds_lower_bound": 0.0,
                 "assessment_time_unknown_records": 0,
+                "assessment_attempts": 0,
+                "incomplete_assessment_attempts": 0,
                 "unresolved_assessment_sets": 0,
                 "prior_submission_material_error_cases": 0,
                 "retained_submissions": 0,
@@ -312,6 +394,10 @@ def analyze(
                     "quality_assessment_complete": False,
                     "material_error_detected": None,
                     "verification_errors": 0,
+                    "missing_quality_methods": ["fixture"]
+                    if assignment.evidence_kind == "fixture"
+                    else ["automated_checks", "human_assessment"],
+                    "assessment_disputed": False,
                 }
             )
             continue
@@ -370,42 +456,51 @@ def analyze(
         condition["retained_submissions"] += len(facts["submissions"])
         prior_error = any(
             record.verification_status == "completed" and record.material_errors > 0
-            for key, methods in selected.items()
+            for key, methods in verification_index.items()
             if key[0] == assignment.assignment_id and key[1] != facts["submission_id"]
-            for record in methods.values()
+            for records in methods.values()
+            for record in active_outcomes(records)
         )
         condition["prior_submission_material_error_cases"] += int(prior_error)
         for record in all_checks:
-            if record.evidence_kind != "human_assessment":
+            if (
+                record.evidence_kind != "human_assessment"
+                or record.assessment_attempt_id is not None
+            ):
                 continue
             if record.assessment_seconds is not None:
                 condition["assessment_seconds_lower_bound"] += record.assessment_seconds
                 condition["measurement_seconds_lower_bound"] += record.assessment_seconds
-            elif not any(
-                interval["actor_id"] == record.assessor_id and interval["activity"] == "measurement"
-                for interval in facts["intervals"]
-            ):
+            else:
+                # Unbound legacy judgments cannot claim that any earlier work
+                # by this actor measured this particular audit.
                 condition["assessment_time_unknown_records"] += 1
+        bound_segments = [
+            segment
+            for segment in audit_segments
+            if segment.assignment_id == assignment.assignment_id
+        ]
+        condition["assessment_attempts"] += len({segment.attempt_id for segment in bound_segments})
+        condition["incomplete_assessment_attempts"] += sum(
+            segments[-1].status != "completed"
+            for segments in attempts.values()
+            if segments[0].assignment_id == assignment.assignment_id
+        )
+        for segment in bound_segments:
+            seconds = segment.assessment_seconds_lower_bound or 0.0
+            condition["assessment_seconds_lower_bound"] += seconds
+            condition["measurement_seconds_lower_bound"] += seconds
+            condition["assessment_time_unknown_records"] += int(segment.time_unknown)
+        quality = _quality(
+            verification_index.get((assignment.assignment_id, facts["submission_id"]), {}),
+            checks,
+            recorded_session.evidence_kind,
+        )
         automatic = checks.get("automated_checks") or checks.get("fixture")
         human = checks.get("human_assessment")
-        quality_complete = bool(
-            automatic
-            and automatic.verification_status == "completed"
-            and (
-                recorded_session.evidence_kind == "fixture"
-                or (human and human.verification_status == "completed")
-            )
-        )
-        has_material_error = any(
-            checked.verification_status == "completed" and checked.material_errors > 0
-            for checked in checks.values()
-        )
-        material_error_detected = (
-            True if has_material_error else False if quality_complete else None
-        )
-        verification_errors = sum(
-            checked.verification_status == "error" for checked in checks.values()
-        )
+        quality_complete = quality["quality_assessment_complete"]
+        has_material_error = quality["material_error_detected"] is True
+        verification_errors = quality["verification_errors"]
         condition["material_error_cases"] += int(has_material_error)
         condition["quality_assessed_cases"] += int(quality_complete)
         condition["quality_unknown_cases"] += int(not quality_complete)
@@ -446,8 +541,14 @@ def analyze(
         successful_ordinals = set()
         for ordinal, submitted in enumerate(facts["submissions"], 1):
             bound_checks = selected.get((assignment.assignment_id, submitted["submission_id"]), {})
-            submission_success = _verified(
-                bound_checks, recorded_session.evidence_kind, submitted["status"]
+            submission_quality = _quality(
+                verification_index.get((assignment.assignment_id, submitted["submission_id"]), {}),
+                bound_checks,
+                recorded_session.evidence_kind,
+            )
+            submission_success = (
+                _verified(bound_checks, recorded_session.evidence_kind, submitted["status"])
+                and submission_quality["material_error_detected"] is False
             )
             if submission_success:
                 successful_ordinals.add(ordinal)
@@ -462,9 +563,7 @@ def analyze(
                         and interval["submission_ordinal"] == ordinal
                     ),
                     "primary_outcome_ids": [record.record_id for record in bound_checks.values()],
-                    "material_error_detected": any(
-                        record.material_errors > 0 for record in bound_checks.values()
-                    ),
+                    **submission_quality,
                 }
             )
         condition["failed_or_unverified_work_seconds_lower_bound"] += sum(
@@ -503,9 +602,7 @@ def analyze(
                 "active_seconds": active_seconds,
                 "timing_complete": facts["timing_complete"],
                 "verified_success": success,
-                "quality_assessment_complete": quality_complete,
-                "material_error_detected": material_error_detected,
-                "verification_errors": verification_errors,
+                **quality,
                 "by_actor_seconds": dict(by_actor),
                 "elapsed_seconds": last - first if first is not None and last is not None else None,
                 "waiting_seconds": None,
@@ -534,12 +631,13 @@ def analyze(
             else "descriptive_only"
         )
     return {
-        "schema_version": "scopebench.handoff.report.v3",
+        "schema_version": "scopebench.handoff.report.v4",
         "evidence_kind": next(iter(kinds)),
         "assigned_attempts": len(roster),
         "conditions": list(conditions.values()),
         "attempts": rows,
         "outcome_records": [record.model_dump() for record in outcome_records],
+        "assessment_attempt_records": [segment.model_dump() for segment in audit_segments],
         "identity_and_independence_authenticated": False,
         "winner": None,
         "interpretation": (
@@ -550,7 +648,11 @@ def analyze(
             "automatic check passes and ordinary human assessments are reported separately. "
             "Material-error cases refer to the current submitted candidate; prior-submission errors "
             "and all superseded/disputed ratings remain visible separately. Only a unique explicit "
-            "supersession/adjudication selects a primary judgment; unresolved ratings stay unknown. "
+            "same-assessor correction or explicit adjudication selects a primary judgment; unresolved "
+            "ratings leave coverage incomplete while a reported material error remains visible. "
+            "Study-only audit attempts retain exact segment timing, including incomplete work. "
+            "Unbound judgments without a supplied duration retain unknown assessment time; "
+            "closed actor intervals do not establish which audit they measured. "
             "Complete labor coverage requires a declared work scope and current per-stage declarations, "
             "which are not authentication. Complete quality coverage "
             "requires completed automated and human records for observed sessions, or a completed "
@@ -620,7 +722,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
     lines += [
         "",
-        "Study-only work is separate from operational effort. Missing assessment duration is unknown, not zero. Supplied assessment durations and timed intervals cannot both count the same assessor's work.",
+        "Study-only work is separate from operational effort. Missing assessment duration is unknown, not zero. Attempt-bound audit segments count once; unrelated earlier intervals do not cover a later audit. Legacy unbound durations retain their declared measurement basis.",
         "",
         "## Assigned-attempt trail",
         "",
@@ -630,6 +732,40 @@ def render_markdown(report: dict[str, Any]) -> str:
     for row in report["attempts"]:
         lines.append(
             f"| {_cell(row['assignment_id'])} | {_cell(row['case_id'])} | {_cell(row['participant_id'])} | {_cell(row['condition_id'])} | {_cell(row['status'])} | {row['timing_complete']} | {row['quality_assessment_complete']} | {_cell(row['submission_id'] or 'None')} | {len(row['submissions'])} |"
+        )
+    lines += [
+        "",
+        "## Retained submission quality",
+        "",
+        "| Assignment | Submission | Material error | Quality covered | Missing methods | Disputed human judgments | Checker errors |",
+        "|---|---|---|---|---|---|---:|",
+    ]
+    for row in report["attempts"]:
+        for submitted in row["submissions"]:
+            detected = submitted["material_error_detected"]
+            lines.append(
+                f"| {_cell(row['assignment_id'])} | {_cell(submitted['submission_id'])} | "
+                f"{'Unknown' if detected is None else detected} | {submitted['quality_assessment_complete']} | "
+                f"{_cell(', '.join(submitted['missing_quality_methods']) or 'None')} | "
+                f"{submitted['assessment_disputed']} | {submitted['verification_errors']} |"
+            )
+    lines += [
+        "",
+        "## Study-only assessment attempts",
+        "",
+        "Incomplete findings are retained without a verdict. Each receipt records one segment; resume gaps remain unknown.",
+        "",
+        "| Attempt | Segment | Submission | Assessor | Status | Seconds lower bound | Time unknown | Judgment |",
+        "|---|---:|---|---|---|---:|---|---|",
+    ]
+    for segment in report["assessment_attempt_records"]:
+        seconds = segment["assessment_seconds_lower_bound"]
+        shown = "Unknown" if seconds is None else f"{seconds:.2f}"
+        lines.append(
+            f"| {_cell(segment['attempt_id'])} | {segment['segment_index']} | "
+            f"{_cell(segment['submission_id'])} | {_cell(segment['assessor_id'])} | "
+            f"{_cell(segment['status'])} | {shown} | {segment['time_unknown']} | "
+            f"{_cell(segment['judgment_record_id'] or 'None')} |"
         )
     lines += [
         "",

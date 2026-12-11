@@ -73,6 +73,8 @@
     th, td { padding: .65rem .35rem; border-bottom: 1px solid #dee5d9; vertical-align: top; }
     th { color: #586b5c; font-size: .8rem; font-weight: 600; }
     .result-number { font-size: 1.6rem; letter-spacing: -.03em; margin: .6rem 0; font-weight: 650; }
+    .code-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    .check-list { padding-left: 1.3rem; }
     .receipt { max-width: 48rem; margin-top: 2rem; }
     .receipt dl { display: grid; grid-template-columns: minmax(9rem, .7fr) 1fr; gap: .6rem 1.1rem; }
     .receipt dt { color: #5c6e60; }
@@ -93,6 +95,7 @@
       .steps { gap: .8rem; font-size: .82rem; }
       .masthead { align-items: baseline; }
       .intro { margin-top: 2rem; }
+      .code-comparison { grid-template-columns: 1fr; }
     }
     @media (max-width: 430px) { .rail { grid-template-columns: 1fr; } .actions > button { width: 100%; } .receipt dl { grid-template-columns: 1fr; gap: .2rem; } .receipt dd { margin-bottom: .6rem; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
@@ -115,6 +118,7 @@
     <ol><li>Look up the missing policy.</li><li>Decide which maximum the code should use.</li><li>Check your submission and inspect the work needed to get there.</li></ol>
     <button id="start-review" class="primary primary-action" data-action>Start my review</button>
     <p class="muted">The timer starts when you begin. You can pause, save and return at any time.</p>
+    <p class="small">This tiny rehearsal supports about five minutes of active practice and a few attempts. Longer practice remains outside its measured storage and response budget.</p>
   </section>
 
   <section id="recover" class="intro" hidden aria-labelledby="recover-title">
@@ -133,6 +137,7 @@
         <section id="review-panel" class="panel" aria-labelledby="review-title">
           <h1 id="review-title" tabindex="-1">How long should the retry wait?</h1>
           <p>Keep the waits doubling until they reach the maximum selected by the owner.</p>
+          <details id="task-requirements"><summary>Full authorized task requirements</summary><pre id="task-text"></pre></details>
           <blockquote id="handoff" class="handoff"></blockquote>
           <div id="policy-box" class="policy unknown"><span id="policy-label">Missing from the handoff</span><strong id="policy-value">Maximum waiting time unknown</strong></div>
           <button id="lookup-policy" class="quiet" data-action>Look up the owner’s policy</button>
@@ -146,7 +151,7 @@
             <p id="unsaved-setting" class="small" hidden>This value is still an edit. Apply it or reset it before running checks. <button id="reset-maximum" class="text" type="button">Reset edit</button></p>
           </form>
           <p id="policy-difference" class="notice" hidden></p>
-          <details><summary>Inspect the Python change</summary><pre><code id="source"></code></pre></details>
+          <details><summary>Compare original and current draft</summary><div class="code-comparison"><div><h3>Original prepared code</h3><pre><code id="original-source"></code></pre></div><div><h3>Current draft</h3><p class="small">Applying a maximum updates this draft. Submitting captures separate immutable bytes.</p><pre><code id="source"></code></pre></div></div></details>
           <div class="actions bottom-actions"><button id="next-action" class="primary primary-action" data-action>Look up the missing policy</button><button id="check-current" class="quiet" data-action>Check current code</button></div>
           <p id="next-help" class="muted"></p>
           <button id="show-unresolved" class="text" type="button">I need help or cannot finish</button>
@@ -157,6 +162,7 @@
           <p id="result-summary" class="result-number"></p>
           <p id="failure-example" class="notice" hidden></p>
           <p id="result-explanation"></p>
+          <details id="result-check-details"><summary>Inspect every submitted task check</summary><ul id="check-details" class="check-list"></ul></details>
           <div class="actions"><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
           <p class="small">Task checks cover the stated examples. Independent human acceptance remains unassessed in personal practice.</p>
         </section>
@@ -164,11 +170,11 @@
         <section id="attempts-panel" class="panel" hidden aria-labelledby="attempts-title">
           <h2 id="attempts-title">Your review history</h2>
           <div class="table-scroll" tabindex="0" aria-label="Submitted attempts"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="attempts"></tbody></table></div>
-          <p class="small">Every attempt and its repair work stays in this exercise.</p>
+          <p class="small">Every attempt and its repair work stays in this exercise. Recorded work is combined across attempts; per-attempt effort is unavailable.</p>
         </section>
       </div>
       <aside class="rail" aria-label="Recorded work and session controls">
-        <section class="panel"><h2>Your active work</h2><p id="work-time" class="timer">0 seconds</p><p id="timer-status" class="timer-status">Ready</p><button id="pause-review" class="quiet" data-action>Pause timer</button><button id="resume-review" class="primary" data-action hidden>Continue review</button><p class="small">Pause before stepping away. The running display estimates active time; pauses and checkpoints save the recorded intervals.</p></section>
+        <section class="panel"><h2>Your active work</h2><p id="work-time" class="timer">0 seconds</p><p id="timer-status" class="timer-status">Ready</p><p id="confirmed-time" class="small">Last confirmed recorded work: 0 seconds</p><button id="pause-review" class="quiet" data-action>Pause timer</button><button id="resume-review" class="primary" data-action hidden>Continue review</button><p class="small">Pause before stepping away. The running display estimates active time; pauses and checkpoints save the recorded intervals.</p></section>
         <section class="panel"><h2>Save your progress</h2><p class="muted">You can return to this exercise with its draft and earlier attempts.</p><button id="save-review" class="quiet" data-action>Save and leave</button></section>
       </aside>
     </div>
@@ -233,6 +239,9 @@
   let blocked = false;
   let hiddenWhileActive = false;
   let needsReconnect = false;
+  let disconnected = false;
+  let reading = false;
+  const requestDeadlineMs = 10000;
   let clockSample = {revision: null, value: 0, at: 0, active: false};
 
   const seconds = value => {
@@ -249,12 +258,12 @@
   }
 
   function controls() {
-    const unavailable = pending || !!uncertain || tokenExpired || superseded || blocked || needsReconnect || !state || !attached;
-    document.querySelector('main').setAttribute('aria-busy', String(pending));
+    const unavailable = pending || reading || !!uncertain || disconnected || tokenExpired || superseded || blocked || needsReconnect || !state || !attached;
+    document.querySelector('main').setAttribute('aria-busy', String(pending || reading));
     document.querySelectorAll('button[data-action]').forEach(button => { button.disabled = unavailable; });
     $('retry-action').hidden = !uncertain || tokenExpired || blocked;
     $('reload-page').hidden = blocked || (!tokenExpired && !superseded && attached);
-    $('recovery-actions').hidden = blocked || (!uncertain && !tokenExpired && !superseded && attached);
+    $('recovery-actions').hidden = blocked || (!uncertain && !disconnected && !tokenExpired && !superseded && attached);
     $('restart-help').hidden = !blocked;
     $('restart-command').textContent = state?.resume_command || './start practice';
     $('apply-maximum').disabled = unavailable || !validMaximum() || !state?.active;
@@ -265,10 +274,11 @@
     $('maximum').disabled = unavailable || state?.phase !== 'review' || !state?.active;
     $('show-unresolved').disabled = unavailable || !state?.active;
     $('save-unresolved').disabled = unavailable || !$('blocker').value.trim() || !$('confirm-unresolved').checked;
-    $('refresh-state').disabled = pending;
-    $('retry-action').disabled = pending;
+    $('refresh-state').disabled = pending || reading;
+    $('retry-action').disabled = pending || reading;
     $('blocker').disabled = pending;
     $('confirm-unresolved').disabled = pending;
+    renderClock();
   }
 
   function validMaximum() {
@@ -290,11 +300,26 @@
     } catch (_) { /* Ignore an unreadable local form draft. */ }
   }
 
+  function checkList(attempt) {
+    const list = document.createElement('ul'); list.className = 'check-list';
+    for (const check of attempt?.check_details || []) {
+      const item = document.createElement('li');
+      item.textContent = `${check.passed ? 'Passed' : 'Failed'} · ${check.check_id}: ${check.description}`;
+      list.append(item);
+    }
+    if (!list.children.length) {
+      const item = document.createElement('li');
+      item.textContent = attempt?.check_status === 'execution_error' ? `Execution error; task outcome unknown. ${attempt.check_summary}` : 'Checks were not run; task outcome unknown.';
+      list.append(item);
+    }
+    return list;
+  }
+
   function renderHistory() {
     const attempts = state.attempts || [];
     const rows = () => attempts.map((attempt, index) => {
       const row = document.createElement('tr');
-      const decision = attempt.status === 'unresolved' ? 'Unresolved' : 'Submitted';
+      const decision = `${attempt.status === 'unresolved' ? 'Unresolved' : 'Submitted'} · ${attempt.choice_summary || 'Captured code'}`;
       for (const text of [String(index + 1), decision, attempt.check_summary || 'Checks skipped']) {
         const cell = document.createElement('td'); cell.textContent = text; row.append(cell);
       }
@@ -302,6 +327,17 @@
         const detail = document.createElement('p'); detail.className = 'small'; detail.textContent = attempt.first_failed_example;
         row.lastElementChild.append(detail);
       }
+      if (attempt.reason) {
+        const reason = document.createElement('p'); reason.textContent = `Remaining blocker: ${attempt.reason}`; row.children[1].append(reason);
+      }
+      const sourceDetail = document.createElement('details');
+      const sourceSummary = document.createElement('summary'); sourceSummary.textContent = 'Inspect captured submission';
+      const source = document.createElement('pre'); const code = document.createElement('code'); code.textContent = attempt.captured_source || ''; source.append(code);
+      const hash = document.createElement('p'); hash.className = 'small'; hash.textContent = `Immutable artifact: ${attempt.artifact_hash}`;
+      sourceDetail.append(sourceSummary, hash, source); row.children[1].append(sourceDetail);
+      const checkDetail = document.createElement('details');
+      const checkSummary = document.createElement('summary'); checkSummary.textContent = 'Inspect check details';
+      checkDetail.append(checkSummary, checkList(attempt)); row.children[2].append(checkDetail);
       return row;
     });
     $('attempts').replaceChildren(...rows());
@@ -311,8 +347,12 @@
   }
 
   function renderClock() {
-    const elapsed = clockSample.active ? Math.max(0, performance.now() - clockSample.at) / 1000 : 0;
-    $('work-time').textContent = seconds(clockSample.value + elapsed);
+    const continuous = clockSample.active && !pending && !reading && !uncertain && !disconnected && !needsReconnect && !blocked && !superseded && !tokenExpired;
+    const elapsed = continuous ? Math.max(0, performance.now() - clockSample.at) / 1000 : 0;
+    $('work-time').textContent = seconds(continuous ? clockSample.value + elapsed : state?.recorded_seconds || 0);
+    $('confirmed-time').textContent = `Last confirmed recorded work: ${seconds(state?.recorded_seconds || 0)}`;
+    $('timer-status').textContent = continuous ? 'Timer running · live estimate' : pending ? 'Saving · last confirmed time' : reading ? 'Reading progress · last confirmed time' : uncertain || disconnected || needsReconnect ? 'Continuity uncertain · last confirmed time' : 'Timer paused · recorded time';
+    $('timer-status').classList.toggle('running', continuous);
   }
 
   function render(next) {
@@ -339,6 +379,8 @@
     renderClock();
     $('handoff').textContent = state.handoff || 'Exponential retry delays are implemented. The maximum setting still needs owner confirmation.';
     $('source').textContent = state.source || '';
+    $('original-source').textContent = state.original_source || '';
+    $('task-text').textContent = state.task || '';
     const known = state.policy_maximum != null;
     $('policy-box').classList.toggle('unknown', !known);
     $('policy-label').textContent = known ? 'The owner’s selected maximum' : 'Missing from the handoff';
@@ -367,13 +409,14 @@
     const latest = state.latest_check;
     const unresolved = state.status === 'unresolved';
     const lastAttempt = (state.attempts || []).at(-1);
+    $('check-details').replaceChildren(...checkList(lastAttempt).children);
     $('results-title').textContent = unresolved ? 'This attempt is unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
     $('result-summary').textContent = latest?.summary || 'Task checks skipped';
     $('failure-example').hidden = !latest?.first_failed_example;
     $('failure-example').textContent = latest?.first_failed_example || '';
     const allPassed = latest?.checks?.length > 0 && latest.checks.every(check => check.passed === true);
     const blocker = state.unresolved_reason || lastAttempt?.reason || 'See the saved attempt.';
-    $('result-explanation').textContent = unresolved ? `Remaining blocker: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'You can return to the review or finish with this recorded result.';
+    $('result-explanation').textContent = unresolved ? `Remaining blocker: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'Checks have not established an outcome. You can return to the review or finish with this recorded result.';
     $('repair-change').textContent = allPassed ? 'Review the change again' : 'Review and repair the change';
     $('repair-change').classList.toggle('primary', !allPassed);
     $('finish-review').classList.toggle('primary', allPassed);
@@ -393,22 +436,48 @@
     controls();
   }
 
-  async function refresh() {
+  async function requestJSON(url, options = {}) {
+    const controller = new AbortController();
+    let deadline;
     try {
-      const response = await fetch('/api/state');
-      const data = await response.json();
+      return await Promise.race([
+        (async () => {
+          const response = await fetch(url, {...options, signal: controller.signal});
+          return {response, data: await response.json()};
+        })(),
+        new Promise((_, reject) => {
+          deadline = setTimeout(() => {
+            reject(new Error('The local server has not replied within 10 seconds. A save may already have completed. Read saved progress or retry the same action to confirm it.'));
+            controller.abort();
+          }, requestDeadlineMs);
+        }),
+      ]);
+    } finally { clearTimeout(deadline); }
+  }
+
+  async function refresh() {
+    if (reading) return false;
+    reading = true;
+    controls();
+    try {
+      const {response, data} = await requestJSON('/api/state');
       if (!response.ok) {
         if (data.detail?.code === 'reopen_required') blocked = true;
         throw new Error(data.detail?.message || 'Saved progress could not be read.');
       }
+      disconnected = false;
       render(data);
+      if (needsReconnect && !pending && !uncertain) await reconnect();
       if (!uncertain && !tokenExpired && !superseded && attached) message('Your progress is saved locally.');
       return true;
     } catch (error) {
+      disconnected = true;
+      needsReconnect = true;
+      attached = false;
       message(blocked ? error.message : `${error.message} Keep this page open and reconnect before continuing.`, true);
       controls();
       return false;
-    }
+    } finally { reading = false; controls(); }
   }
 
   async function send(operation, quiet = false) {
@@ -416,26 +485,26 @@
     pending = true; controls();
     if (!quiet) message(operation.action === 'submit' ? 'Running the local task checks…' : operation.action === 'attach' ? 'Connecting to your saved exercise…' : 'Saving your progress…');
     try {
-      const response = await fetch('/api/action', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-ScopeBench-Token': token}, body: JSON.stringify(operation)});
-      const data = await response.json();
+      const {response, data} = await requestJSON('/api/action', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-ScopeBench-Token': token}, body: JSON.stringify(operation)});
       if (!response.ok) {
         const detail = data.detail;
         if (detail?.state) render(detail.state);
         if (response.status === 403) tokenExpired = true;
         if (detail?.code === 'stale_client') { superseded = true; attached = false; }
-        if (detail?.code === 'reopen_required') blocked = true;
+        if (detail?.code === 'reopen_required' || detail?.code === 'save_failed') blocked = true;
         uncertain = null;
         if (response.status === 409 && !blocked) await refresh();
         throw {confirmed: true, message: typeof detail === 'string' ? detail : detail?.message || 'The action was not saved.'};
       }
       uncertain = null;
+      disconnected = false;
       if (operation.action === 'attach') attached = true;
       if (operation.action === 'set_maximum') { dirty = false; saveLocalDraft(); }
       render(data);
       if (!quiet) message(operation.action === 'submit' ? 'Your submission and task checks are saved.' : operation.action === 'save' || operation.action === 'finish' ? 'Your exercise is saved.' : 'Your progress is saved locally.');
       return true;
     } catch (error) {
-      if (!error.confirmed) uncertain = operation;
+      if (!error.confirmed) { uncertain = operation; needsReconnect = true; }
       message(error.message || 'The action response was lost. Retry the same action to confirm what was saved.', true);
       document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
       requestAnimationFrame(() => $('error-message').focus());

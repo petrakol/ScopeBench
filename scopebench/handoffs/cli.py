@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
+from datetime import datetime
 import json
 import platform
 from importlib.metadata import version
@@ -12,8 +14,8 @@ from typing import Any
 from uuid import uuid4
 
 from .analysis import analyze, render_markdown
-from .outcomes import parse_outcome
-from .recorder import Recorder
+from .outcomes import parse_outcome, validate_outcome_references
+from .recorder import Recorder, _locked
 from .records import (
     Assignment,
     Session,
@@ -49,7 +51,7 @@ def _new_json(path: Path, value: Any) -> None:
     atomic_new_json(path, value)
 
 
-ANALYSIS_MODULES = {"analysis.py", "records.py", "outcomes.py"}
+ANALYSIS_MODULES = {"analysis.py", "records.py", "outcomes.py", "assessment_attempts.py"}
 
 
 def _code_hashes(*, analysis_only: bool = False) -> dict[str, str]:
@@ -91,6 +93,10 @@ def _records(path: Path | None, key: str) -> list[dict]:
                 parse_session(value)
             elif key == "verifications":
                 parse_outcome(value, allow_fixture=True)
+            elif key == "assessment_attempts":
+                from .assessment_attempts import parse_assessment_attempt
+
+                parse_assessment_attempt(value)
         except (ValueError, KeyError, TypeError) as exc:
             raise ValueError(f"{path.name}[{index}] {key}: {exc}") from exc
     return values
@@ -103,9 +109,11 @@ def write_report(
     out: Path,
     *,
     collection_receipt: dict | None = None,
+    assessment_attempts: list[dict] | None = None,
 ) -> dict:
     """Freeze input snapshots and deterministic outputs in a fresh directory."""
-    report = analyze(assignments, sessions, verifications)
+    assessment_attempts = assessment_attempts or []
+    report = analyze(assignments, sessions, verifications, assessment_attempts=assessment_attempts)
     validate_collection_receipt(collection_receipt, assignments)
     markdown = render_markdown(report)
 
@@ -113,6 +121,7 @@ def write_report(
         _new_json(stage / "inputs" / "assignments.json", assignments)
         _new_json(stage / "inputs" / "sessions.json", sessions)
         _new_json(stage / "inputs" / "verifications.json", verifications)
+        _new_json(stage / "inputs" / "assessment_attempts.json", assessment_attempts)
         _new_json(stage / "report.json", report)
         (stage / "report.md").write_text(markdown, encoding="utf-8")
         files = {
@@ -124,7 +133,8 @@ def write_report(
         _new_json(
             stage / "manifest.json",
             {
-                "schema_version": "scopebench.handoff.report_manifest.v3",
+                "schema_version": "scopebench.handoff.report_manifest.v4",
+                "captured_at": now(),
                 "files": files,
                 "analysis_code": {name: code[name] for name in sorted(ANALYSIS_MODULES)},
                 "collection_code": {
@@ -151,7 +161,11 @@ def replay_report(run: Path) -> dict:
     manifest = read_json(run / "manifest.json")
     if not isinstance(manifest, dict):
         raise ValueError("report manifest must be a JSON object")
-    if manifest.get("schema_version") != "scopebench.handoff.report_manifest.v3":
+    manifest_version = manifest.get("schema_version")
+    if manifest_version not in {
+        "scopebench.handoff.report_manifest.v3",
+        "scopebench.handoff.report_manifest.v4",
+    }:
         raise ValueError(
             "unsupported report manifest; use the recorded source version to replay older reports"
         )
@@ -172,6 +186,17 @@ def replay_report(run: Path) -> dict:
         "collection_receipt",
         "evidence_notice",
     }
+    if manifest_version == "scopebench.handoff.report_manifest.v4":
+        fields.add("captured_at")
+        expected_paths.add("inputs/assessment_attempts.json")
+        captured = manifest.get("captured_at")
+        try:
+            timestamp = datetime.fromisoformat(captured) if isinstance(captured, str) else None
+        except ValueError as exc:
+            raise ValueError("invalid manifest capture time") from exc
+        offset = timestamp.utcoffset() if timestamp is not None else None
+        if offset is None or offset.total_seconds() != 0:
+            raise ValueError("manifest capture time must be an explicit UTC timestamp")
     if set(manifest) != fields:
         raise ValueError("unsupported or missing report manifest fields")
     for key in ("files", "analysis_code", "collection_code"):
@@ -198,7 +223,7 @@ def replay_report(run: Path) -> dict:
     if not isinstance(manifest["evidence_notice"], str) or not manifest["evidence_notice"].strip():
         raise ValueError("manifest evidence notice must be nonempty")
     if set(manifest["files"]) != expected_paths:
-        raise ValueError("manifest must bind exactly the report and its three input snapshots")
+        raise ValueError("manifest must bind exactly the report and its versioned input snapshots")
     actual = {str(p.relative_to(run)) for p in run.rglob("*") if p.is_file()}
     if actual != expected_paths | {"manifest.json"}:
         raise ValueError("report directory contains missing or unexpected files")
@@ -214,6 +239,9 @@ def replay_report(run: Path) -> dict:
         assignments,
         read_json(run / "inputs/sessions.json"),
         read_json(run / "inputs/verifications.json"),
+        assessment_attempts=read_json(run / "inputs/assessment_attempts.json")
+        if manifest_version == "scopebench.handoff.report_manifest.v4"
+        else None,
     )
     if _encoded(report) != (run / "report.json").read_text(encoding="utf-8"):
         raise ValueError("report does not match reconstructed inputs")
@@ -333,10 +361,62 @@ def _verify(args) -> dict:
     return result
 
 
+def _prior_outcomes(args) -> list[dict]:
+    """Use explicit evidence or the output directory; never invent missing links."""
+    supplied = getattr(args, "prior_outcomes", None)
+    if isinstance(supplied, list):
+        return supplied
+    if supplied is not None:
+        return _records(Path(supplied), "verifications")
+    records = []
+    for path in sorted(args.out.parent.glob("*.json")):
+        if path == args.out:
+            continue
+        value = read_json(path)
+        if isinstance(value, dict) and str(value.get("schema_version", "")).startswith(
+            ("scopebench.handoff.assessment.", "scopebench.handoff.verification.")
+        ):
+            parse_outcome(value)
+            records.append(value)
+    return records
+
+
+def _assessment_evidence(args) -> tuple[list[dict], list[dict]]:
+    """Include exact receipts when publishing into or explicitly reading a sealed run."""
+    supplied = getattr(args, "prior_outcomes", None)
+    candidate = Path(supplied) if isinstance(supplied, (str, Path)) else args.out.parent.parent
+    use_run = not isinstance(supplied, list) and (
+        supplied is not None or args.out.parent.name == "checks"
+    )
+    attempts = getattr(args, "assessment_attempts", None) or []
+    if use_run and (candidate / "run.json").is_file():
+        from .workflow import run_assessment_attempts
+
+        _, _, existing = run_records(candidate)
+        retained = {value["record_id"]: value for value in run_assessment_attempts(candidate)}
+        for value in attempts:
+            if value["record_id"] in retained and retained[value["record_id"]] != value:
+                raise ValueError("supplied assessment receipt differs from retained evidence")
+            retained[value["record_id"]] = value
+        return existing, list(retained.values())
+    return _prior_outcomes(args), attempts
+
+
 def _assess(args) -> dict:
+    # The same mutation guard serves direct CLI and guided publication. Context,
+    # correction links and current-candidate requirements are re-read under lock.
+    with nullcontext() if getattr(args, "session_lock_held", False) else _locked(args.session):
+        return _assess_locked(args)
+
+
+def _assess_locked(args) -> dict:
     assignment, session, artifact, submission = _submitted_context(
         args.assignment, args.session, args.submission
     )
+    if getattr(args, "require_current_submission", False) and (
+        submission["submission_id"] != derive(session)["submission_id"]
+    ):
+        raise ValueError("the current submission changed; resume the exact retained assessment")
     if not args.rationale.strip() or args.material_errors < 0:
         raise ValueError("assessment needs a rationale and nonnegative material-error count")
     if args.accepted and args.material_errors:
@@ -345,10 +425,10 @@ def _assess(args) -> dict:
         raise ValueError("an operational participant cannot declare independent assessment")
     if args.assessment_seconds is not None and any(
         interval["actor_id"] == args.assessor and interval["activity"] == "measurement"
-        for interval in derive(session)["intervals"]
+        for interval in derive(session)["active"]
     ):
         raise ValueError(
-            "assessment work already has timed intervals; omit supplied seconds to avoid counting twice"
+            "assessment work has an active measurement interval; pause it before declaring a separate duration"
         )
     if not args.assessor.strip():
         raise ValueError("assessment requires a named assessor")
@@ -364,9 +444,12 @@ def _assess(args) -> dict:
         raise ValueError(
             "assess every task criterion from the assessor packet; no verdict is inferred"
         )
-    record_id = uuid4().hex
+    record_id = getattr(args, "record_id", None) or uuid4().hex
+    attempt_id = getattr(args, "assessment_attempt_id", None)
     result = {
-        "schema_version": "scopebench.handoff.assessment.v2",
+        "schema_version": "scopebench.handoff.assessment.v3"
+        if attempt_id
+        else "scopebench.handoff.assessment.v2",
         "record_id": record_id,
         "assessment_id": record_id,
         "assignment_id": assignment["assignment_id"],
@@ -393,7 +476,22 @@ def _assess(args) -> dict:
         "supersession_reason": args.supersession_reason,
         "adjudicates": args.adjudicates,
     }
-    parse_outcome(result)
+    if attempt_id is not None:
+        result["assessment_attempt_id"] = attempt_id
+    existing, attempts = _assessment_evidence(args)
+    validated = [parse_outcome(value) for value in existing] + [parse_outcome(result)]
+    validate_outcome_references(validated)
+    relevant = [
+        value for value in existing if value["assignment_id"] == assignment["assignment_id"]
+    ]
+    analyze(
+        [assignment],
+        [session.model_dump()],
+        relevant + [result],
+        assessment_attempts=[
+            value for value in attempts if value["assignment_id"] == assignment["assignment_id"]
+        ],
+    )
     _new_json(args.out, result)
     return result
 
@@ -531,6 +629,11 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--supersedes")
     command.add_argument("--supersession-reason")
     command.add_argument("--adjudicates", action="append", default=[])
+    command.add_argument(
+        "--prior-outcomes",
+        type=Path,
+        help="Existing outcome file/directory or sealed run for correction/adjudication; defaults to output siblings or their sealed run.",
+    )
     command.add_argument("--out", type=Path, required=True)
     command = sub.add_parser(
         "report", help="Freeze all assigned attempts, sessions and checks into one report."
@@ -542,6 +645,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("--sessions", type=Path)
     command.add_argument("--verifications", type=Path)
+    command.add_argument("--assessment-attempts", type=Path)
     command.add_argument("--out", type=Path, required=True)
     command = sub.add_parser(
         "run-init", help="Seal all intended prepared assignments before recorded collection."
@@ -683,12 +787,20 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "report":
             receipt = None
+            assessment_attempts = []
             if args.run is not None:
-                if args.sessions is not None or args.verifications is not None:
+                if (
+                    args.sessions is not None
+                    or args.verifications is not None
+                    or args.assessment_attempts is not None
+                ):
                     raise ValueError(
                         "--run uses its sealed locations and checks; do not combine manual evidence paths"
                     )
                 assignments, sessions, checks = run_records(args.run)
+                from .workflow import run_assessment_attempts
+
+                assessment_attempts = run_assessment_attempts(args.run)
                 run = load_run(args.run)
                 receipt = collection_receipt(run, args.run / "run.json")
             else:
@@ -699,7 +811,15 @@ def main(argv: list[str] | None = None) -> int:
                     _records(args.sessions, "sessions"),
                     _records(args.verifications, "verifications"),
                 )
-            write_report(assignments, sessions, checks, args.out, collection_receipt=receipt)
+                assessment_attempts = _records(args.assessment_attempts, "assessment_attempts")
+            write_report(
+                assignments,
+                sessions,
+                checks,
+                args.out,
+                collection_receipt=receipt,
+                assessment_attempts=assessment_attempts,
+            )
             print(args.out / "report.md")
         elif args.command == "run-init":
             initialize_run(args.assignment, args.out, args.plan)
