@@ -308,6 +308,41 @@ def test_interrupted_v2_run_reopens_without_counting_downtime_or_reusing_token(t
         )
 
 
+def test_saved_unchecked_unresolved_draft_requires_explicit_checks_and_keeps_history(tmp_path):
+    with PracticeSession(tmp_path) as first:
+        first.dispatch("start")
+        first.dispatch("lookup")
+        first.dispatch("set_maximum", maximum=30)
+        first.dispatch("unresolved", reason="Saved policy question")
+        first.dispatch("finish")
+        run = first.run
+        retained = {p.relative_to(run): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+        original_attempt = first.state()["attempts"][0]
+
+    with PracticeSession(tmp_path, resume=run) as resumed, running(resumed, resumed=True) as http:
+        assert http.request("GET", "/").status == 200
+        assert http.action("attach").status == 200
+        state = http.request("GET", "/api/state").json()
+        assert state["resumed"] and state["phase"] == "submitted"
+        assert state["status"] == "unresolved" and state["selected_maximum"] == 30
+        assert state["latest_check"] is None and not state["active"]
+        assert retained == {
+            p.relative_to(run): p.read_bytes() for p in run.rglob("*") if p.is_file()
+        }
+
+        reviewing = http.action("repair").json()
+        assert reviewing["phase"] == "review" and reviewing["active"]
+        assert len(reviewing["attempts"]) == 1 and reviewing["latest_check"] is None
+        assert http.action("submit", run_checks=False).status == 400
+        assert len(http.request("GET", "/api/state").json()["attempts"]) == 1
+        checked = http.action("submit", run_checks=True).json()
+        assert checked["latest_check"]["summary"] == "6 of 6 passed"
+        assert len(checked["attempts"]) == 2
+        assert checked["attempts"][0] == original_attempt
+        assert http.action("finish").json()["phase"] == "finished"
+        assert all((run / relative).read_bytes() == value for relative, value in retained.items())
+
+
 def test_save_failure_refuses_further_mutation_and_exposes_no_private_error(
     local_http, monkeypatch
 ):
