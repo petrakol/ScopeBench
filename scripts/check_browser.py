@@ -91,6 +91,7 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url, wait_until="networkidle")
         expect(page.locator("#start-review")).to_be_enabled()
+        expect(page.locator("#saved-context")).to_be_hidden()
 
         def click(identifier):
             page.locator("#" + identifier).click()
@@ -113,6 +114,9 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         expect(page.locator("#results-title")).to_be_focused()
         first = session.state()["attempts"][0]
         expect(page.locator("#attempts > tr").nth(0)).to_contain_text(first["reason"])
+        expect(page.locator("#continue-check-draft")).to_have_text("Continue and check draft")
+        expect(page.locator("#repair-change")).to_have_text("Review or edit draft")
+        expect(page.locator("#result-check-details")).to_be_hidden()
         click("repair-change")
         click("lookup-policy")
         expect(page.locator("#policy-value")).to_have_text("30 seconds")
@@ -209,6 +213,60 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         screenshots(page, output, "practice-saved")
         assert session.receipt_path and session.receipt_path.is_file()
         assert not session.state()["active"]
+        page.close()
+
+    # Reopen an actual saved v2 attempt with a policy-matching draft and no checks.
+    with PracticeSession(root / "practice-resumed") as previous:
+        previous.dispatch("start")
+        previous.dispatch("lookup")
+        previous.dispatch("set_maximum", maximum=30)
+        previous.dispatch("unresolved", reason="Synthetic earlier unresolved decision.")
+        previous.dispatch("save")
+        run = previous.run
+        original_attempt = previous.state()["attempts"][0]
+        assert previous.receipt_path
+        original_receipt = previous.receipt_path.read_bytes()
+        receipt_path = previous.receipt_path
+
+    with (
+        PracticeSession(root / "practice-resumed", resume=run) as session,
+        local_server(create_practice_app(session, resumed=True)) as url,
+    ):
+        page = browser.new_page(viewport={"width": 1440, "height": 1100})
+        page.set_default_timeout(5000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url, wait_until="networkidle")
+        expect(page.locator("#continue-check-draft")).to_be_enabled()
+        expect(page.locator("#saved-context-title")).to_contain_text("resumed your saved exercise")
+        expect(page.locator("#saved-context-description")).to_contain_text("30 seconds")
+        expect(page.locator("#results-title")).to_have_text(
+            "Your saved attempt was left unresolved."
+        )
+        expect(page.locator("#result-explanation")).to_contain_text(original_attempt["reason"])
+        expect(page.locator("#result-check-details")).to_be_hidden()
+        expect(page.locator("#confirmed-time")).to_be_hidden()
+        expect(page.locator("#clock-help")).to_contain_text(
+            "opening this page adds no recorded work"
+        )
+        screenshots(page, output, "practice-resumed-unchecked")
+
+        click("continue-check-draft")
+        expect(page.locator("#checks-dialog")).to_be_visible()
+        expect(page.locator("#confirm-checks")).to_be_focused()
+        assert len(session.state()["attempts"]) == 1
+        assert not session.state()["check_history"]
+        click("cancel-checks")
+        expect(page.locator("#next-action")).to_be_focused()
+        assert len(session.state()["attempts"]) == 1
+        click("check-current")
+        click("confirm-checks")
+        expect(page.locator("#result-summary")).to_have_text("6 of 6 passed")
+        expect(page.locator("#continue-check-draft")).to_be_hidden()
+        expect(page.locator("#result-check-details")).to_be_visible()
+        assert len(session.state()["attempts"]) == 2
+        assert session.state()["attempts"][0] == original_attempt
+        assert receipt_path.read_bytes() == original_receipt
+        click("finish-review")
         page.close()
 
 

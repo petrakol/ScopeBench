@@ -53,6 +53,10 @@
     .primary-action { padding: .8rem 1.2rem; }
     .bottom-actions { border-top: 1px solid #dde4d9; margin-top: 1.5rem; padding-top: 1rem; }
     .notice { padding: .8rem 1rem; border-left: 3px solid #a86e26; background: #fff4dc; border-radius: 0 6px 6px 0; margin: 1rem 0; }
+    .saved-notice { border-color: #9db59f; background: #eef4eb; color: #40594a; font-size: .9rem; padding: .55rem .8rem; }
+    .saved-context { margin: 1.3rem 0; }
+    .saved-context h2 { font-size: 1rem; margin-bottom: .3rem; }
+    .saved-context p { margin: 0; }
     .error { border-color: #a74433; background: #fff0e9; color: #7f3024; }
     .success { border-color: #33734c; background: #eaf5e8; }
     .message { margin: 1rem 0; }
@@ -104,12 +108,14 @@
 <body>
 <main>
   <header class="masthead"><span class="wordmark">ScopeBench</span><small>Personal practice · Saved on this computer</small></header>
-  <div id="connection-message" class="notice message" role="status" aria-live="polite">Opening your saved exercise…</div>
+  <div id="connection-message" class="notice saved-notice message" role="status" aria-live="polite">Opening your saved exercise…</div>
   <div id="error-message" class="notice error message" role="alert" tabindex="-1" hidden></div>
   <div id="recovery-actions" class="actions" hidden>
     <button id="retry-action">Retry the same action</button><button id="refresh-state" class="quiet">Read saved progress</button><button id="reload-page" class="quiet" hidden>Reload this page</button>
   </div>
   <section id="restart-help" class="notice" hidden aria-labelledby="restart-title"><h2 id="restart-title">Reopen your saved exercise</h2><p>Stop the local server with Ctrl-C in its terminal, then run this command. Your last saved checkpoint will be recovered explicitly.</p><pre><code id="restart-command"></code></pre></section>
+
+  <section id="saved-context" class="saved-context" hidden aria-labelledby="saved-context-title"><h2 id="saved-context-title">You’ve resumed your saved exercise.</h2><p id="saved-context-description" class="muted"></p></section>
 
   <section id="intro" class="intro" hidden aria-labelledby="intro-title">
     <h1 id="intro-title">Review a change before it is used.</h1>
@@ -163,7 +169,7 @@
           <p id="failure-example" class="notice" hidden></p>
           <p id="result-explanation"></p>
           <details id="result-check-details"><summary>Inspect every submitted task check</summary><ul id="check-details" class="check-list"></ul></details>
-          <div class="actions"><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
+          <div class="actions"><button id="continue-check-draft" class="primary" data-action hidden>Continue and check draft</button><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
           <p class="small">Task checks cover the stated examples. Independent human acceptance remains unassessed in personal practice.</p>
         </section>
 
@@ -174,7 +180,7 @@
         </section>
       </div>
       <aside class="rail" aria-label="Recorded work and session controls">
-        <section class="panel"><h2>Your active work</h2><p id="work-time" class="timer">0 seconds</p><p id="timer-status" class="timer-status">Ready</p><p id="confirmed-time" class="small">Last confirmed recorded work: 0 seconds</p><button id="pause-review" class="quiet" data-action>Pause timer</button><button id="resume-review" class="primary" data-action hidden>Continue review</button><p class="small">Pause before stepping away. The running display estimates active time; pauses and checkpoints save the recorded intervals.</p></section>
+        <section class="panel"><h2>Your recorded work</h2><p id="work-time" class="timer">0 seconds</p><p id="timer-status" class="timer-status">Ready</p><p id="confirmed-time" class="small" hidden>Last confirmed recorded work: 0 seconds</p><button id="pause-review" class="quiet" data-action>Pause timer</button><button id="resume-review" class="primary" data-action hidden>Continue review</button><p id="clock-help" class="small">Your recorded work is saved. Continue when you are ready.</p></section>
         <section class="panel"><h2>Save your progress</h2><p class="muted">You can return to this exercise with its draft and earlier attempts.</p><button id="save-review" class="quiet" data-action>Save and leave</button></section>
       </aside>
     </div>
@@ -183,7 +189,7 @@
   <section id="saved" class="receipt" hidden aria-labelledby="saved-title">
     <h1 id="saved-title" tabindex="-1">Your result is saved.</h1>
     <p id="saved-message" class="lead"></p>
-    <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice" hidden></p><p class="small">Independent acceptance and total team effort remain unmeasured in this personal exercise.</p></div>
+    <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice saved-notice" hidden></p><p class="small">Independent acceptance and total team effort remain unmeasured in this personal exercise.</p></div>
     <section id="saved-history-panel" class="panel" hidden aria-labelledby="saved-history-title"><h2 id="saved-history-title">From first attempt to latest result</h2><div class="table-scroll" tabindex="0" aria-label="Saved attempt history"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="saved-history"></tbody></table></div><p class="small">Earlier attempts and the active work between them remain in the same exercise.</p></section>
     <div class="actions"><button id="continue-saved" class="primary" data-action>Continue this exercise</button></div>
     <p class="muted">You can keep this page open or close it after saving.</p>
@@ -328,7 +334,7 @@
         row.lastElementChild.append(detail);
       }
       if (attempt.reason) {
-        const reason = document.createElement('p'); reason.textContent = `Remaining blocker: ${attempt.reason}`; row.children[1].append(reason);
+        const reason = document.createElement('p'); reason.textContent = `Recorded blocker: ${attempt.reason}`; row.children[1].append(reason);
       }
       const sourceDetail = document.createElement('details');
       const sourceSummary = document.createElement('summary'); sourceSummary.textContent = 'Inspect captured submission';
@@ -348,11 +354,14 @@
 
   function renderClock() {
     const continuous = clockSample.active && !pending && !reading && !uncertain && !disconnected && !needsReconnect && !blocked && !superseded && !tokenExpired;
+    const continuityUncertain = !!uncertain || disconnected || needsReconnect || blocked || superseded || tokenExpired;
     const elapsed = continuous ? Math.max(0, performance.now() - clockSample.at) / 1000 : 0;
     $('work-time').textContent = seconds(continuous ? clockSample.value + elapsed : state?.recorded_seconds || 0);
     $('confirmed-time').textContent = `Last confirmed recorded work: ${seconds(state?.recorded_seconds || 0)}`;
-    $('timer-status').textContent = continuous ? 'Timer running · live estimate' : pending ? 'Saving · last confirmed time' : reading ? 'Reading progress · last confirmed time' : uncertain || disconnected || needsReconnect ? 'Continuity uncertain · last confirmed time' : 'Timer paused · recorded time';
+    $('confirmed-time').hidden = !continuous;
+    $('timer-status').textContent = continuous ? 'Timer running · live estimate' : pending ? 'Saving · last confirmed time' : reading ? 'Reading progress · last confirmed time' : continuityUncertain ? 'Continuity uncertain · last confirmed time' : 'Timer paused · recorded time';
     $('timer-status').classList.toggle('running', continuous);
+    $('clock-help').textContent = pending ? 'Your action is being saved. Only confirmed recorded work is shown.' : reading ? 'Reading your saved exercise. Only confirmed recorded work is shown.' : continuityUncertain ? 'Only confirmed work is shown. Reconnect or retry the same action before continuing.' : continuous ? 'Pause before stepping away. The running display estimates active time; pauses and checkpoints save recorded intervals.' : state?.phase === 'submitted' ? 'This attempt is paused. Continuing the draft starts the timer; opening this page adds no recorded work.' : state?.phase === 'finished' ? 'Your exercise is saved and paused. Continuing it starts the timer.' : 'Your recorded work is saved. Continue when you are ready; time away is excluded.';
   }
 
   function render(next) {
@@ -364,6 +373,9 @@
     }
     state = next;
     const phase = state.phase;
+    $('saved-context').hidden = !state.resumed;
+    $('saved-context-title').textContent = phase === 'finished' ? 'You’re viewing your saved exercise.' : 'You’ve resumed your saved exercise.';
+    $('saved-context-description').textContent = phase === 'submitted' ? `Your saved draft ${state.selected_maximum == null ? 'has no maximum waiting time' : `uses a maximum of ${maximumText(state.selected_maximum)}`}. Earlier attempts and recorded work are kept.` : phase === 'recovery' ? 'Recover the last confirmed checkpoint to continue your saved draft. Earlier attempts are kept.' : phase === 'intro' ? 'This saved exercise has not been started. Begin when you are ready.' : 'Your draft, earlier attempts, checks and recorded work are kept together.';
     $('intro').hidden = phase !== 'intro';
     $('recover').hidden = phase !== 'recovery';
     $('working').hidden = !['review', 'submitted'].includes(phase);
@@ -409,28 +421,32 @@
     const latest = state.latest_check;
     const unresolved = state.status === 'unresolved';
     const lastAttempt = (state.attempts || []).at(-1);
+    const unchecked = !!lastAttempt && !latest;
     $('check-details').replaceChildren(...checkList(lastAttempt).children);
-    $('results-title').textContent = unresolved ? 'This attempt is unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
-    $('result-summary').textContent = latest?.summary || 'Task checks skipped';
+    $('result-check-details').hidden = !(lastAttempt?.check_details || []).length;
+    $('results-title').textContent = unresolved ? 'Your saved attempt was left unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
+    $('result-summary').textContent = latest?.summary || 'Task checks not run';
     $('failure-example').hidden = !latest?.first_failed_example;
     $('failure-example').textContent = latest?.first_failed_example || '';
     const allPassed = latest?.checks?.length > 0 && latest.checks.every(check => check.passed === true);
     const blocker = state.unresolved_reason || lastAttempt?.reason || 'See the saved attempt.';
-    $('result-explanation').textContent = unresolved ? `Remaining blocker: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'Checks have not established an outcome. You can return to the review or finish with this recorded result.';
-    $('repair-change').textContent = allPassed ? 'Review the change again' : 'Review and repair the change';
-    $('repair-change').classList.toggle('primary', !allPassed);
+    $('result-explanation').textContent = unresolved ? `Reason saved with that attempt: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'The task outcome is unknown. Continue to check the saved draft, or review or edit it first.';
+    $('continue-check-draft').hidden = !unchecked;
+    $('repair-change').textContent = unchecked ? 'Review or edit draft' : allPassed ? 'Review the change again' : 'Review and repair the change';
+    $('repair-change').classList.toggle('primary', !allPassed && !unchecked);
+    $('finish-review').textContent = unchecked ? 'Save and leave' : 'Finish and save result';
     $('finish-review').classList.toggle('primary', allPassed);
     $('saved-message').textContent = state.status === 'in_progress' ? 'Your draft is ready to continue whenever you return.' : unresolved ? 'The unresolved attempt and its blocker are retained. Continue when you are ready to review it again.' : 'Your submissions, task checks and recorded work are kept together.';
     $('saved-time').textContent = seconds(state.recorded_seconds);
     $('saved-attempts').textContent = String((state.attempts || []).length);
     $('saved-checks').textContent = latest?.summary || 'Skipped';
     $('saved-blocker').hidden = !unresolved;
-    $('saved-blocker').textContent = unresolved ? `Remaining blocker: ${blocker}` : '';
+    $('saved-blocker').textContent = unresolved ? `Reason saved with the unresolved attempt: ${blocker}` : '';
     $('receipt-path').textContent = state.receipt_path || state.run_path || '';
     $('resume-command').textContent = state.resume_command || '';
     $('continue-saved').textContent = state.status === 'in_progress' ? 'Continue my saved draft' : 'Review this exercise again';
     if (phase !== lastPhase && ['recovery', 'review', 'submitted', 'finished'].includes(phase) && !document.querySelector('dialog[open]')) {
-      requestAnimationFrame(() => $(phase === 'submitted' ? 'results-title' : phase === 'finished' ? 'saved-title' : phase === 'recovery' ? 'recover-title' : 'review-title').focus());
+      requestAnimationFrame(() => { if (!document.querySelector('dialog[open]')) $(phase === 'submitted' ? 'results-title' : phase === 'finished' ? 'saved-title' : phase === 'recovery' ? 'recover-title' : 'review-title').focus(); });
     }
     lastPhase = phase;
     controls();
@@ -563,7 +579,9 @@
   $('keep-maximum').onclick = async () => { if (await applyMaximum(pendingMaximum, true)) closeAndFocus('mismatch-dialog', 'next-action'); };
   $('cancel-mismatch').onclick = () => $('mismatch-dialog').close();
   $('confirm-checks').onclick = async () => { if (await act('submit', {run_checks: true})) closeAndFocus('checks-dialog', 'results-title'); };
-  $('cancel-checks').onclick = () => $('checks-dialog').close();
+  $('cancel-checks').onclick = () => closeAndFocus('checks-dialog', 'next-action');
+  $('checks-dialog').addEventListener('cancel', () => requestAnimationFrame(() => $('next-action').focus()));
+  $('continue-check-draft').onclick = async () => { if (await act('repair')) showChecks(); };
   $('repair-change').onclick = () => act('repair');
   $('finish-review').onclick = () => act('finish');
   $('pause-review').onclick = () => act('pause');
