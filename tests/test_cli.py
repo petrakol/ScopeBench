@@ -649,6 +649,15 @@ def wheel_payload():
             if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
         }
     )
+    pilot = root / "studies/software_handoff_pilot_v2"
+    payload.update(
+        {
+            f"{distribution}.data/data/share/scopebench/studies/software_handoff_pilot_v2/"
+            + path.relative_to(pilot).as_posix(): path.read_bytes()
+            for path in pilot.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+        }
+    )
     payload[f"{distribution}.dist-info/WHEEL"] = b"Wheel-Version: 1.0\n"
     return payload, study_prefix
 

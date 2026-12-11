@@ -52,6 +52,14 @@ change and decide whether to run the fixed checks on your submission. The
 receipt covers your personal exercise. Answering time for an actual policy
 owner and independent acceptance require people in a recorded study.
 
+Practice can continue after each fixed-check result. Choose repair/recheck to
+retain the earlier submission while changing the same exercise. Its private v2
+checkpoints preserve drafts, submitted code and check results. Resume with
+`./start practice --resume PATH_TO_EXERCISE`. Downtime requires explicit recovery
+and is excluded from work time. Earlier v1 receipts remain inspectable with their
+recorded source; they did not save a resumable draft. The terminal prints the
+latest immutable receipt under `receipts/`.
+
 ## Record a participant session
 
 Run `./start record` in an interactive terminal with the participant. It sets
@@ -68,6 +76,29 @@ recorded time with that reference, look for omitted work, and ask how much the
 recording itself interrupted the review. An assessor can then inspect the exact
 submitted code. For other tasks or planned roles use the preparation and
 assessment commands below.
+
+## Continue a saved recording
+
+Use `./start record --resume PATH` for the same recording and its original plan.
+The terminal shows the current state and the next required action. Follow an
+explicit recovery choice if a work interval was interrupted. Each later snapshot
+uses a fresh path.
+
+Run `./start finish PATH` after a submission to choose ordinary verification or
+an actual assessor audit. The verification operator identifies themselves, reads
+the fixed-check results and decides whether to submit the checked candidate.
+The audit asks the actual assessor for criterion findings, reasons, a decision
+and their independence declaration. The result remains bound to that captured
+submission. Missing judgments and incomplete coverage stay visible.
+
+Use `./start summary PATH_TO_REPORT --run PATH_TO_SEALED_RUN` to generate a
+readable HTML summary. The optional run supplies captured submitted-code links.
+The summary stays outside the evidence bundle so its original replay remains
+valid. `--no-open` prints the file path on a headless machine.
+
+The pilot protocol, timing-reference worksheet and diagnostics are described in
+[PILOT.md](PILOT.md). A protected comparison and publication require the human
+inputs listed in [COMPARISON.md](COMPARISON.md) and [PUBLICATION.md](PUBLICATION.md).
 
 ## Setup recovery
 

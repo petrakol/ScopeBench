@@ -407,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         "practice", help="Review a retry policy and see your personal receipt."
     )
     command.add_argument("--out", type=Path, default=Path(".scopebench-runs/practice"))
+    command.add_argument("--resume", type=Path, help="Continue the saved personal exercise.")
     command = sub.add_parser(
         "quickstart", help="Create, replay and open a clearly labeled synthetic demo."
     )
@@ -424,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("--out", type=Path, default=Path("handoff-demo"))
     command.add_argument("--study", type=Path)
-    command = sub.add_parser("record", help="Record your own local review of a pagination change.")
+    command = sub.add_parser("record", help="Plan or resume a local software review.")
     command.add_argument(
         "--out",
         type=Path,
@@ -436,6 +437,32 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print the local recorder address without opening the browser.",
     )
+    command.add_argument("--resume", type=Path, help="Continue an existing recording directory.")
+    command.add_argument("--study", type=Path, help="Use a separately versioned task pack.")
+    command.add_argument("--case", help="Task identifier from that pack.")
+    command.add_argument("--condition", help="Handoff condition identifier.")
+    command.add_argument("--plan", type=Path, help="Actual participants and required work stages.")
+    for name, description in (
+        ("finish", "Inspect a recording and continue checks or assessment."),
+        ("guided-assess", "Record an actual assessor's criterion findings."),
+    ):
+        command = sub.add_parser(name, help=description)
+        command.add_argument("directory", type=Path)
+    command = sub.add_parser("summary", help="Open a readable summary of saved report evidence.")
+    command.add_argument("report", type=Path)
+    command.add_argument(
+        "--run", type=Path, help="Link captured submissions from the matching sealed run."
+    )
+    command.add_argument(
+        "--out", type=Path, help="Create a new HTML file outside the evidence bundle."
+    )
+    command.add_argument("--no-open", action="store_true")
+    command = sub.add_parser(
+        "pilot-diagnose", help="Compare a pilot report with its supplied timing reference."
+    )
+    command.add_argument("report", type=Path)
+    command.add_argument("--reference", required=True, type=Path)
+    command.add_argument("--out", required=True, type=Path)
     command = sub.add_parser(
         "prepare", help="Prepare one development task without exposing grader answers."
     )
@@ -557,7 +584,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "practice":
             from .practice import practice
 
-            return practice(args.out)
+            return practice(args.out, resume=args.resume)
+        if args.command in {"finish", "guided-assess"}:
+            from .assessment_flow import follow_up
+
+            return follow_up(
+                args.directory, action="assess" if args.command == "guided-assess" else "choose"
+            )
+        if args.command == "summary":
+            from .quickstart import open_local
+            from .summary import write_summary
+
+            target = write_summary(args.report, args.out, run_dir=args.run)
+            print(f"Summary saved to {target}")
+            if not args.no_open and not open_local(target):
+                print("Open the saved HTML file in your browser.")
+            return 0
+        if args.command == "pilot-diagnose":
+            from .pilot import diagnose_pilot
+
+            target = diagnose_pilot(args.report, args.reference, args.out)
+            print(f"Pilot diagnostics saved to {target}")
+            return 0
         if args.command == "quickstart":
             from .quickstart import quickstart
 
@@ -570,7 +618,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "record":
             from .record import record
 
-            return record(args.out, open_browser=not args.no_open)
+            return record(
+                args.out,
+                open_browser=not args.no_open,
+                resume=args.resume,
+                study=args.study,
+                case_id=args.case,
+                condition_id=args.condition,
+                plan=args.plan,
+            )
         elif args.command == "prepare":
             work_plan = read_json(args.work_plan) if args.work_plan is not None else {}
             if not isinstance(work_plan, dict) or set(work_plan) - {

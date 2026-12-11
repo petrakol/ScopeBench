@@ -1,0 +1,31 @@
+{
+  "schema_version": "scopebench.handoff.plan.v1",
+  "study_id": "software_handoff_pilot_v2",
+  "evidence_status": "authored_pilot_material_practitioner_review_pending",
+  "registration": "local_consistency_only",
+  "instrument_source_commit": null,
+  "research_question": "Does the recorder capture the included people and stages accurately enough, with acceptable burden, for partner API maintenance review?",
+  "boundary": "Condition-specific handoff preparation through verified resolution or explicitly unresolved/abandoned attempt. The common initial patch production is excluded.",
+  "statistical_units": [
+    "task_family",
+    "reviewer"
+  ],
+  "assignment_rules": [
+    "Each reviewer sees at most one condition for the same underlying patch.",
+    "Balance conditions and experience across reviewers and task families.",
+    "Keep instrument pilot cases separate from later protected evaluation cases."
+  ],
+  "primary_measure": "Total active human minutes across all assigned attempts, evaluated jointly with verified completion and material errors.",
+  "quality_requirements": [
+    "All fixed task checks must pass.",
+    "An independent assessor examines material judgments; automatic checks alone do not establish professional acceptance.",
+    "No speed-superiority claim without the prespecified quality and completion standard."
+  ],
+  "missing_data_policy": "Missing timing is not zero. Retain all assignments; flag incomplete records and report sensitivity/exclusions with reasons.",
+  "stopping_rule": "Actual pilot stopping and instrument-repair tolerances must be declared in the local pilot plan before collection.",
+  "exclusion_policy": "Retain failures and abandoned tasks. Prespecify technical-invalid-session handling and disclose every exclusion.",
+  "analysis_method": "Report effort, completion, incorrect acceptances and unresolved attempts jointly; account for task-family and reviewer dependence.",
+  "precision_target": "Pending actual practitioner and methodology decisions after measurement-validity observations.",
+  "model_collection": "Deferred; authored development patches are not measured model outputs.",
+  "independent_review": "Pending actual practitioner realism review and actual outcome assessors."
+}

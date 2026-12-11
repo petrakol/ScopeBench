@@ -1,0 +1,9 @@
+{
+  "retry_policy": {
+    "facts": [
+      "The selected maximum delay is 30 seconds.",
+      "Apply the maximum to either Retry-After or the exponential delay."
+    ],
+    "instructions": "Give the selected maximum only when asked. Record the actual answering work under the respondent role. Use these authorized policy facts without supplying a repaired function or grader examples."
+  }
+}

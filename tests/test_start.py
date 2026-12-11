@@ -1,5 +1,6 @@
 """Exercise the POSIX first-run entry point without network access or caller Python."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -39,6 +40,11 @@ set -eu
 [ -n "$UV_UNMANAGED_INSTALL" ] && [ "$UV_NO_MODIFY_PATH" = 1 ]
 case "$UV_UNMANAGED_INSTALL" in "$TMPDIR"/installed) ;; *) exit 5 ;; esac
 curl -fsSL https://example.invalid/fixture-binary -o "$TMPDIR/binary"
+checksum=$(sha256sum -b "$TMPDIR/binary" | awk '{printf $1}')
+if [ "$checksum" != "$TEST_BINARY_SHA256" ]; then
+    printf 'checksum mismatch\n' >&2
+    exit 8
+fi
 if [ "${TEST_INSTALL_FAIL:-}" = 1 ]; then exit 6; fi
 if [ "${TEST_INTERRUPT:-}" = 1 ]; then kill -TERM "$PPID"; exit 0; fi
 mkdir -p "$UV_UNMANAGED_INSTALL"
@@ -57,7 +63,10 @@ if os.environ.get("TEST_CURL_FAIL") == stage:
     print("fixture connection failure", file=sys.stderr)
     sys.exit(22)
 target = pathlib.Path(args[args.index("-o") + 1])
-target.write_text({installer!r} if stage == "installer" else "fixture binary", encoding="utf-8")
+payload = {installer!r} if stage == "installer" else "fixture binary"
+if stage == "binary" and os.environ.get("TEST_CORRUPT_BINARY"):
+    payload += " corrupt"
+target.write_text(payload, encoding="utf-8")
 """
 
 
@@ -70,7 +79,19 @@ class Checkout:
             (self.root / name).write_text("fixture\n", encoding="utf-8")
         self.bin = base / "tools"
         self.bin.mkdir()
-        for command in ("cat", "chmod", "cp", "dirname", "ln", "mkdir", "mktemp", "rm", "sh"):
+        for command in (
+            "awk",
+            "cat",
+            "chmod",
+            "cp",
+            "dirname",
+            "ln",
+            "mkdir",
+            "mktemp",
+            "rm",
+            "sh",
+            "shasum",
+        ):
             (self.bin / command).symlink_to(shutil.which(command))
         self.write(self.bin / "uname", '#!/bin/sh\nprintf "%s\\n" "${TEST_OS:-Darwin}"\n')
         self.write(self.bin / "curl", CURL_STUB.format(python=sys.executable, installer=INSTALLER))
@@ -87,6 +108,7 @@ class Checkout:
             HOME=str(self.home),
             TEST_LOG=str(self.log),
             TEST_UV_BINARY=str(self.uv),
+            TEST_BINARY_SHA256=hashlib.sha256(b"fixture binary").hexdigest(),
         )
 
     @staticmethod
@@ -227,7 +249,37 @@ def test_repeat_run_reuses_local_tool_and_regular_commands_are_passed_through(ch
     [
         ("demo", "quickstart", ["--no-open", "--out", "demo folder"]),
         ("practice", "practice", ["--out", "private practice"]),
+        ("practice", "practice", ["--resume", "previous practice"]),
         ("record", "record", ["--out", "pilot folder", "--no-open"]),
+        ("record", "record", ["--resume", "previous recording"]),
+        (
+            "record",
+            "record",
+            [
+                "--plan",
+                "plan file",
+                "--study",
+                "pilot study",
+                "--case",
+                "case-1",
+                "--condition",
+                "ordinary",
+            ],
+        ),
+        ("finish", "finish", ["saved recording"]),
+        ("assess", "guided-assess", ["saved recording"]),
+        (
+            "summary",
+            "summary",
+            [
+                "saved report",
+                "--run",
+                "saved recording/run",
+                "--no-open",
+                "--out",
+                "readable summary.html",
+            ],
+        ),
     ],
 )
 def test_named_modes_forward_options_to_their_own_entrypoint(checkout, mode, command, options):
@@ -318,7 +370,16 @@ def test_prerequisite_failure_has_one_recovery_and_does_not_run_tools(checkout, 
 
 
 @pytest.mark.parametrize(
-    "args", [("--help",), ("demo", "-h"), ("practice", "--help"), ("record", "-h")]
+    "args",
+    [
+        ("--help",),
+        ("demo", "-h"),
+        ("practice", "--help"),
+        ("record", "-h"),
+        ("finish", "--help"),
+        ("assess", "--help"),
+        ("summary", "--help"),
+    ],
 )
 def test_mode_help_is_available_before_setup(checkout, args):
     result = checkout.run(*args)
@@ -340,6 +401,13 @@ def test_mode_help_is_available_before_setup(checkout, args):
         ("--",),
         ("practice", "--no-open"),
         ("record", "--out"),
+        ("record", "--case"),
+        ("practice", "--resume"),
+        ("demo", "--resume", "old run"),
+        ("finish",),
+        ("assess", "first", "second"),
+        ("finish", "saved run", "--no-open"),
+        ("summary", "saved report", "--plan", "plan.json"),
     ],
 )
 def test_invalid_arguments_do_not_bootstrap(checkout, args):
@@ -377,4 +445,42 @@ def test_record_handles_terminal_interrupt_after_setup(checkout):
     assert result.returncode == 0, result.stderr
     assert "Recording saved" in result.stdout
     assert "interrupted" not in result.stderr
+    checkout.assert_clean()
+
+
+def test_mac_checksum_adapter_verifies_archive_before_running_tool(checkout):
+    # The fixture PATH has native shasum and deliberately lacks sha256sum.
+    assert not (checkout.bin / "sha256sum").exists()
+    result = checkout.run("demo", "--no-open")
+    assert result.returncode == 0, result.stderr
+    assert (checkout.root / ".scopebench-tools/uv-0.13.13/uv").is_file()
+    checkout.assert_clean()
+
+
+def test_native_sha256sum_also_verifies_before_install(checkout):
+    (checkout.bin / "shasum").unlink()
+    (checkout.bin / "sha256sum").symlink_to(shutil.which("sha256sum"))
+    result = checkout.run("demo", "--no-open")
+    assert result.returncode == 0, result.stderr
+    checkout.assert_clean()
+
+
+def test_corrupt_archive_never_executes_or_publishes_uv(checkout):
+    checkout.env["TEST_CORRUPT_BINARY"] = "1"
+    result = checkout.run("demo", "--no-open")
+    assert result.returncode == 1
+    assert "checksum mismatch" in result.stderr
+    assert "Could not install uv" in result.stderr
+    assert not checkout.calls("uv")
+    assert not (checkout.root / ".scopebench-tools/uv-0.13.13/uv").exists()
+    checkout.assert_clean()
+
+
+def test_missing_checksum_tool_refuses_instead_of_skipping(checkout):
+    (checkout.bin / "shasum").unlink()
+    result = checkout.run("demo", "--no-open")
+    assert result.returncode == 1
+    assert "SHA-256 checker is required" in result.stderr
+    assert not checkout.calls("uv")
+    assert not (checkout.root / ".scopebench-tools/uv-0.13.13/uv").exists()
     checkout.assert_clean()
