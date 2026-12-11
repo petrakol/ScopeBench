@@ -404,6 +404,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     command = sub.add_parser(
+        "practice", help="Review a retry policy and see your personal receipt."
+    )
+    command.add_argument("--out", type=Path, default=Path(".scopebench-runs/practice"))
+    command = sub.add_parser(
         "quickstart", help="Create, replay and open a clearly labeled synthetic demo."
     )
     command.add_argument(
@@ -420,6 +424,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     command.add_argument("--out", type=Path, default=Path("handoff-demo"))
     command.add_argument("--study", type=Path)
+    command = sub.add_parser("record", help="Record your own local review of a pagination change.")
+    command.add_argument(
+        "--out",
+        type=Path,
+        default=Path(".scopebench-runs/record"),
+        help="Parent directory for a fresh recording.",
+    )
+    command.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Print the local recorder address without opening the browser.",
+    )
     command = sub.add_parser(
         "prepare", help="Prepare one development task without exposing grader answers."
     )
@@ -538,6 +554,10 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--study", type=Path, default=None)
     args = parser.parse_args(argv)
     try:
+        if args.command == "practice":
+            from .practice import practice
+
+            return practice(args.out)
         if args.command == "quickstart":
             from .quickstart import quickstart
 
@@ -547,6 +567,10 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Fixture-only demonstration saved to {args.out}; no human measurements or model runs."
             )
+        elif args.command == "record":
+            from .record import record
+
+            return record(args.out, open_browser=not args.no_open)
         elif args.command == "prepare":
             work_plan = read_json(args.work_plan) if args.work_plan is not None else {}
             if not isinstance(work_plan, dict) or set(work_plan) - {
@@ -562,14 +586,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(args.out / "assignment.json")
         elif args.command == "review":
-            import uvicorn
-            from .web import create_app
+            from .record import serve_review
 
             if not 1024 <= args.port <= 65535:
                 raise ValueError("choose an unprivileged port between 1024 and 65535")
-            app = create_app(args.assignment, args.session, args.respondent)
-            print(f"Review task: http://127.0.0.1:{args.port}/ (keep this terminal running)")
-            uvicorn.run(app, host="127.0.0.1", port=args.port)
+            serve_review(args.assignment, args.session, args.respondent, port=args.port)
         elif args.command == "verify":
             result = _verify(args)
             print(

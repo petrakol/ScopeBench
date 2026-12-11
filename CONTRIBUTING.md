@@ -32,6 +32,7 @@ an ordinary PR merge does not by itself require full release acceptance.
 | Record validation, active intervals, recovery, effort and quality accounting | `tests/test_handoff_core.py`; add affected interface cases for persisted sessions or recording controls. |
 | Study inputs, participant packets, frozen resource bindings and fixed code checks | `tests/test_handoff_study.py`; add affected interface cases for preparation, verification or assessment. |
 | Local HTTP boundary, recording controls, submission, CLI collection and replay | `tests/test_handoff_interface.py`; include core or study cases when their contracts change. |
+| Terminal practice, recording opt-in, private receipts and shutdown | `tests/test_practice.py` and `tests/test_record.py`; exercise a terminal and the loopback server for signal handling. |
 | Root command dispatch, quickstart preview and packaged resources | `tests/test_cli.py`; run the installed-wheel check for packaging, dependencies or entry-point changes. |
 | Reviewed-release source/version/tag rules | `tests/test_release.py`; exercise the manual publication guard with temporary metadata/repositories, never a real publication. |
 

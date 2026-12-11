@@ -17,6 +17,23 @@ from typing import Any, Callable, Iterator, TypeVar
 T = TypeVar("T")
 
 
+def is_report_directory(directory: Path) -> bool:
+    """Reserve directories containing both report.json and manifest.json, even older formats."""
+    return (directory / "report.json").is_file() and (directory / "manifest.json").is_file()
+
+
+def validate_run_parent(path: Path) -> Path:
+    """Resolve an output root and preserve existing sealed reports along the whole path."""
+    out = path.expanduser().resolve()
+    for directory in (out, *out.parents):
+        if is_report_directory(directory):
+            raise ValueError(
+                f"The output is inside a saved report ({directory}). "
+                "Choose a sibling directory with --out."
+            )
+    return out
+
+
 def encoded_json(value: Any) -> bytes:
     return (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
 

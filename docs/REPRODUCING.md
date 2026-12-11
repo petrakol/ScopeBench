@@ -8,7 +8,8 @@ you do not need to clone it again. The launcher installs its own pinned tools an
 runtime environment under the ignored `.scopebench-tools/` directory. It leaves
 your `.venv`, shell profile and existing evidence alone.
 
-Each `./start` creates a fresh directory under `.scopebench-runs/demo/`, verifies
+Each `./start demo` (also `./start`) creates a fresh directory under
+`.scopebench-runs/demo/` and verifies
 its saved accounting with an offline replay, and opens `index.html`. The terminal
 prints the exact paths. That HTML is a reading aid outside the evidence bundle;
 `evidence/report.md`, `evidence/report.json` and `evidence/manifest.json` hold the
@@ -38,10 +39,35 @@ a pinned reproduction target once actually published. Keep the exact source,
 commands, environment and results with any manual acceptance evidence.
 
 Manual application acceptance covers Linux on Python 3.10.22 and 3.11.18.
-The launcher targets macOS and Linux; native macOS acceptance remains pending,
-and no Windows launcher is provided. Choose an accepted environment for pilot
+A user ran the original quickstart on an Apple silicon Mac and opened its report.
+The full recording journey and these new modes still need native macOS acceptance. Choose an accepted environment for pilot
 collection, or validate the needed platform first. Verification is manual-only;
 no GitHub Actions run.
+
+## Try a personal review
+
+Run `./start practice` in an interactive terminal. You receive a retry-delay
+function and its original handoff. You can consult the supplied policy, choose a
+change and decide whether to run the fixed checks on your submission. The
+receipt covers your personal exercise. Answering time for an actual policy
+owner and independent acceptance require people in a recorded study.
+
+## Record a participant session
+
+Run `./start record` in an interactive terminal with the participant. It sets
+up one ordinary handoff for a pagination task and starts the browser recorder.
+Read the local recording prompt together. The terminal prints the editable
+workspace and the location of `NEXT_STEPS.md`, which contains the resume,
+verification and assessment commands. After recording work, finish with Ctrl-C
+in the terminal to save a report snapshot. Use
+`./start record --no-open` to open the printed local URL yourself.
+
+For the measurement pilot, agree on the task’s acceptance criteria and an
+independent timing reference with the participant before starting. Compare the
+recorded time with that reference, look for omitted work, and ask how much the
+recording itself interrupted the review. An assessor can then inspect the exact
+submitted code. For other tasks or planned roles use the preparation and
+assessment commands below.
 
 ## Setup recovery
 

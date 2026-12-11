@@ -15,27 +15,38 @@ less total human effort at the required quality.
 > **Current stage:** development instrument with five authored Python-function fixtures.
 > No observed human study or measured model results yet.
 
-## The work after the handoff
+## Run the offline demo
 
-Consider a change to retry delays. The code is ready for review, but the
-requirements leave the maximum delay unclear.
+**Counting only the completion hides half the recorded work in this example.**
+In the demo, one review of a small Python change passes its
+fixture check after 2 min 20 s of preparation and review. A second review ends
+unresolved after another 2 min 20 s. A third has no session. The records account
+for **at least 4 min 40 s**. The total is unknown. All three are authored examples
+with invented timings. You can inspect the code, handoff and accounting locally.
 
-| Person | Work to account for |
-|---|---|
-| Handoff author | Prepare the summary and supporting material. |
-| Reviewer | Check requirements, inspect behavior and ask about the missing cap. |
-| Policy owner | Find the applicable policy and answer the question. |
-| Reviewer | Repair the function, recheck it and submit the result. |
-| Independent assessor | Judge the captured result against the task criteria. |
+If you already have the repository, run this from inside your checkout:
 
-This is a workflow illustration, not an observed result. Ordinary sign-off
-counts as operational work; an extra blind assessment performed only for the
-study is recorded separately as measurement overhead.
+```bash
+cd "$(git rev-parse --show-toplevel)" && git pull --ff-only && ./start demo
+```
 
-A shorter review can simply move work to the handoff author or policy owner.
-ScopeBench keeps those costs visible, includes failed and abandoned attempts,
-and leaves missing effort unknown. Earlier submissions and repairs remain in
-the record.
+For a new checkout:
+
+```bash
+git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start demo
+```
+
+| What would you like to do? | Command | What you get |
+|---|---|---|
+| See how the accounting works | `./start demo` | A worked example, a readable local report and the evidence to replay it. `./start` opens the same demo. |
+| Try a review yourself | `./start practice` | A guided terminal exercise. Inspect a retry-delay change, consult the supplied policy, choose a repair or leave it unresolved, and see a receipt for your work. |
+| Record a session with a participant | `./start record` | A local browser recorder for a pagination review. The participant chooses a pseudonym before recording. On exit, inspect the saved report and follow-up instructions. |
+
+On macOS or Linux, first setup needs Git, `curl` and internet access to install
+the pinned tools and dependencies. All three experiences run locally without a
+model API key. Use `./start demo --no-open` for terminal output only and
+`./start --help` for options. Runs get fresh folders under `.scopebench-runs/`.
+[Setup recovery and recording guide](docs/REPRODUCING.md)
 
 ## The first planned comparison
 
@@ -46,52 +57,6 @@ A checklist win, a tie or no meaningful difference is a useful result.
 
 Initial patch production is held fixed in this study. Its findings would concern
 handoff and review work, not total AI-versus-manual productivity.
-
-## Run the offline demo
-
-On **macOS or Linux**, open a terminal. You need Git, `curl` and an internet
-connection for the initial tool and dependency downloads. Python, `pip`, `uv`
-and a model API key are not prerequisites.
-
-**Already have the repository?** Run this from anywhere inside that checkout:
-
-```bash
-cd "$(git rev-parse --show-toplevel)" &&
-git pull --ff-only &&
-./start
-```
-
-**New checkout?** Run this from the directory where you want to keep ScopeBench:
-
-```bash
-git clone https://github.com/petrakol/ScopeBench.git &&
-cd ScopeBench &&
-./start
-```
-
-The launcher prepares pinned `uv` 0.13.13, Python 3.11.18 and a local runtime,
-installs only runtime dependencies, then creates and replays the demo. It opens
-a local report in your browser and prints its location. No shell activation,
-administrator access or changes to your shell profile are needed.
-
-The example has three fixture assignments: one completed, one unresolved and
-one missing session. Its invented timings demonstrate accounting and
-reproduction; they are not measured human results. The report keeps incomplete
-effort unknown and links to the saved evidence.
-
-Run `./start` again for a fresh demo; earlier runs and any existing `.venv` are
-preserved. Use `./start --no-open` on a machine without a browser. Reports live
-under the ignored `.scopebench-runs/demo/` directory. After setup, the example
-and replay require no model service.
-
-If setup stops, see the [short recovery guide](docs/REPRODUCING.md#setup-recovery).
-To inspect commands using the same local tools, run `./start -- handoff --help`.
-
-The [recording guide](docs/REPRODUCING.md) covers planned roles, the local review
-page, clarification, linked repair, outcome assessment and evidence export.
-Verified observed completion requires passing task checks and an actual human
-acceptance assessment with declared independence. Recorded identities and timing
-remain supplied declarations.
 
 ## What comes next
 
@@ -109,8 +74,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for engineering ownership and manual
 verification, and [AGENTS.md](AGENTS.md) for agent instructions.
 
 Manual application acceptance covers Linux with Python 3.10.22 and 3.11.18.
-The launcher targets macOS and Linux; native macOS acceptance is still pending.
-There is no Windows launcher. Historical interfaces and data formats remain at
+An Apple silicon Mac first run installed the pinned tools, replayed the example
+and displayed its report. Full macOS acceptance remains pending. Historical interfaces and data formats remain at
 [pinned archive revisions](docs/ARCHIVE.md).
 
 Implementation and development fixtures were created with AI coding assistance.

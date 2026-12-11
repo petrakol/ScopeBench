@@ -5,7 +5,7 @@ set -eu
 scopebench_uv_version=0.13.13
 scopebench_python_version=3.11.18
 scopebench_tmp=
-scopebench_command=0
+scopebench_mode=demo
 
 fail() {
     printf '\nScopeBench stopped: %s\nNext step: %s\n' "$1" "$2" >&2
@@ -14,31 +14,38 @@ fail() {
 
 usage() {
     cat <<'HELP'
-Usage: ./start [--no-open] [--out PATH]
+Usage: ./start [demo] [--no-open] [--out PATH]
+       ./start practice [--out PATH]
+       ./start record [--no-open] [--out PATH]
        ./start -- <scopebench arguments>
 
-Prepare a private, locked runtime and open the authored demonstration report.
-Python, pip and uv do not need to be installed first. First setup needs internet
-access; no API key or paid model call is used. Targets: macOS and Linux.
+  demo          Explore a worked example with invented times (the default).
+  practice      Review a code change yourself in the terminal.
+  record        Start a local recording of a review with your consent.
 
-  --no-open     Print the report path without opening a browser.
-  --out PATH    Put each new demo in a unique folder beneath PATH.
+  --no-open     Print the report path or recording URL without opening a browser.
+  --out PATH    Save each new run in a separate folder beneath PATH.
   --            Run another scopebench command, such as -- handoff --help.
   --help        Show this help without installing anything.
 
-Relative output paths start at this checkout. Tools stay in .scopebench-tools;
-existing .venv files and demo runs are preserved. No shell profile changes.
+All modes run locally without a model API key. First setup downloads the
+runtime. Relative output paths start at this checkout. Targets: macOS and Linux.
 HELP
 }
 
-validate_quickstart() {
+validate_options() {
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --no-open) shift ;;
+            -h|--help) usage; exit 0 ;;
+            --no-open)
+                [ "$scopebench_mode" != practice ] ||
+                    fail 'Practice runs in the terminal.' 'Run ./start practice.'
+                shift
+                ;;
             --out)
-                [ "$#" -ge 2 ] && [ -n "$2" ] ||
-                    fail '--out needs a parent directory.' 'Run ./start --out PATH.'
-                case "$2" in --*) fail '--out needs a parent directory.' 'Run ./start --out PATH.' ;; esac
+                case "${2:-}" in
+                    ''|--*) fail '--out needs a parent directory.' "Run ./start $scopebench_mode --out PATH." ;;
+                esac
                 shift 2
                 ;;
             *) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
@@ -47,13 +54,19 @@ validate_quickstart() {
 }
 
 case "${1:-}" in
-    -h|--help) usage; exit 0 ;;
     --)
         shift
         [ "$#" -gt 0 ] || fail 'No scopebench command supplied.' 'Run ./start -- handoff --help.'
-        scopebench_command=1
+        scopebench_mode=command
         ;;
-    *) validate_quickstart "$@"; set -- handoff quickstart "$@" ;;
+    *)
+        case "${1:-}" in demo|practice|record) scopebench_mode=$1; shift ;; esac
+        validate_options "$@"
+        case "$scopebench_mode" in
+            demo) set -- handoff quickstart "$@" ;;
+            *) set -- handoff "$scopebench_mode" "$@" ;;
+        esac
+        ;;
 esac
 
 scopebench_root=$(CDPATH= cd -P "$(dirname "$0")" && pwd) ||
@@ -81,7 +94,7 @@ trap 'printf "\nScopeBench interrupted. Run ./start to retry.\n" >&2; exit 130' 
 trap 'printf "\nScopeBench interrupted. Run ./start to retry.\n" >&2; exit 143' TERM HUP
 
 progress() {
-    if [ "$scopebench_command" -eq 0 ]; then
+    if [ "$scopebench_mode" != command ]; then
         printf '\n[%s/3] %s\n' "$1" "$2"
     fi
 }
@@ -168,14 +181,19 @@ export UV_HTTP_CONNECT_TIMEOUT UV_HTTP_TIMEOUT UV_HTTP_RETRIES
 
 progress 2 "Preparing Python $scopebench_python_version and the locked runtime"
 if ! "$scopebench_uv" python install --no-bin "$scopebench_python_version"; then
-    fail 'Python setup failed. The demo has not started.' 'Check your internet connection and available disk space, then run ./start again.'
+    fail 'Python setup failed.' 'Check your internet connection and available disk space, then retry the same command.'
 fi
 if ! "$scopebench_uv" sync --frozen --no-dev --managed-python \
     --python "$scopebench_python_version" --project "$scopebench_root"; then
-    fail 'The locked runtime could not be prepared. The demo has not started.' 'Check the setup error above, then run ./start again.'
+    fail 'The locked runtime could not be prepared.' 'Check the setup error above, then retry the same command.'
 fi
 
-progress 3 'Creating and replaying the authored demonstration'
-# Preserve the CLI exit status and its own actionable diagnostics.
-"$scopebench_uv" run --frozen --no-dev --no-sync --managed-python \
+case "$scopebench_mode" in
+    demo) progress 3 'Creating and replaying the worked example' ;;
+    practice) progress 3 'Starting your terminal review' ;;
+    record) progress 3 'Preparing your local recording' ;;
+esac
+# The recorder treats Ctrl-C as a request to close and save. Release the setup
+# shell so its interrupt handler cannot override the command's exit status.
+exec "$scopebench_uv" run --frozen --no-dev --no-sync --managed-python \
     --python "$scopebench_python_version" --project "$scopebench_root" scopebench "$@"

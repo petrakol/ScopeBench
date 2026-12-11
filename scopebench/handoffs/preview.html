@@ -4,111 +4,78 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>ScopeBench · Offline demo</title>
+  <title>ScopeBench · Review effort demo</title>
   <style>
-    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17292c; background: #f5f6f2; line-height: 1.6; }
+    :root { font: 100%/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17292c; background: #f7f8f4; }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { max-width: 1080px; margin: auto; padding: 38px 28px 50px; }
-    a { color: #086357; text-underline-offset: 3px; }
-    a:hover { color: #003c34; }
-    a:focus-visible { outline: 3px solid #db9b2b; outline-offset: 5px; }
-    .masthead { display: flex; justify-content: space-between; gap: 20px; align-items: baseline; border-bottom: 1px solid #d5ddd7; padding-bottom: 20px; }
-    .wordmark { font-weight: 750; letter-spacing: -.7px; font-size: 23px; }
-    .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 1.3px; text-transform: uppercase; color: #446057; }
-    header { padding: 38px 0 23px; max-width: 780px; }
-    h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.13; letter-spacing: -1.6px; margin: 10px 0 18px; font-weight: 740; }
-    .lead { font-size: 18px; color: #465858; margin: 0; max-width: 700px; }
-    .notice { border-left: 4px solid #b67a15; background: #fff5df; border-radius: 0 8px 8px 0; padding: 14px 18px; margin: 6px 0 28px; color: #594013; }
-    .notice p { margin: 3px 0; }
-    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 0 0 28px; }
-    .metric { background: white; border: 1px solid #d9e0db; border-radius: 10px; padding: 19px 20px; }
-    .value { display: block; font-size: 37px; font-weight: 650; letter-spacing: -1.1px; line-height: 1.25; }
-    .label { display: block; font-size: 13px; color: #4b5e59; margin-top: 6px; }
-    .card { border: 1px solid #d9e0db; border-radius: 12px; background: white; margin-bottom: 23px; padding: 24px; }
-    h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.4px; margin: 0 0 10px; }
-    p { margin: 9px 0 0; }
-    .subtle { color: #53625e; font-size: 14px; }
-    .effort { display: flex; gap: 24px; justify-content: space-between; align-items: center; }
-    .effort .value { font-size: 29px; white-space: nowrap; }
-    .table-wrap { overflow-x: auto; margin: 18px -24px -24px; border-radius: 0 0 12px 12px; }
-    table { border-collapse: collapse; width: 100%; text-align: left; font-size: 14px; }
-    th, td { padding: 14px 18px; border-top: 1px solid #e1e6e2; white-space: nowrap; }
-    thead th { background: #f6f8f5; color: #56665f; font-size: 12px; font-weight: 600; }
-    tbody th { color: #63726a; width: 52px; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-    .status { padding: 4px 8px; border-radius: 5px; font-size: 12px; font-weight: 600; }
-    .complete { background: #e6f4ec; color: #21593b; }
-    .unknown { background: #f2f1e9; color: #605d44; }
-    .next { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-    .links { display: flex; gap: 12px 22px; flex-wrap: wrap; margin-top: 16px; }
-    .button { display: inline-block; border: 1px solid #bdd1c6; border-radius: 7px; padding: 8px 13px; text-decoration: none; font-size: 14px; font-weight: 600; }
-    .command { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 14px; background: #f3f5f1; border-radius: 6px; margin-top: 12px; line-height: 1.65; user-select: all; }
-    footer { border-top: 1px solid #d5ddd7; padding-top: 19px; font-size: 13px; color: #53625e; }
-    @media (max-width: 640px) {
-      main { padding: 22px 18px 34px; }
-      .masthead { align-items: flex-start; }
-      .masthead .subtle { font-size: 12px; text-align: right; }
-      header { padding-top: 28px; }
-      .lead { font-size: 16px; }
-      .metrics { grid-template-columns: 1fr 1fr; gap: 9px; }
-      .metric { padding: 15px; }
-      .value { font-size: 31px; }
-      .card { padding: 19px; }
-      .table-wrap { margin-left: -19px; margin-right: -19px; margin-bottom: -19px; }
-      .effort { align-items: flex-start; flex-direction: column; gap: 12px; }
-      .next { grid-template-columns: 1fr; gap: 23px; }
-    }
-    @media print { body { background: white; } main { padding: 0; } .card, .metric { break-inside: avoid; } }
+    main { max-width: 54rem; padding: 2rem clamp(1rem, 4vw, 2.5rem) 4rem; margin: auto; }
+    nav { padding-bottom: 1rem; border-bottom: 1px solid #c7d2ca; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+    nav b { font-size: 1.4rem; }
+    nav span, .note { color: #465858; }
+    h1 { font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -.04em; line-height: 1.08; margin: 2rem 0 1rem; }
+    h2 { font-size: 1.3rem; line-height: 1.3; margin: 0 0 .6rem; }
+    p { margin: .65rem 0; }
+    section { margin: 1.6rem 0; }
+    .finding { border-left: .3rem solid #216951; padding: 1rem 1.2rem; background: #e8f2e9; }
+    .finding strong { font-size: 1.2rem; }
+    details, .records { background: white; border: 1px solid #c7d2ca; border-radius: .5rem; padding: .8rem 1rem; }
+    details { margin: .85rem 0; }
+    summary { cursor: pointer; font-weight: 650; color: #205842; }
+    blockquote { margin: .5rem 0 1rem; padding-left: 1rem; border-left: .2rem solid #b8c8bd; }
+    a { color: #145e49; text-underline-offset: .15em; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid #a35400; outline-offset: 3px; }
+    code { font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    pre { padding: .9rem; margin: .6rem 0; border-radius: .3rem; background: #f1f3ed; white-space: pre-wrap; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+    th, td { padding: .55rem .3rem; border-bottom: 1px solid #d6ded7; }
+    th:last-child, td:last-child { text-align: right; }
+    thead th { font-size: .9rem; color: #475b51; }
+    footer { border-top: 1px solid #c7d2ca; margin-top: 1.5rem; padding-top: 1rem; }
+    .links { display: flex; gap: .3rem 1.2rem; flex-wrap: wrap; }
+    @media (max-width: 480px) { main { padding-top: 1rem; } .records { padding: .7rem; } th, td { padding: .5rem .15rem; } }
   </style>
 </head>
 <body>
-  <main>
-    <div class="masthead"><span class="wordmark">ScopeBench</span><span class="subtle">Offline demo · Evidence replayed</span></div>
-    <header>
-      <div class="eyebrow">From agent output to usable result</div>
-      <h1>What work is left for people?</h1>
-      <p class="lead">ScopeBench tracks the checking, questions and repair needed after an AI agent hands over a code change. This demo shows how completed, unresolved and missing work stay in the same report.</p>
-    </header>
-    <aside class="notice" aria-label="Evidence status">
-      <p><strong>Synthetic demonstration. These are not human study results.</strong></p>
-      <p>Assignments, timing and assessment are authored fixtures. No model was called. This report does not establish a workflow winner or time savings.</p>
-    </aside>
-    <section aria-label="Demo assignment summary" class="metrics">
-      <div class="metric"><span class="value">$assigned</span><span class="label">Assigned attempts</span></div>
-      <div class="metric"><span class="value">$completed</span><span class="label">Fixture completion</span></div>
-      <div class="metric"><span class="value">$unresolved</span><span class="label">Unresolved</span></div>
-      <div class="metric"><span class="value">$missing</span><span class="label">Missing session</span></div>
-    </section>
-    <section class="card effort" aria-labelledby="effort-title">
-      <div><h2 id="effort-title">Total human effort</h2><p class="subtle">Missing work is unknown, never zero. A recorded success alone cannot tell us the effort across all assigned work.</p></div>
-      <span class="value">$effort</span>
-    </section>
-    <section class="card" aria-labelledby="attempts-title">
-      <h2 id="attempts-title">Every attempt stays visible</h2>
-      <p class="subtle">One task, one handoff condition, three authored attempts. Fixture checks demonstrate accounting; actual observed completion also requires a human acceptance assessment.</p>
-      <div class="table-wrap" role="region" aria-label="Assignment details" tabindex="0">
-        <table>
-          <thead><tr><th scope="col">Attempt</th><th scope="col">Task</th><th scope="col">Outcome</th><th scope="col">Quality</th><th scope="col">Effort coverage</th></tr></thead>
-          <tbody>$rows</tbody>
-        </table>
-      </div>
-    </section>
-    <section class="card next" aria-label="Inspect and continue">
-      <div>
-        <h2>Inspect the saved evidence</h2>
-        <p class="subtle">The input snapshots and report reproduced exactly. The manifest binds their bytes so a changed file cannot silently become the same result.</p>
-        <div class="links"><a class="button" href="evidence/report.md">Read report</a><a href="evidence/report.json">Report JSON</a><a href="evidence/manifest.json">Manifest</a></div>
-        <p class="subtle">Replay this exact evidence in your terminal:</p>
-        <code class="command">$replay</code>
-      </div>
-      <div>
-        <h2>Next: validate the measurement</h2>
-        <p class="subtle">The next milestone needs actual participants to check that the recorder captures their work faithfully. The protected workflow comparison comes after that pilot.</p>
-        <div class="links"><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/NORTH_STAR.md">Project goal</a><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/REPRODUCING.md">Recording guide</a></div>
-      </div>
-    </section>
-    <footer>This preview is local and read-only. Running the demo again creates a fresh folder and keeps earlier runs. The evidence bundle is in the <code>evidence/</code> folder beside this page.</footer>
-  </main>
+<main>
+  <nav aria-label="ScopeBench demo"><b>ScopeBench</b><span>Offline demo · Synthetic records</span></nav>
+  <header>
+    <h1>The work behind one completed review</h1>
+    <p>A reviewer receives a function that keeps a number within two limits. The handoff says the author tried a value in the middle. The reviewer still needs to check what happens at each limit and when the limits are reversed.</p>
+    <details>
+      <summary>Inspect the handoff and code</summary>
+      <p><strong>Handoff</strong></p><blockquote>$handoff</blockquote>
+      <p><strong>Review instructions</strong></p><p>$task</p>
+      <pre><code>$source</code></pre>
+    </details>
+  </header>
+  <section class="finding" aria-label="Demo result">
+    <p><strong>$takeaway</strong></p>
+    <p>The times and outcomes are invented to show how the accounting works.</p>
+  </section>
+  <section class="records" aria-labelledby="attempts-title">
+    <h2 id="attempts-title">Follow the three assignments</h2>
+    <table>
+      <thead><tr><th scope="col">Attempt</th><th scope="col">Outcome</th><th scope="col">Recorded effort</th></tr></thead>
+      <tbody>$rows</tbody>
+    </table>
+    <p>Across the recorded sessions, preparation took $preparation and review took $review.</p>
+    <p><strong>Total effort across all assignments: $effort.</strong> Missing sessions: $missing.</p>
+    <div class="links"><a href="evidence/inputs/sessions.json">Inspect session events</a><a href="evidence/inputs/verifications.json">Inspect the fixture assessment</a></div>
+  </section>
+  <section aria-labelledby="decision-title">
+    <h2 id="decision-title">What would an engineering team compare?</h2>
+    <p>Give reviewers the same change and facts in an ordinary summary, a checklist or a handoff with links to evidence. Count the time spent preparing each handoff, answering questions and reviewing every attempt. Judge the final code against the same requirements. This example covers the ordinary summary alone.</p>
+  </section>
+  <section aria-labelledby="practice-title">
+    <h2 id="practice-title">Try a review yourself</h2>
+    <p>Run the local practice in your terminal. It uses a prepared code change and needs no API key.</p>
+    <pre><code>$practice</code></pre>
+  </section>
+  <footer>
+    <div class="links"><a href="evidence/report.md">Read report</a><a href="evidence/report.json">Report JSON</a><a href="evidence/manifest.json">Manifest</a></div>
+    <details><summary>Reproduce this report in your terminal</summary><pre><code>$replay</code></pre></details>
+  </footer>
+</main>
 </body>
 </html>
