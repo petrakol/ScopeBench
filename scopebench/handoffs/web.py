@@ -4,17 +4,125 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import re
 import secrets
+import time
 from pathlib import Path
+from typing import get_args
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import ValidationError
 
 from .recorder import Recorder
-from .records import Assignment
+from .records import Activity, Assignment, IDENTIFIER
 from .storage import atomic_new_bytes
 from .study import case_by_id, case_hash, digest, file_hash, load_study, participant_view, read_json
+
+# Notes may contain up to 8,000 Unicode characters; the complete action is
+# bounded independently so malformed input cannot allocate an unbounded body.
+_TEXT_LIMIT = 8000
+_BODY_LIMIT = 65536
+_CONTINUITY_SECONDS = 15.0
+_FIELDS = {
+    "attach": set(),
+    "start": {"activity"},
+    "switch": {"activity"},
+    "pause": set(),
+    "heartbeat": set(),
+    "question": {"text"},
+    "answer": {"question_id", "text"},
+    "recover": set(),
+    "correct": {"interval_id", "start", "end", "reason"},
+    "coverage": {"activity", "coverage", "reason"},
+    "reopen": {"reason"},
+    "submit": {"status"},
+}
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def _wall_time() -> float:
+    return time.time()
+
+
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    value = {}
+    for key, child in pairs:
+        if key in value:
+            raise ValueError("An action cannot contain duplicate JSON fields.")
+        value[key] = child
+    return value
+
+
+def _invalid_constant(value: str) -> None:
+    raise ValueError("Action numbers must be finite.")
+
+
+async def _action_body(request: Request) -> dict:
+    data = bytearray()
+    async for part in request.stream():
+        if len(data) + len(part) > _BODY_LIMIT:
+            raise ValueError("The action exceeds 64 KiB. Shorten the note and try again.")
+        data.extend(part)
+    try:
+        body = json.loads(data, object_pairs_hook=_unique_fields, parse_constant=_invalid_constant)
+    except (ValueError, UnicodeError, RecursionError):
+        raise ValueError(
+            "Send a valid JSON action with unique fields and finite numbers."
+        ) from None
+    if not isinstance(body, dict):
+        raise ValueError("The action must be a JSON object.")
+    operation = body.get("action")
+    if not isinstance(operation, str) or operation not in _FIELDS:
+        raise ValueError("Choose an available recorder action.")
+    common = {"action", "client_id", "operation_id", "expected_revision", "actor_id"}
+    optional = {"reason"} if operation == "submit" else set()
+    if set(body) - common - _FIELDS[operation] - optional or _FIELDS[operation] - set(body):
+        raise ValueError("The action has missing or unsupported fields.")
+    for key in ("client_id", "operation_id"):
+        if not isinstance(body.get(key), str) or not re.fullmatch(IDENTIFIER, body[key]):
+            raise ValueError(f"{key} must be a recorder identifier of at most 96 characters.")
+    if type(body.get("expected_revision")) is not int or body["expected_revision"] < 0:
+        raise ValueError("expected_revision must be a nonnegative integer.")
+    needs_actor = operation not in {"attach", "recover", "submit"}
+    if needs_actor or "actor_id" in body:
+        if not isinstance(body.get("actor_id"), str) or not re.fullmatch(
+            IDENTIFIER, body["actor_id"]
+        ):
+            raise ValueError("Choose a recorded participant for this action.")
+    if "activity" in body and body["activity"] not in get_args(Activity):
+        raise ValueError("Choose an available work stage.")
+    if "status" in body and (
+        not isinstance(body["status"], str)
+        or body["status"] not in {"resolved", "unresolved", "abandoned"}
+    ):
+        raise ValueError("Choose resolved, unresolved or abandoned.")
+    if "coverage" in body and (
+        not isinstance(body["coverage"], str)
+        or body["coverage"] not in {"recorded", "not_applicable", "unknown"}
+    ):
+        raise ValueError("Choose recorded, not applicable or unknown coverage.")
+    for key in ("text", "reason"):
+        if key in body and (
+            not isinstance(body[key], str) or not body[key].strip() or len(body[key]) > _TEXT_LIMIT
+        ):
+            raise ValueError(f"{key} needs a nonempty note of at most 8,000 characters.")
+    for key in ("question_id", "interval_id"):
+        if key in body and (
+            not isinstance(body[key], str) or not re.fullmatch(IDENTIFIER, body[key])
+        ):
+            raise ValueError(f"Choose a recorded {key.removesuffix('_id')}.")
+    for key in ("start", "end"):
+        if key in body and (
+            type(body[key]) not in {int, float} or not math.isfinite(body[key]) or body[key] < 0
+        ):
+            raise ValueError("Correction times must be finite nonnegative numbers.")
+    return body
 
 
 def _workspace_root(assignment_path: Path) -> Path:
@@ -145,7 +253,11 @@ def validated_assignment(assignment_path: Path) -> tuple[dict, dict]:
 
 
 def create_app(
-    assignment_path: Path, session_path: Path | None = None, respondent: str | None = None
+    assignment_path: Path,
+    session_path: Path | None = None,
+    respondent: str | None = None,
+    *,
+    recording_context: dict | None = None,
 ) -> FastAPI:
     assignment_path = assignment_path.resolve()
     assignment, packet = validated_assignment(assignment_path)
@@ -215,10 +327,19 @@ def create_app(
     app.state.recorder = recorder
     app.state.recovery_required = bool(existed and recorder.snapshot().get("active"))
     app.state.attached_client = None
+    app.state.recovery_reason = "restart" if app.state.recovery_required else None
+    app.state.last_contact = None
+    app.state.last_contact_wall = None
+    # Attach has no study event. Its in-process receipts prevent a lost
+    # old attach response from taking ownership back after another page attached.
+    attach_receipts: dict[str, tuple[str, str]] = {}
 
     @app.middleware("http")
     async def local_only(request: Request, call_next):
-        host = urlsplit("http://" + request.headers.get("host", "")).hostname
+        try:
+            host = urlsplit("http://" + request.headers.get("host", "")).hostname
+        except ValueError:
+            host = None
         origin = request.headers.get("origin")
         error = None
         if host not in {"127.0.0.1", "localhost"}:
@@ -249,8 +370,35 @@ def create_app(
         html = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
         return HTMLResponse(html.replace("__SESSION_TOKEN__", token))
 
-    def state(result: dict | None = None):
+    def contact_gap() -> float | None:
+        if app.state.last_contact is None:
+            return None
+        return max(
+            0.0,
+            _monotonic() - float(app.state.last_contact),
+            _wall_time() - float(app.state.last_contact_wall),
+        )
+
+    def notice_contact_gap(saved: dict) -> None:
+        gap = contact_gap()
+        if (
+            saved["active"]
+            and gap is not None
+            and (
+                gap > _CONTINUITY_SECONDS
+                or abs(
+                    (_wall_time() - app.state.last_contact_wall)
+                    - (_monotonic() - app.state.last_contact)
+                )
+                > 2.0
+            )
+        ):
+            app.state.recovery_required = True
+            app.state.recovery_reason = app.state.recovery_reason or "contact_gap"
+
+    def state(result: dict | None = None, *, client_id: str | None = None):
         saved = result or recorder.snapshot()
+        notice_contact_gap(saved)
         artifact, artifact_error = None, None
         captured = saved["status"] != "in_progress" and saved.get("submitted_artifact_hash")
         try:
@@ -262,147 +410,247 @@ def create_app(
             artifact = _artifact_bytes(path).decode("utf-8")
         except (ValueError, OSError, UnicodeError) as exc:
             artifact_error = str(exc)
+        confirmed_work = []
+        for active in saved["active"]:
+            checkpoint = next(
+                event
+                for event in reversed(saved["events"])
+                if event["actor_id"] == active["actor_id"]
+                and event["event_type"] in {"start", "heartbeat"}
+            )
+            duration = (
+                checkpoint["at"] - active["start"]
+                if active["clock_id"] is None
+                else checkpoint["monotonic_at"] - active["monotonic_start"]
+            )
+            confirmed_work.append(
+                {
+                    "actor_id": active["actor_id"],
+                    "activity": active["activity"],
+                    "start": active["start"],
+                    "checkpoint_at": checkpoint["at"],
+                    "duration_seconds": duration,
+                }
+            )
+        owner = app.state.attached_client
+        ownership = "unattached" if owner is None else "current" if client_id == owner else "other"
+        gap = contact_gap() if saved["active"] else None
         return {
             "participant": participant,
             "session": saved,
             "artifact": artifact,
             "artifact_name": assignment["artifact_path"],
+            "workspace_file": str(assignment_path.parent / assignment["artifact_path"]),
+            "workspace_directory": str(_workspace_root(assignment_path)),
             "artifact_source": "submitted" if captured else "workspace",
             "artifact_error": artifact_error,
+            "ownership": ownership,
+            "writable": ownership == "current" and not app.state.recovery_required,
             "recovery_required": app.state.recovery_required,
+            "recovery_reason": app.state.recovery_reason,
+            "last_confirmed_at": max(
+                [item["checkpoint_at"] for item in confirmed_work]
+                + [item["end"] for item in saved["intervals"]],
+                default=None,
+            ),
+            "confirmed_work": confirmed_work,
+            "confirmed_seconds": sum(item["duration_seconds"] for item in saved["intervals"])
+            + sum(item["duration_seconds"] for item in confirmed_work),
+            "continuity_gap_seconds": gap,
+            "continuity_limit_seconds": _CONTINUITY_SECONDS,
+            "action_limits": {"body_bytes": _BODY_LIMIT, "note_characters": _TEXT_LIMIT},
+            **(recording_context or {}),
         }
 
     @app.get("/api/state")
-    def get_state():
+    def get_state(client_id: str | None = None):
         try:
-            return state()
+            with recorder.transaction():
+                return state(client_id=client_id)
         except (ValueError, OSError) as exc:
             raise HTTPException(409, {"code": "recording_conflict", "message": str(exc)}) from exc
 
     @app.post("/api/action")
     async def action(request: Request):
         try:
-            body = await request.json()
-            if not isinstance(body, dict):
-                raise ValueError("action must be an object")
-            operation = body.get("action")
-            if operation == "attach":
-                client = body.get("client_id")
-                if recorder.snapshot().get("active") and (
-                    not client or client != app.state.attached_client
-                ):
-                    app.state.recovery_required = True
-                app.state.attached_client = client
-                return state()
-            options = {
-                key: body[key] for key in ("operation_id", "expected_revision") if key in body
+            body = await _action_body(request)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise HTTPException(400, {"code": "invalid_action", "message": str(exc)}) from exc
+        try:
+            operation = body["action"]
+            client_id = body["client_id"]
+            intent = {
+                key: value
+                for key, value in body.items()
+                if key not in {"operation_id", "expected_revision", "client_id"}
             }
-            if body.get("operation_id") is not None:
-                intent = {
-                    key: value
-                    for key, value in body.items()
-                    if key not in {"operation_id", "expected_revision", "client_id"}
-                }
-                request_hash = hashlib.sha256(
-                    json.dumps(
-                        intent, sort_keys=True, separators=(",", ":"), allow_nan=False
-                    ).encode()
-                ).hexdigest()
+            request_hash = hashlib.sha256(
+                json.dumps(intent, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+            ).hexdigest()
+            options = {
+                "operation_id": body["operation_id"],
+                "expected_revision": body["expected_revision"],
+                "request_hash": request_hash,
+            }
+            with recorder.transaction():
+                saved = recorder.snapshot()
+                notice_contact_gap(saved)
+
+                def refusal(code: str, message: str):
+                    raise HTTPException(
+                        409, {"code": code, "message": message, "state": state(client_id=client_id)}
+                    )
+
+                if operation != "attach" and client_id != app.state.attached_client:
+                    refusal(
+                        "stale_client",
+                        "Another page owns this recording. Explicitly reconnect this page before writing.",
+                    )
+                control_receipt = attach_receipts.get(body["operation_id"])
+                if control_receipt is not None:
+                    if control_receipt != (client_id, request_hash):
+                        raise ValueError(
+                            "operation identifier was already used for different content"
+                        )
+                    if client_id != app.state.attached_client:
+                        refusal(
+                            "stale_client",
+                            "This old connection was replaced. Reconnect explicitly.",
+                        )
+                    return state(client_id=client_id)
                 previous = recorder.replay_operation(body["operation_id"], request_hash)
                 if previous is not None:
-                    return state(previous)
-                options["request_hash"] = request_hash
-            if app.state.recovery_required and operation != "recover":
-                raise HTTPException(
-                    409,
-                    {
-                        "code": "recovery_required",
-                        "message": "A restart or another page interrupted this recording. Recover before continuing.",
-                        "state": state(),
-                    },
-                )
-            actor = body.get("actor_id", "")
-            saved = recorder.snapshot()
-            result = None
-            if operation == "start":
-                result = recorder.start(actor, body["activity"], **options)
-            elif operation == "switch":
-                result = recorder.append_batch(
-                    [
-                        {"event_type": "pause", "actor_id": actor},
-                        {"event_type": "start", "actor_id": actor, "activity": body["activity"]},
-                    ],
-                    **options,
-                )
-            elif operation == "pause":
-                events: list[dict] = [{"event_type": "pause", "actor_id": actor}]
-                fingerprint: str | None = None
-                if saved["status"] == "in_progress":
-                    fingerprint = _optional_checkpoint(assignment_path, assignment)
-                if fingerprint:
+                    # A receipt is safe to reconcile even after a contact gap,
+                    # but it must never clear the pending recovery decision.
+                    return state(previous, client_id=client_id)
+                if body["expected_revision"] != saved["revision"]:
+                    refusal(
+                        "recording_conflict",
+                        "The session revision changed. Refresh before continuing.",
+                    )
+                if operation == "attach":
+                    if saved["active"] and client_id != app.state.attached_client:
+                        app.state.recovery_required = True
+                        app.state.recovery_reason = app.state.recovery_reason or "page_changed"
+                    app.state.attached_client = client_id
+                    app.state.last_contact = _monotonic()
+                    app.state.last_contact_wall = _wall_time()
+                    attach_receipts[body["operation_id"]] = (client_id, request_hash)
+                    return state(client_id=client_id)
+                if app.state.recovery_required and operation != "recover":
+                    refusal(
+                        "recovery_required",
+                        "Recording continuity is uncertain. Recover through the last confirmed "
+                        "checkpoint, then correct any known omitted work with a reason.",
+                    )
+                actor = body.get("actor_id", "")
+                result = None
+                if operation == "start":
+                    result = recorder.start(actor, body["activity"], **options)
+                elif operation == "switch":
+                    result = recorder.append_batch(
+                        [
+                            {"event_type": "pause", "actor_id": actor},
+                            {
+                                "event_type": "start",
+                                "actor_id": actor,
+                                "activity": body["activity"],
+                            },
+                        ],
+                        **options,
+                    )
+                elif operation == "pause":
+                    events: list[dict] = [{"event_type": "pause", "actor_id": actor}]
+                    recorder.validate_batch(events)
+                    fingerprint: str | None = None
+                    if saved["status"] == "in_progress":
+                        fingerprint = _optional_checkpoint(assignment_path, assignment)
+                    if fingerprint:
+                        events.append(
+                            {
+                                "event_type": "artifact",
+                                "actor_id": actor,
+                                "artifact_hash": fingerprint,
+                                "text": "workspace checkpoint on pause",
+                            }
+                        )
+                    result = recorder.append_batch(events, **options)
+                elif operation == "heartbeat":
+                    result = recorder.heartbeat(actor, **options)
+                elif operation == "question":
+                    result = recorder.question(actor, body["text"], **options)
+                elif operation == "answer":
+                    result = recorder.answer(actor, body["question_id"], body["text"], **options)
+                elif operation == "recover":
+                    result = recorder.recover(**options)
+                    app.state.recovery_required = False
+                    app.state.recovery_reason = None
+                elif operation == "correct":
+                    result = recorder.correct_interval(
+                        body["interval_id"],
+                        float(body["start"]),
+                        float(body["end"]),
+                        body["reason"],
+                        actor_id=actor,
+                        **options,
+                    )
+                elif operation == "coverage":
+                    result = recorder.declare_coverage(
+                        actor, body["activity"], body["coverage"], body["reason"], **options
+                    )
+                elif operation == "reopen":
+                    result = recorder.reopen(actor, body["reason"], **options)
+                elif operation == "submit":
+                    recorder.validate_batch(
+                        [
+                            {
+                                "event_type": "submit",
+                                "status": body["status"],
+                                "artifact_hash": "0" * 64,
+                                "text": body.get("reason", "not supplied"),
+                            }
+                        ]
+                    )
+                    fingerprint = _optional_checkpoint(
+                        assignment_path, assignment, required=body["status"] == "resolved"
+                    )
+                    events = []
+                    if fingerprint:
+                        events.append(
+                            {
+                                "event_type": "artifact",
+                                "actor_id": assignment["participant_id"],
+                                "artifact_hash": fingerprint,
+                                "text": "submitted artifact checkpoint",
+                            }
+                        )
                     events.append(
                         {
-                            "event_type": "artifact",
-                            "actor_id": actor,
+                            "event_type": "submit",
+                            "status": body["status"],
                             "artifact_hash": fingerprint,
-                            "text": "workspace checkpoint on pause",
+                            "text": body.get("reason", "not supplied"),
                         }
                     )
-                result = recorder.append_batch(events, **options)
-            elif operation == "heartbeat":
-                result = recorder.heartbeat(actor, **options)
-            elif operation == "question":
-                result = recorder.question(actor, body["text"], **options)
-            elif operation == "answer":
-                result = recorder.answer(actor, body["question_id"], body["text"], **options)
-            elif operation == "recover":
-                result = recorder.recover(**options)
-                app.state.recovery_required = False
-            elif operation == "correct":
-                result = recorder.correct_interval(
-                    body["interval_id"],
-                    float(body["start"]),
-                    float(body["end"]),
-                    body["reason"],
-                    actor_id=actor,
-                    **options,
-                )
-            elif operation == "coverage":
-                result = recorder.declare_coverage(
-                    actor, body["activity"], body["coverage"], body["reason"], **options
-                )
-            elif operation == "reopen":
-                result = recorder.reopen(actor, body["reason"], **options)
-            elif operation == "submit":
-                fingerprint = _optional_checkpoint(
-                    assignment_path, assignment, required=body["status"] == "resolved"
-                )
-                events = []
-                if fingerprint:
-                    events.append(
-                        {
-                            "event_type": "artifact",
-                            "actor_id": assignment["participant_id"],
-                            "artifact_hash": fingerprint,
-                            "text": "submitted artifact checkpoint",
-                        }
-                    )
-                events.append(
-                    {
-                        "event_type": "submit",
-                        "status": body["status"],
-                        "artifact_hash": fingerprint,
-                        "text": body.get("reason", "not supplied"),
-                    }
-                )
-                result = recorder.append_batch(events, **options)
-            else:
-                raise ValueError("unknown action")
-            return state(result if isinstance(result, dict) else None)
+                    result = recorder.append_batch(events, **options)
+                else:
+                    raise ValueError("unknown action")
+                app.state.last_contact = _monotonic()
+                app.state.last_contact_wall = _wall_time()
+                return state(result if isinstance(result, dict) else None, client_id=client_id)
         except HTTPException:
             raise
-        except (ValueError, KeyError, TypeError, OSError) as exc:
-            message = str(exc)
+        except (ValueError, KeyError, TypeError, OverflowError, OSError) as exc:
+            message = (
+                "; ".join(
+                    error["msg"].removeprefix("Value error, ")
+                    for error in exc.errors(
+                        include_url=False, include_context=False, include_input=False
+                    )
+                )
+                if isinstance(exc, ValidationError)
+                else str(exc)
+            )
             conflict = any(
                 term in message.lower()
                 for term in ("revision", "identity", "bound", "replaced", "disagree")

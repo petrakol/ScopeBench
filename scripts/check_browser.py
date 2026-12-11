@@ -21,11 +21,15 @@ from pathlib import Path
 
 import uvicorn
 
+from scopebench.handoffs.practice import PracticeSession
+from scopebench.handoffs.practice_browser import create_app as create_practice_app
 from scopebench.handoffs.quickstart import quickstart
+from scopebench.handoffs.record import _recording_context, publish_report
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.study import prepare_assignment, read_json
 from scopebench.handoffs.summary import write_summary
 from scopebench.handoffs.web import create_app
+from scopebench.handoffs.workflow import initialize_run
 
 
 @contextmanager
@@ -69,6 +73,145 @@ def local_server(app):
                 raise RuntimeError(f"browser-check server did not stop cleanly: {errors}")
 
 
+def screenshots(page, output: Path, stem: str) -> None:
+    for width, height, size in [(1440, 1100, "desktop"), (390, 844, "mobile")]:
+        page.set_viewport_size({"width": width, "height": height})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), stem
+        page.screenshot(path=str(output / f"{stem}-{size}.png"), full_page=True)
+
+
+def practice_journey(browser, root: Path, output: Path, expect, errors: list[str]) -> None:
+    """Use actual practice controls over TCP; no wall-clock wait models human work."""
+    with (
+        PracticeSession(root / "practice") as session,
+        local_server(create_practice_app(session)) as url,
+    ):
+        page = browser.new_page(viewport={"width": 1440, "height": 1100})
+        page.set_default_timeout(5000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(url, wait_until="networkidle")
+        expect(page.locator("#start-review")).to_be_enabled()
+
+        def click(identifier):
+            page.locator("#" + identifier).click()
+            expect(page.locator("main")).to_have_attribute("aria-busy", "false")
+
+        click("start-review")
+        expect(page.locator("#review-title")).to_be_focused()
+        page.locator("#task-requirements > summary").click()
+        expect(page.locator("#task-text")).to_contain_text("invalid attempts raise ValueError")
+        page.get_by_text("Compare original and current draft", exact=True).click()
+        expect(page.locator("#original-source")).to_contain_text("def retry_delay")
+        click("show-unresolved")
+        expect(page.locator("#unresolved-dialog")).to_be_visible()
+        click("cancel-unresolved")
+        assert not session.state()["attempts"]
+        click("show-unresolved")
+        page.locator("#blocker").fill("Synthetic unresolved policy decision.")
+        page.locator("#confirm-unresolved").check()
+        click("save-unresolved")
+        expect(page.locator("#results-title")).to_be_focused()
+        first = session.state()["attempts"][0]
+        expect(page.locator("#attempts > tr").nth(0)).to_contain_text(first["reason"])
+        click("repair-change")
+        click("lookup-policy")
+        expect(page.locator("#policy-value")).to_have_text("30 seconds")
+        page.locator("#maximum").fill("1")
+        click("apply-maximum")
+        expect(page.locator("#mismatch-dialog")).to_be_visible()
+        click("keep-maximum")
+        expect(page.locator("#next-action")).to_be_focused()
+        expect(page.locator("#source")).to_contain_text("return min(2 ** (attempt - 1), 1)")
+        click("check-current")
+        expect(page.locator("#checks-dialog")).to_be_visible()
+        click("cancel-checks")
+        click("check-current")
+        click("confirm-checks")
+        expect(page.locator("#results-title")).to_be_focused()
+        expect(page.locator("#result-summary")).to_have_text("2 of 6 passed")
+        expect(page.locator("#failure-example")).to_contain_text("attempt 2")
+        page.locator("#result-check-details > summary").click()
+        expect(page.locator("#check-details > li")).to_have_count(6)
+        failed = page.locator("#attempts > tr").nth(1)
+        expect(failed).to_contain_text("Maximum 1 second")
+        failed.get_by_text("Inspect captured submission", exact=True).click()
+        expect(failed.locator("pre")).to_contain_text("return min(2 ** (attempt - 1), 1)")
+        failed.get_by_text("Inspect check details", exact=True).click()
+        expect(failed.locator("li")).to_have_count(6)
+        screenshots(page, output, "practice-failed")
+        click("repair-change")
+        page.locator("#maximum").fill("2")
+        click("save-review")
+        expect(page.locator("#save-dialog")).to_be_visible()
+        click("return-to-edit")
+        expect(page.locator("#maximum")).to_be_focused()
+        click("reset-maximum")
+        click("pause-review")
+        expect(page.locator("#timer-status")).to_contain_text("Timer paused")
+        click("resume-review")
+
+        # Lose a committed edit response and retry its original operation once.
+        dropped = False
+        committed_revision = None
+
+        def lose_response(route):
+            nonlocal dropped, committed_revision
+            if route.request.post_data_json.get("action") == "set_maximum" and not dropped:
+                dropped = True
+                response = route.fetch()
+                assert response.status == 200
+                committed_revision = response.json()["revision"]
+                route.abort("failed")
+            else:
+                route.continue_()
+
+        page.route("**/api/action", lose_response)
+        page.locator("#maximum").fill("30")
+        page.locator("#apply-maximum").click()
+        expect(page.locator("#retry-action")).to_be_visible()
+        expect(page.locator("#error-message")).to_be_focused()
+        expect(page.locator("#apply-maximum")).to_be_disabled()
+        expect(page.locator("#timer-status")).to_contain_text("Continuity uncertain")
+        assert page.evaluate(
+            "renderClock(); document.getElementById('work-time').textContent === seconds(state.recorded_seconds)"
+        )
+        click("retry-action")
+        page.unroute("**/api/action", lose_response)
+        assert session.state()["revision"] == committed_revision
+        expect(page.locator("#source")).to_contain_text("return min(2 ** (attempt - 1), 30)")
+
+        # A failed fresh read disables writes; reconnecting requires checkpoint recovery.
+        def lose_read(route):
+            route.abort("failed")
+
+        page.route("**/api/state", lose_read)
+        page.reload(wait_until="networkidle")
+        expect(page.locator("#error-message")).to_be_visible()
+        expect(page.locator("#apply-maximum")).to_be_disabled()
+        page.unroute("**/api/state", lose_read)
+        click("refresh-state")
+        expect(page.locator("#recover")).to_be_visible()
+        expect(page.locator("#recover-title")).to_be_focused()
+        click("recover-review")
+        click("resume-review")
+        expect(page.locator("#confirmed-time")).to_contain_text("Last confirmed recorded work")
+        click("check-current")
+        click("confirm-checks")
+        expect(page.locator("#result-summary")).to_have_text("6 of 6 passed")
+        expect(page.locator("#attempts > tr")).to_have_count(3)
+        assert session.state()["attempts"][0] == first
+        click("finish-review")
+        expect(page.locator("#saved-title")).to_be_focused()
+        expect(page.locator("#saved-history > tr")).to_have_count(3)
+        expect(page.locator("#saved-history > tr").nth(0)).to_contain_text(first["reason"])
+        expect(page.locator("#saved-history > tr").nth(1)).to_contain_text("2 of 6 passed")
+        expect(page.locator("#saved-history > tr").nth(2)).to_contain_text("6 of 6 passed")
+        screenshots(page, output, "practice-saved")
+        assert session.receipt_path and session.receipt_path.is_file()
+        assert not session.state()["active"]
+        page.close()
+
+
 def check_browser(
     output: Path, chromium: str, *, headed: bool = False, native_macos: bool = False
 ) -> dict:
@@ -84,7 +227,8 @@ def check_browser(
 
     output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="scopebench-browser-fixture-") as temporary:
-        work = Path(temporary) / "work"
+        recording = Path(temporary) / "recording"
+        work = recording / "work"
         assignment = prepare_assignment(None, "clamp_correct", "ordinary", "reviewer", work)
         assignment.update(
             evidence_kind="fixture",
@@ -104,7 +248,8 @@ def check_browser(
         )
         # This is precollection synthetic test setup, never an observed recording.
         (work / "assignment.json").write_text(json.dumps(assignment), encoding="utf-8")
-        app = create_app(work / "assignment.json")
+        initialize_run([work / "assignment.json"], recording / "run")
+        app = create_app(work / "assignment.json", recording_context=_recording_context(recording))
         with local_server(app) as url, sync_playwright() as playwright:
             try:
                 browser = playwright.chromium.launch(
@@ -134,10 +279,20 @@ def check_browser(
 
                 choose("preparer", "preparation")
                 click("start")
-                expect(page.locator("#task-panels")).to_be_visible()
+                expect(page.locator("#task-panels")).to_be_hidden()
+                expect(page.locator("#reveal")).to_be_disabled()
                 click("pause")
                 choose("reviewer", "review")
                 click("start")
+                expect(page.locator("#task-panels")).to_be_hidden()
+                click("reveal")
+                expect(page.locator("#task-panels")).to_be_visible()
+                expect(page.locator("#task-heading")).to_be_focused()
+                expect(page.locator("#workspace-file")).to_have_value(
+                    str(work / "workspace/solution.py")
+                )
+                expect(page.locator("#workspace-file")).to_have_attribute("readonly", "")
+                screenshots(page, output, "review-working")
                 expect(page.locator("#start")).to_be_disabled()
                 page.locator("#question").fill(
                     "Automated fixture question; not a human observation."
@@ -160,6 +315,7 @@ def check_browser(
                 page.route("**/api/action", lose_response)
                 page.locator("#ask").click()
                 expect(page.locator("#retry")).to_be_visible()
+                expect(page.locator("#message")).to_be_focused()
                 click("retry")
                 expect(page.locator("#question")).to_have_value("")
                 assert (
@@ -172,7 +328,15 @@ def check_browser(
                 page.unroute("**/api/action", lose_response)
 
                 choose("owner", "response")
+                expect(page.locator("#task-panels")).to_be_hidden()
                 click("start")
+                page.locator("#question-id").select_option(
+                    next(
+                        event["event_id"]
+                        for event in app.state.recorder.snapshot()["events"]
+                        if event["event_type"] == "question"
+                    )
+                )
                 page.locator("#answer").fill("Automated fixture response.")
                 click("answer-button")
                 expect(page.locator("#interactions")).to_contain_text("Automated fixture response.")
@@ -183,6 +347,14 @@ def check_browser(
                 page.locator("#outcome").select_option("resolved")
                 page.locator("#finish-reason").fill("First synthetic candidate.")
                 click("submit")
+                expect(page.locator("#receipt-heading")).to_be_focused()
+                expect(page.locator("#receipt-summary")).to_contain_text(
+                    "Not established by submission"
+                )
+                expect(page.locator("#next-steps")).to_contain_text(
+                    _recording_context(recording)["next_commands"]["finish"]
+                )
+                page.locator("#receipt-artifact-panel > summary").click()
                 first = app.state.recorder.snapshot()["submissions"][-1]
                 original = (work / "workspace/solution.py").read_text(encoding="utf-8")
                 (work / "workspace/solution.py").write_text(
@@ -190,7 +362,7 @@ def check_browser(
                 )
                 click("refresh")
                 expect(page.locator("#artifact-heading")).to_have_text("Captured submitted source")
-                assert "newer workspace" not in page.locator("#artifact").inner_text()
+                assert "newer workspace" not in page.locator("#receipt-artifact").inner_text()
 
                 page.locator("#reopen-reason").fill(
                     "Synthetic ordinary verification after capture."
@@ -225,19 +397,35 @@ def check_browser(
                     page.set_viewport_size({"width": width, "height": height})
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
                     page.screenshot(path=str(output / (name + ".png")), full_page=True)
-                # A second attachment is a real browser recovery case, not an ASGI simulation.
+                saved_report = publish_report(recording)
+                recorded_summary = browser.new_page()
+                recorded_summary.goto(
+                    saved_report.with_name(saved_report.name + "-summary.html").as_uri()
+                )
+                expect(recorded_summary.get_by_role("heading", level=1)).to_be_visible()
+                screenshots(recorded_summary, output, "recording-summary")
+                recorded_summary.close()
+                # Another page cannot replace the owner merely by reading state.
                 choose("reviewer", "review")
                 page.locator("#reopen-reason").fill("Synthetic interruption check.")
                 click("reopen")
                 click("start")
                 second = browser.new_page()
                 second.goto(url, wait_until="networkidle")
+                expect(second.locator("#ownership")).to_be_visible()
+                expect(second.locator("#recovery")).to_be_hidden()
+                assert not app.state.recovery_required
+                second.locator("#takeover").click()
                 expect(second.locator("#recovery")).to_be_visible()
+                expect(second.locator("#recovery-heading")).to_be_focused()
                 click("refresh")
-                expect(page.locator("#recovery")).to_be_visible()
-                click("recover")
-                expect(page.locator("#incomplete")).to_be_visible()
+                expect(page.locator("#ownership")).to_be_visible()
+                expect(page.locator("#start")).to_be_disabled()
+                second.locator("#recover").click()
+                expect(second.locator("#recording-heading")).to_be_focused()
+                expect(second.locator("#incomplete")).to_be_visible()
                 second.close()
+                practice_journey(browser, Path(temporary), output, expect, errors)
 
                 landing = browser.new_page(viewport={"width": 1440, "height": 1000})
                 landing.set_content(
@@ -327,7 +515,20 @@ def check_browser(
                         "reopen",
                         "coverage",
                         "study_overhead",
+                        "explicit_reviewer_reveal",
+                        "prepared_workspace_path",
+                        "submission_receipt_and_bound_commands",
+                        "same_run_report_publication",
+                        "read_only_second_page_and_explicit_takeover",
                         "multi_tab_recovery",
+                        "practice_authorized_task_and_original_source",
+                        "practice_unresolved_failed_repaired_history",
+                        "practice_all_check_details_and_captured_sources",
+                        "practice_unsaved_edit_and_dialog_focus",
+                        "practice_committed_response_retry",
+                        "practice_disconnected_read_and_recovery",
+                        "practice_confirmed_time_during_uncertainty",
+                        "practice_saved_receipt_rendering",
                         "responsive_rendering",
                         "landing_rendering",
                         "generated_demo_rendering",

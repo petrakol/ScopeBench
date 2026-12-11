@@ -285,7 +285,14 @@ def run_records(directory: Path) -> tuple[list[dict], list[dict], list[dict]]:
             validate_assignment_binding(assignment, session)
             sessions.append(value)
     outcomes = []
-    for path in sorted((directory / "checks").glob("*.json")):
+    for path in sorted(
+        [
+            *(directory / "checks").glob("*.json"),
+            *(directory / "assessment-attempts").glob("*/judgment.json"),
+        ]
+    ):
+        if path.parent.name.startswith("."):
+            continue
         try:
             value = read_json(path)
             parse_outcome(value, allow_fixture=True)
@@ -295,11 +302,29 @@ def run_records(directory: Path) -> tuple[list[dict], list[dict], list[dict]]:
     return run["assignments"], sessions, outcomes
 
 
+def run_assessment_attempts(directory: Path) -> list[dict]:
+    """Load immutable audit segments; older runs simply have no attempt receipts."""
+    from .assessment_attempts import parse_assessment_attempt
+
+    root = directory / "assessment-attempts"
+    attempts = []
+    for path in sorted([*root.glob("*.json"), *root.glob("*/attempt.json")]):
+        if path.parent.name.startswith("."):
+            continue
+        try:
+            value = read_json(path)
+            parse_assessment_attempt(value)
+            attempts.append(value)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            raise ValueError(f"{path.name}: {exc}") from exc
+    return attempts
+
+
 def run_status(directory: Path) -> dict:
     from .analysis import analyze
 
     assignments, sessions, outcomes = run_records(directory)
-    analyze(assignments, sessions, outcomes)
+    analyze(assignments, sessions, outcomes, assessment_attempts=run_assessment_attempts(directory))
     indexed = {s["assignment_id"]: s for s in sessions}
     rows = []
     for assignment in assignments:
@@ -409,6 +434,12 @@ def export_evidence(report_dir: Path, work_root: Path, permission: Path | None, 
         "inputs/sessions.json",
         "inputs/verifications.json",
     }
+    manifest = read_json(original / "manifest.json")
+    if (
+        isinstance(manifest, dict)
+        and manifest.get("schema_version") == "scopebench.handoff.report_manifest.v4"
+    ):
+        expected.add("inputs/assessment_attempts.json")
     actual = {p.relative_to(original).as_posix() for p in original.rglob("*") if p.is_file()}
     if actual != expected:
         raise ValueError("export requires exactly one complete report bundle")
@@ -443,12 +474,15 @@ def _export_snapshot(report_dir: Path, work_root: Path, permission: Path | None,
     assignments = read_json(report_dir / "inputs" / "assignments.json")
     sessions = read_json(report_dir / "inputs" / "sessions.json")
     outcomes = read_json(report_dir / "inputs" / "verifications.json")
-    report = analyze(assignments, sessions, outcomes)
+    attempts_path = report_dir / "inputs" / "assessment_attempts.json"
+    attempts = read_json(attempts_path) if attempts_path.exists() else []
+    report = analyze(assignments, sessions, outcomes, assessment_attempts=attempts)
     observed = report["evidence_kind"] == "observed"
     actors = {p["actor_id"] for s in sessions for p in s["participants"]}
     actors |= {a["participant_id"] for a in assignments}
     actors |= {p["actor_id"] for a in assignments for p in a.get("participants", [])}
     actors |= {o["assessor_id"] for o in outcomes if o.get("assessor_id")}
+    actors |= {a["assessor_id"] for a in attempts}
     consent = None if permission is None else read_json(permission)
     permission_reference = "authored_fixture"
     if observed:
@@ -557,7 +591,14 @@ def _export_snapshot(report_dir: Path, work_root: Path, permission: Path | None,
             for a in assignments
         ]
         collection = read_json(report_dir / "manifest.json")["collection_receipt"]
-        write_report(sanitized, sessions, outcomes, stage / "report", collection_receipt=collection)
+        write_report(
+            sanitized,
+            sessions,
+            outcomes,
+            stage / "report",
+            collection_receipt=collection,
+            assessment_attempts=attempts,
+        )
         artifact_dir = stage / "artifacts"
         artifact_dir.mkdir()
         for digest_value, raw in captured:

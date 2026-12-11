@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shlex
+import sys
 from collections import defaultdict
 from html import escape
 from pathlib import Path
@@ -31,6 +33,80 @@ def _table(headers: list[str], rows: list[list[str]]) -> str:
 def _link(path: Path, output: Path, label: str) -> str:
     relative = quote(os.path.relpath(path, output.parent).replace(os.sep, "/"), safe="/")
     return f'<a href="{escape(relative, quote=True)}">{escape(label)}</a>'
+
+
+def _command(*arguments: str) -> str:
+    return shlex.join([sys.executable, "-m", "scopebench.cli", "handoff", *arguments])
+
+
+def _snapshot_details(report_dir: Path, run_dir: Path | None) -> str:
+    manifest = read_json(report_dir / "manifest.json")
+    digest = file_hash(report_dir / "manifest.json")
+    source = manifest["provenance"].get("source_commit") or "Not recorded / installed package"
+    captured = manifest.get("captured_at") or "Not recorded by this report format"
+    run = load_run(run_dir) if run_dir is not None else None
+    identity = run["run_id"] if run is not None else "Evidence bundle only"
+    facts = [
+        ["Snapshot captured (UTC)", escape(captured)],
+        ["Snapshot ID · manifest SHA-256", f"<code>{digest}</code>"],
+        ["Recording run", escape(identity)],
+        ["Recorded source commit", f"<code>{escape(source)}</code>"],
+        ["Software version", escape(manifest["runtime"]["scopebench"])],
+    ]
+    commands = [("Replay this exact saved evidence", _command("replay", str(report_dir)))]
+    if run_dir is not None and run is not None:
+        commands.append(("Inspect the live recording status", _command("status", str(run_dir))))
+        directory = run_dir.resolve().parent
+        locations = list(run["assignment_locations"].values())
+        if (
+            run_dir.resolve().name == "run"
+            and len(locations) == 1
+            and Path(locations[0]).resolve() == directory / "work/assignment.json"
+            and (directory / "local-plan.json").is_file()
+        ):
+            commands.extend(
+                [
+                    ("Continue review or repair", _command("record", "--resume", str(directory))),
+                    ("Verify or assess and save a new result", _command("finish", str(directory))),
+                    (
+                        "Continue the independent assessor audit",
+                        _command("guided-assess", str(directory)),
+                    ),
+                ]
+            )
+        fresh = report_dir.with_name(f"{report_dir.name}-updated-{digest[:12]}")
+        commands.extend(
+            [
+                (
+                    "Create a new evidence snapshot (this fresh destination is used once)",
+                    _command("report", "--run", str(run_dir), "--out", str(fresh)),
+                ),
+                (
+                    "Open the summary of that new snapshot",
+                    _command("summary", str(fresh), "--run", str(run_dir)),
+                ),
+            ]
+        )
+    body = "".join(
+        f"<h3>{escape(label)}</h3><pre><code>{escape(command)}</code></pre>"
+        for label, command in commands
+    )
+    return (
+        '<section aria-labelledby="snapshot-title"><h2 id="snapshot-title">Saved snapshot</h2>'
+        "<p>This page describes frozen evidence. Later recording work or judgments do not update it.</p>"
+        + _table(["Binding", "Recorded value"], facts)
+        + "<details><summary>Continue or reproduce on this computer</summary>"
+        + (
+            "<p>Continuation commands inspect the live run, which may contain newer work. "
+            "New reports use fresh destinations and preserve this snapshot. "
+            "A repeated destination is refused rather than overwritten.</p>"
+            if run_dir is not None
+            else "<p>No live recording was supplied. Inspect or replay this bundle with its "
+            "recorded source; no editable workspace or participant identity is inferred.</p>"
+        )
+        + body
+        + "</details></section>"
+    )
 
 
 def _next_action(row: dict, selected: dict[str, dict], fixture: bool) -> str:
@@ -112,6 +188,7 @@ def render_summary(
     report_dir: Path,
     output: Path,
     artifacts: dict[str, Path] | None = None,
+    run_dir: Path | None = None,
 ) -> str:
     """Use canonical analysis results and recorded intervals without combining conditions."""
     fixture = report["evidence_kind"] == "fixture"
@@ -209,6 +286,19 @@ def render_summary(
                 for record in report["outcome_records"]
                 if record["assignment_id"] == row["assignment_id"]
             ]
+            assessment_work = [
+                [
+                    escape(record["attempt_id"]),
+                    str(record["segment_index"]),
+                    escape(record["assessor_id"]),
+                    escape(record["status"].replace("_", " ")),
+                    _duration(record["assessment_seconds_lower_bound"]),
+                    "Unknown work remains" if record["time_unknown"] else "Segment recorded",
+                    escape(record.get("judgment_record_id") or "No judgment"),
+                ]
+                for record in report.get("assessment_attempt_records", [])
+                if record["assignment_id"] == row["assignment_id"]
+            ]
             attempts.append(
                 f"<article><h3>{escape(row['case_id'])} · {escape(row['participant_id'])}</h3>"
                 f"<p>{escape(row['status'].replace('_', ' ').title())} · Recorded effort {_duration(row['observed_operational_seconds_lower_bound'])}</p>"
@@ -245,6 +335,25 @@ def render_summary(
                     if assessments
                     else "<p>Outcome assessment pending.</p>"
                 )
+                + (
+                    "<h4>Study-only assessment work</h4>"
+                    "<p>Segments retain incomplete and interrupted work. Multiple segments of "
+                    "one attempt are not independent judgments.</p>"
+                    + _table(
+                        [
+                            "Attempt",
+                            "Segment",
+                            "Assessor",
+                            "Disposition",
+                            "Recorded lower bound",
+                            "Timing",
+                            "Judgment",
+                        ],
+                        assessment_work,
+                    )
+                    if assessment_work
+                    else ""
+                )
                 + "</details></article>"
             )
         sections.append(
@@ -256,16 +365,18 @@ def render_summary(
             + "".join(attempts)
             + "</section>"
         )
+    evidence_files = [
+        ("report.md", "Full report"),
+        ("report.json", "Report JSON"),
+        ("manifest.json", "Manifest"),
+        ("inputs/assignments.json", "Assignments"),
+        ("inputs/sessions.json", "Session events"),
+        ("inputs/verifications.json", "Checks and assessments"),
+    ]
+    if (report_dir / "inputs/assessment_attempts.json").is_file():
+        evidence_files.append(("inputs/assessment_attempts.json", "Assessment attempts"))
     evidence = "".join(
-        _link(report_dir / relative, output, label)
-        for relative, label in (
-            ("report.md", "Full report"),
-            ("report.json", "Report JSON"),
-            ("manifest.json", "Manifest"),
-            ("inputs/assignments.json", "Assignments"),
-            ("inputs/sessions.json", "Session events"),
-            ("inputs/verifications.json", "Checks and assessments"),
-        )
+        _link(report_dir / relative, output, label) for relative, label in evidence_files
     )
     values = {
         "evidence": "Authored fixture example" if fixture else "Recorded review work",
@@ -275,6 +386,7 @@ def render_summary(
         "assigned": str(report["assigned_attempts"]),
         "sections": "".join(sections),
         "links": evidence,
+        "snapshot": _snapshot_details(report_dir, run_dir),
     }
     return Template(
         Path(__file__).with_name("summary.html").read_text(encoding="utf-8")
@@ -288,6 +400,7 @@ def write_summary(
     from .cli import replay_report
 
     source = report_dir.expanduser().resolve()
+    run_dir = run_dir.expanduser().resolve() if run_dir is not None else None
     report = replay_report(source)
     target = (
         out.expanduser().absolute()
@@ -299,7 +412,7 @@ def write_summary(
     target = validate_run_parent(target.parent) / target.name
     artifacts = _artifact_paths(report, source, run_dir)
     content = render_summary(
-        report, read_json(source / "inputs/sessions.json"), source, target, artifacts
+        report, read_json(source / "inputs/sessions.json"), source, target, artifacts, run_dir
     ).encode("utf-8")
     try:
         atomic_new_bytes(target, content)

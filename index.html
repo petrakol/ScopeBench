@@ -4,28 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ScopeBench — human work through verified outcomes</title>
-  <meta name="description" content="A small research instrument for recording human checking, clarification and repair of AI-agent outputs.">
+  <meta name="description" content="Help evaluation teams choose an agent handoff workflow by measuring human checking, clarification and repair through a verified usable result.">
   <style>
     body { font: 1.1rem/1.6 system-ui, sans-serif; color: #142332; background: #f4f6f7; margin: 0; }
     main { max-width: 46rem; margin: 4rem auto; padding: 0 1.25rem; }
     h1 { line-height: 1.15; }
     a { color: #145a64; }
     .status { padding: 1rem; background: white; border-left: .25rem solid #145a64; }
+    .routes { display: grid; gap: .8rem; margin: 2rem 0; }
+    .route { border: 1px solid #cad7d3; border-radius: .5rem; background: white; padding: 1rem 1.2rem; }
+    .route h2 { font-size: 1.15rem; margin: 0; }
+    .route p { margin: .4rem 0; }
+    a:focus-visible { outline: 3px solid #a35400; outline-offset: 3px; }
+    @media (max-width: 480px) { main { margin-top: 2rem; } }
   </style>
 </head>
 <body>
   <main>
     <h1>ScopeBench</h1>
-    <p>Measure the human work needed to turn an AI agent's output into a verified, usable result.</p>
-    <p class="status">A development instrument with five tiny Python-function fixtures.
-      No observed human study or measured model results yet.</p>
+    <p><strong>How much human work does an agent handoff leave behind?</strong></p>
+    <p>ScopeBench helps evaluation and engineering teams choose a handoff workflow
+      by recording the checking, questions and repair needed to reach a verified,
+      usable result at the required quality.</p>
+    <p class="status">Development instrument with authored task packs.
+      Human measurement validation and comparative findings remain pending.</p>
     <p>A reviewer receives a retry-delay change, checks the requirements, asks the
       policy owner, repairs it and rechecks the result. ScopeBench records who did
       that work and whether the submitted result was actually usable. A better
       handoff may save review work or simply move it to its author; the comparison
       must count both.</p>
+    <div class="routes" aria-label="Choose a starting point">
+      <section class="route"><h2><a href="https://github.com/petrakol/ScopeBench#run-the-offline-demo">Inspect the accounting</a></h2><p>An offline example retains completed, unresolved and missing work. Its timings are invented fixtures.</p></section>
+      <section class="route"><h2><a href="https://github.com/petrakol/ScopeBench#guided-practice">Try a guided review</a></h2><p>Look up a missing policy, inspect the change and retain failed checks and repairs. Personal practice needs no model API key.</p></section>
+      <section class="route"><h2><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/PILOT.md">Prepare a measurement pilot</a></h2><p>Use a declared work plan, actual people and a permitted timing reference. The pilot tests recording fidelity and burden before a workflow comparison.</p></section>
+    </div>
     <ul>
-      <li><a href="https://github.com/petrakol/ScopeBench#readme">Try the offline accounting example</a></li>
       <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/RESEARCH.md">Research design and evidence</a></li>
       <li><a href="https://github.com/petrakol/ScopeBench/blob/main/docs/REPRODUCING.md">Record work and reproduce a report</a></li>
       <li><a href="https://github.com/petrakol/ScopeBench/blob/main/studies/software_handoff_v1/protocol.md">Frozen development protocol</a></li>

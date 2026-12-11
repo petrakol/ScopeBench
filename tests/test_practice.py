@@ -3,6 +3,7 @@
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -405,6 +406,15 @@ def test_shared_session_keeps_checks_attempts_and_receipts_bound(tmp_path, capsy
         assert first["phase"] == "submitted" and first["status"] == "resolved"
         assert first["latest_check"]["first_failed_example"]
         first_attempt = first["attempts"][0]
+        assert first_attempt["selected_maximum"] == 1
+        assert first_attempt["choice_summary"] == "Maximum 1 second"
+        assert first_attempt["check_status"] == "failed"
+        assert len(first_attempt["check_details"]) == 6
+        assert first_attempt["check_details"][1] == {
+            "check_id": "retry_cap-2",
+            "passed": False,
+            "description": "At attempt 2, return 2 seconds.",
+        }
         artifact = session.run / "artifacts" / f"{first_attempt['artifact_hash']}.py"
         original_bytes = artifact.read_bytes()
         session.dispatch("repair")
@@ -414,6 +424,9 @@ def test_shared_session_keeps_checks_attempts_and_receipts_bound(tmp_path, capsy
         assert len(second["attempts"]) == 2
         assert second["attempts"][0] == first_attempt
         assert artifact.read_bytes() == original_bytes
+        assert first_attempt["captured_source"] == original_bytes.decode()
+        assert second["attempts"][1]["selected_maximum"] == 30
+        assert second["attempts"][1]["check_status"] == "passed"
         finished = session.dispatch("finish", expected_revision=second["revision"])
         assert finished["phase"] == "finished" and finished["status"] == "resolved"
         assert finished["revision"] > second["revision"]
@@ -455,7 +468,91 @@ def test_shared_session_uses_explicit_checks_and_valid_unresolved_reasons(tmp_pa
         submitted = session.dispatch("submit")
         assert submitted["latest_check"] is None
         assert len(submitted["attempts"]) == 2
+        assert submitted["attempts"][0]["reason"] == "need a decision"
+        assert all(row["check_status"] == "not_checked" for row in submitted["attempts"])
         session.dispatch("finish")
+
+
+def test_practice_check_execution_error_is_unknown_and_custom_choice_is_not_inferred(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        practice, "verify_artifact", lambda *a, **k: {"error": "execution failed", "checks": []}
+    )
+    with practice.PracticeSession(tmp_path) as session:
+        initial = session.state()
+        assert initial["attempts"] == initial["check_history"] == []
+        assert "ValueError" in initial["task"]
+        session.dispatch("start")
+        custom = session.packet["source"] + "\n# submitted <script> stays text\n"
+        (session.work / "workspace/solution.py").write_text(custom)
+        result = session.dispatch("submit", run_checks=True)
+        attempt = result["attempts"][0]
+        assert attempt["check_status"] == "execution_error"
+        assert attempt["check_summary"] == "Unknown (execution failed)"
+        assert attempt["check_details"] == []
+        assert attempt["captured_source"] == custom
+        assert attempt["selected_maximum"] is None
+        assert attempt["choice_summary"] == "Custom captured code; maximum not inferred"
+
+
+def test_practice_state_refuses_changed_captured_artifact(tmp_path):
+    with practice.PracticeSession(tmp_path) as session:
+        session.dispatch("start")
+        submitted = session.dispatch("submit")
+        number = session.number
+        path = session.run / "artifacts" / f"{submitted['attempts'][0]['artifact_hash']}.py"
+        path.write_text("changed\n")
+        with pytest.raises(practice.PracticeConflict, match="submission changed"):
+            session.state()
+        assert session.number == number
+
+
+def test_unchanged_practice_reads_skip_json_chain_but_detect_old_checkpoint_change(
+    tmp_path, monkeypatch
+):
+    with practice.PracticeSession(tmp_path) as session:
+        session.dispatch("start")
+        session.dispatch("heartbeat")
+        parse = practice._load_practice
+        calls = []
+
+        def counted(run):
+            calls.append(run)
+            return parse(run)
+
+        monkeypatch.setattr(practice, "_load_practice", counted)
+        session.state()
+        session.state()
+        assert calls == []
+        first = session.run / "checkpoints/00000001.json"
+        before = first.stat()
+        source = first.read_bytes()
+        # A same-size edit with restored mtime still changes ctime.
+        first.write_bytes(source.replace(b"personal_practice", b"personal_practicX", 1))
+        if first.read_bytes() == source:
+            first.write_bytes(source.replace(b'"draft"', b'"drafX"', 1))
+        os.utime(first, ns=(before.st_atime_ns, before.st_mtime_ns))
+        with pytest.raises(practice.PracticeConflict, match="another process"):
+            session.state()
+        assert calls == [session.run]
+
+
+def test_practice_revalidation_does_not_cache_history_changed_during_read(tmp_path, monkeypatch):
+    with practice.PracticeSession(tmp_path) as session:
+        session.dispatch("start")
+        checkpoint = session.run / "checkpoints/00000001.json"
+        checkpoint.touch()  # Trigger a full validation of otherwise unchanged bytes.
+        load = practice._load_practice
+
+        def changed_during_read(run):
+            result = load(run)
+            checkpoint.write_bytes(checkpoint.read_bytes() + b"\n")
+            return result
+
+        monkeypatch.setattr(practice, "_load_practice", changed_during_read)
+        with pytest.raises(practice.PracticeConflict, match="another process"):
+            session.state()
 
 
 def test_shared_session_refuses_stale_tabs_before_changing_work(tmp_path):

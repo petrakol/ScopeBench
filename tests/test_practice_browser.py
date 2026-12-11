@@ -7,6 +7,7 @@ import json
 import socket
 import threading
 from contextlib import contextmanager
+from http.client import HTTPConnection
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -161,11 +162,16 @@ def test_guided_review_retains_failed_attempt_and_stays_open_after_finish(local_
     first = http.action("submit", run_checks=True).json()
     assert first["latest_check"]["summary"] == "2 of 6 passed"
     assert "attempt 2" in first["latest_check"]["first_failed_example"]
+    assert first["attempts"][0]["choice_summary"] == "Maximum 1 second"
+    assert len(first["attempts"][0]["check_details"]) == 6
+    assert "return min(2 ** (attempt - 1), 1)" in first["attempts"][0]["captured_source"]
     assert http.action("repair").status == 200
     assert http.action("set_maximum", maximum=30).status == 200
     second = http.action("submit", run_checks=True).json()
     assert second["latest_check"]["summary"] == "6 of 6 passed"
     assert len(second["attempts"]) == 2
+    assert second["attempts"][0] == first["attempts"][0]
+    assert second["attempts"][1]["selected_maximum"] == 30
     finished = http.action("finish").json()
     assert finished["phase"] == "finished" and not finished["active"]
     assert finished["receipt_path"]
@@ -207,6 +213,59 @@ def test_invalid_controls_stale_tabs_and_uncertain_retry_cannot_duplicate_work(l
     stale = http.action("lookup", revision=original["revision"])
     assert stale.status == 409 and stale.json()["detail"]["code"] == "stale_revision"
     assert http.request("GET", "/api/state").json()["revision"] == revision
+
+
+def test_committed_submission_with_delayed_lost_http_response_replays_once(local_http, monkeypatch):
+    http = local_http
+    http.action("attach")
+    http.action("start")
+    before = http.action("set_maximum", maximum=30).json()
+    committed, release = threading.Event(), threading.Event()
+    dispatch = http.session.dispatch
+
+    def delayed(name, **values):
+        result = dispatch(name, **values)
+        if name == "submit":
+            committed.set()
+            assert release.wait(2), "test did not release the delayed response"
+        return result
+
+    monkeypatch.setattr(http.session, "dispatch", delayed)
+    operation = uuid4().hex
+    connection = HTTPConnection("127.0.0.1", int(http.origin.rsplit(":", 1)[1]), timeout=0.05)
+    try:
+        connection.request(
+            "POST",
+            "/api/action",
+            body=json.dumps(
+                {
+                    "action": "submit",
+                    "run_checks": True,
+                    "client_id": "first-page",
+                    "operation_id": operation,
+                    "expected_revision": before["revision"],
+                }
+            ),
+            headers={
+                "Content-Type": "application/json",
+                "X-ScopeBench-Token": http.app.state.token,
+                "Origin": http.origin,
+            },
+        )
+        assert committed.wait(2), "submission did not commit"
+        with pytest.raises(TimeoutError):
+            connection.getresponse()
+    finally:
+        connection.close()
+        release.set()
+    retried = http.action(
+        "submit", revision=before["revision"], operation_id=operation, run_checks=True
+    )
+    assert retried.status == 200 and retried.json()["operation_replayed"]
+    assert len(retried.json()["attempts"]) == 1
+    assert retried.json()["attempts"][0]["check_status"] == "passed"
+    _, checkpoint, _ = _load_practice(http.session.run)
+    assert sum(e["event_type"] == "submit" for e in checkpoint["session"]["events"]) == 1
 
 
 def test_refresh_requires_checkpoint_recovery_and_excludes_old_page_writes(local_http):

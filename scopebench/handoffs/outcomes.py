@@ -39,6 +39,7 @@ class Outcome(BaseModel):
     schema_version: Literal[
         "scopebench.handoff.verification.v2",
         "scopebench.handoff.assessment.v2",
+        "scopebench.handoff.assessment.v3",
         "scopebench.handoff.fixture_outcome.v1",
     ]
     record_id: str = Field(min_length=1)
@@ -60,6 +61,7 @@ class Outcome(BaseModel):
     independence_declared: bool = False
     rationale: str | None = None
     assessment_id: str | None = None
+    assessment_attempt_id: str | None = None
     criteria: list[CriterionFinding] = Field(default_factory=list)
     assessment_seconds: float | None = Field(default=None, ge=0)
     measurement_kind: Literal["study_only"] = "study_only"
@@ -129,6 +131,8 @@ class Outcome(BaseModel):
             not x.strip() for x in self.adjudicates
         ):
             raise ValueError("adjudication references must be unique nonblank record IDs")
+        if self.evidence_kind != "human_assessment" and self.assessment_attempt_id is not None:
+            raise ValueError("only a human assessment can bind an assessment attempt")
         if self.evidence_kind == "fixture":
             if (
                 self.schema_version != "scopebench.handoff.fixture_outcome.v1"
@@ -142,8 +146,18 @@ class Outcome(BaseModel):
         return self
 
     def _human(self) -> None:
-        if self.schema_version != "scopebench.handoff.assessment.v2":
+        if self.schema_version not in {
+            "scopebench.handoff.assessment.v2",
+            "scopebench.handoff.assessment.v3",
+        }:
             raise ValueError("human assessment needs the supported assessment schema")
+        if self.schema_version == "scopebench.handoff.assessment.v3":
+            if not self.assessment_attempt_id or not self.assessment_attempt_id.strip():
+                raise ValueError("assessment v3 requires its exact retained attempt")
+            if self.assessment_seconds is not None:
+                raise ValueError("attempt-bound assessment time belongs to its retained attempt")
+        elif self.assessment_attempt_id is not None:
+            raise ValueError("attempt-bound assessments require assessment v3")
         if not self.assessor_id.strip() or not self.rationale or not self.rationale.strip():
             raise ValueError("human assessment requires a named assessor and rationale")
         if (
@@ -237,6 +251,92 @@ def parse_outcome(value: dict[str, Any], *, allow_fixture: bool = False) -> Outc
     elif raw.get("schema_version") not in {
         "scopebench.handoff.verification.v2",
         "scopebench.handoff.assessment.v2",
+        "scopebench.handoff.assessment.v3",
     }:
         raise ValueError("unsupported outcome schema; use its recorded source version")
     return Outcome.model_validate(raw)
+
+
+def validate_outcome_references(records: list[Outcome]) -> None:
+    """Validate immutable correction/adjudication links before publication or analysis.
+
+    Assessor IDs remain declarations. A matching declared ID permits a clerical
+    correction; a different declared assessor must use an explicit adjudication.
+    """
+    indexed = {record.record_id: record for record in records}
+    if len(indexed) != len(records):
+        raise ValueError("duplicate outcome record identifier")
+    graph: dict[str, list[str]] = {}
+    context_fields = (
+        "assignment_id",
+        "session_id",
+        "submission_id",
+        "case_id",
+        "case_hash",
+        "artifact_hash",
+        "study_hash",
+        "session_evidence_kind",
+        "evidence_kind",
+    )
+    for record in records:
+        references = ([record.supersedes] if record.supersedes else []) + record.adjudicates
+        if record.supersedes and record.adjudicates:
+            raise ValueError("choose either a clerical supersession or an explicit adjudication")
+        if record.adjudicates:
+            if record.evidence_kind != "human_assessment" or len(record.adjudicates) < 2:
+                raise ValueError("adjudication must reference at least two prior human judgments")
+        for reference in references:
+            previous = indexed.get(reference)
+            if previous is None:
+                raise ValueError(
+                    "supersession/adjudication must bind the same assignment, submission and method; "
+                    "referenced outcome is missing"
+                )
+            if any(getattr(record, field) != getattr(previous, field) for field in context_fields):
+                raise ValueError(
+                    "supersession/adjudication must bind the same assignment, submission and method"
+                )
+            if (
+                record.supersedes
+                and record.evidence_kind == "human_assessment"
+                and record.assessor_id != previous.assessor_id
+            ):
+                raise ValueError(
+                    "supersession requires the same declared assessor; use explicit adjudication "
+                    "for cross-assessor judgments"
+                )
+        graph[record.record_id] = references
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(identifier: str) -> None:
+        if identifier in visiting:
+            raise ValueError("cyclic outcome supersession or adjudication")
+        if identifier in visited:
+            return
+        visiting.add(identifier)
+        for reference in graph[identifier]:
+            visit(reference)
+        visiting.remove(identifier)
+        visited.add(identifier)
+
+    for identifier in graph:
+        visit(identifier)
+
+
+def active_outcomes(records: list[Outcome]) -> list[Outcome]:
+    """Return unconsumed judgments without converting a dispute into a verdict."""
+    validate_outcome_references(records)
+    consumed = {
+        reference
+        for record in records
+        for reference in ([record.supersedes] if record.supersedes else []) + record.adjudicates
+    }
+    return [record for record in records if record.record_id not in consumed]
+
+
+def primary_outcome(records: list[Outcome]) -> Outcome | None:
+    remaining = active_outcomes(records)
+    if len(remaining) > 1 and records[0].evidence_kind != "human_assessment":
+        raise ValueError("duplicate verification method without explicit supersession")
+    return remaining[0] if len(remaining) == 1 else None

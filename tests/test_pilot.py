@@ -22,13 +22,14 @@ LIMITS = {
 }
 
 
-def pilot_report(tmp_path, *, with_plan=True, declared=True):
+def pilot_report(tmp_path, *, with_plan=True, declared=True, limits=None):
+    limits = LIMITS if limits is None else limits
     work = tmp_path / "work"
     assignment = prepare_assignment(
         None, "clamp_correct", "ordinary", "reviewer", work, work_scope_declared=declared
     )
     plan = tmp_path / "plan.json"
-    atomic_new_json(plan, {"pilot": {"predeclared_tolerances": LIMITS}})
+    atomic_new_json(plan, {"pilot": {"predeclared_tolerances": limits}})
     run = initialize_run([work / "assignment.json"], tmp_path / "run", plan if with_plan else None)
     recorder = Recorder.create(work / "session.json", assignment, assignment["participants"])
     recorder.start("reviewer", "review", at=100)
@@ -50,7 +51,7 @@ def pilot_report(tmp_path, *, with_plan=True, declared=True):
         "observer_id": "synthetic-observer",
         "timing_reference_description": "synthetic independent-clock software fixture",
         "permission_reference": "synthetic test permission",
-        "predeclared_tolerances": dict(LIMITS),
+        "predeclared_tolerances": dict(limits),
         "observations": [
             {
                 "assignment_id": assignment["assignment_id"],
@@ -194,3 +195,75 @@ def test_pilot_refuses_ambiguous_mismatched_or_invalid_reference_before_writes(t
     with pytest.raises(ValueError):
         diagnose(tmp_path, report, reference)
     assert not (tmp_path / "diagnostics").exists()
+
+
+@pytest.mark.parametrize("metric", ["burden", "coverage", "timing"])
+def test_known_bound_failure_survives_unknown_remaining_cells(tmp_path, metric):
+    report, reference = pilot_report(tmp_path)
+    observed = reference["observations"][0]
+    reference["observations"].append(
+        observed
+        | {
+            "actor_id": "unknown-person",
+            "reference_seconds": None,
+            "recording_burden_seconds": None,
+        }
+    )
+    if metric == "burden":
+        observed["recording_burden_seconds"] = 10
+    elif metric == "coverage":
+        reference["observations"].append(
+            observed | {"actor_id": "omitted-person", "reference_seconds": 10}
+        )
+    else:
+        observed["reference_seconds"] = 70
+    value, out = diagnose(tmp_path, report, reference)
+    assert value["status"] == "repair_required"
+    assert value["comparison"][metric] == "exceeded"
+    assert value["missing_reference_actor_stages"] == 1
+    assert value["covered_assignment_count"] == 1
+    assert value["covered_assignment_ids"] == [observed["assignment_id"]]
+    assert "not a per-person ceiling" in (out / "diagnostic.md").read_text()
+    assert value["known_timing_discrepancy_cell_count"] == 1
+
+
+@pytest.mark.parametrize("burden", [3, 5])
+def test_incomplete_bound_below_or_equal_to_ceiling_stays_unknown(tmp_path, burden):
+    report, reference = pilot_report(tmp_path)
+    reference["observations"][0]["recording_burden_seconds"] = burden
+    reference["observations"].append(
+        reference["observations"][0]
+        | {
+            "actor_id": "unknown-person",
+            "reference_seconds": None,
+            "recording_burden_seconds": None,
+        }
+    )
+    value, _ = diagnose(tmp_path, report, reference)
+    assert value["status"] == "inconclusive"
+    assert value["comparison"]["burden"] == "unknown"
+    assert value["recording_burden_seconds"] is None
+    assert value["recording_burden_seconds_lower_bound"] == burden
+
+
+def test_unbound_failure_and_incomplete_timing_difference_are_unknown(tmp_path):
+    report, reference = pilot_report(tmp_path / "unbound", with_plan=False)
+    reference["observations"][0]["recording_burden_seconds"] = 10
+    value, _ = diagnose(tmp_path / "unbound", report, reference)
+    assert value["status"] == "inconclusive"
+    assert set(value["comparison"].values()) == {"unknown"}
+    report, reference = pilot_report(tmp_path / "incomplete", declared=False)
+    reference["observations"][0]["reference_seconds"] = 1000
+    value, _ = diagnose(tmp_path / "incomplete", report, reference)
+    assert value["comparison"]["timing"] == "unknown"
+    assert value["maximum_absolute_discrepancy_seconds"] is None
+    assert value["observations"][0]["absolute_discrepancy_seconds"] is None
+
+
+def test_bound_unknown_tolerance_cannot_establish_passing_pilot(tmp_path):
+    limits = dict(LIMITS, max_absolute_timing_error_seconds=None)
+    report, reference = pilot_report(tmp_path, limits=limits)
+    value, _ = diagnose(tmp_path, report, reference)
+    assert value["tolerances_bound_to_collection_plan"] is True
+    assert value["status"] == "inconclusive"
+    assert value["comparison"]["timing"] == "unknown"

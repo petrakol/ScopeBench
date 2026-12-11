@@ -65,11 +65,20 @@ def test_record_serves_actual_workspace_and_captures_report_on_stop(tmp_path):
                 connection.request("GET", "/")
                 page = connection.getresponse().read().decode()
                 token = re.search(r"const token = '([^']+)';", page).group(1)
-                for action in (
-                    {"action": "start", "actor_id": "synthetic-tester", "activity": "review"},
-                    {"action": "pause", "actor_id": "synthetic-tester"},
-                    {"action": "submit", "status": "unresolved", "reason": "software test"},
+                revision = 0
+                for index, action in enumerate(
+                    (
+                        {"action": "attach"},
+                        {"action": "start", "actor_id": "synthetic-tester", "activity": "review"},
+                        {"action": "pause", "actor_id": "synthetic-tester"},
+                        {"action": "submit", "status": "unresolved", "reason": "software test"},
+                    )
                 ):
+                    action.update(
+                        client_id="synthetic-browser",
+                        operation_id=f"operation-{index}",
+                        expected_revision=revision,
+                    )
                     connection.request(
                         "POST",
                         "/api/action",
@@ -78,7 +87,10 @@ def test_record_serves_actual_workspace_and_captures_report_on_stop(tmp_path):
                     )
                     response = connection.getresponse()
                     assert response.status == 200, response.read()
-                    response.read()
+                    state = json.loads(response.read())
+                    revision = state["session"]["revision"]
+                    assert str(parent) in state["recording_directory"]
+                    assert state["recording_directory"] in state["next_commands"]["finish"]
             finally:
                 connection.close()
             process.send_signal(signal.SIGINT)
@@ -219,7 +231,9 @@ def test_guided_plan_is_explicit_and_plan_errors_create_no_recording(tmp_path, m
     from scopebench.handoffs.web import create_app
 
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    answers = iter(["yes", "r17", "yes", "review", "a7", "preparer", "preparation", "", "yes"])
+    answers = iter(
+        ["yes", "r17", "yes", "review", "a7", "preparer", "preparation", "", "yes", "start"]
+    )
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(
         record, "serve_review", lambda assignment, **kwargs: create_app(assignment).state.recorder
@@ -266,3 +280,124 @@ def test_shutdown_requires_explicit_pause_or_recovery(tmp_path, monkeypatch, cho
         assert state["intervals"][0]["recovered"] is True
     if choice == "p":
         assert state["intervals"][0]["recovered"] is False
+
+
+def test_guided_plan_corrects_each_field_and_retains_private_draft(tmp_path, monkeypatch, capsys):
+    from scopebench.handoffs import record
+
+    draft = tmp_path / "drafts/reviewer.json"
+    answers = iter(
+        ["review", "bad id", "reviewer", "a7", "", "respondent", "wrong-stage", "response", "save"]
+    )
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert record._guided_plan("reviewer", draft, {"case_id": "synthetic"}) is None
+    value = json.loads(draft.read_text())
+    assert value["participants"] == [
+        {"actor_id": "reviewer", "role": "reviewer"},
+        {"actor_id": "a7", "role": "respondent"},
+    ]
+    assert value["work_requirements"] == [
+        {"actor_id": "reviewer", "activity": "review"},
+        {"actor_id": "a7", "activity": "response"},
+    ]
+    assert stat.S_IMODE(draft.stat().st_mode) == 0o600
+    assert stat.S_IMODE(draft.parent.stat().st_mode) == 0o700
+    assert not list(tmp_path.rglob("assignment.json"))
+    assert "Please correct this entry" in capsys.readouterr().out
+    answers = iter(["yes", "back", "repair", "", "yes", "back", "no", "start"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    plan = record._guided_plan("reviewer", draft, {"case_id": "synthetic"})
+    assert plan["participants"] == value["participants"]
+    assert plan["work_requirements"] == [
+        {"actor_id": "reviewer", "activity": "review"},
+        {"actor_id": "a7", "activity": "repair"},
+    ]
+    assert plan["work_scope_declared"] is False
+    assert not draft.exists()
+
+
+def test_interrupted_plan_reopens_and_corrupt_draft_is_not_rewritten(tmp_path, monkeypatch):
+    from scopebench.handoffs import record
+
+    draft = tmp_path / "drafts/reviewer.json"
+    answers = iter(["review", "a7"])
+
+    def interrupted(_):
+        try:
+            return next(answers)
+        except StopIteration:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupted)
+    assert record._guided_plan("reviewer", draft) is None
+    assert json.loads(draft.read_text())["pending_id"] == "a7"
+    answers = iter(["yes", "respondent", "response", "", "yes", "start"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert len(record._guided_plan("reviewer", draft)["participants"]) == 2
+    draft.parent.mkdir(exist_ok=True)
+    draft.write_text('{"schema_version":"unknown"}')
+    before = draft.read_bytes()
+    with pytest.raises(ValueError, match="does not match"):
+        record._guided_plan("reviewer", draft)
+    assert draft.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "pilot, field",
+    [
+        ({"timing_reference": 12}, "timing_reference"),
+        ({"timing_reference": ""}, "timing_reference"),
+        ({"predeclared_tolerances": {"max_missing_actor_stages": 0}}, "three predeclared"),
+        ({"invented_permission": True}, "supported method fields"),
+    ],
+)
+def test_manual_plan_rejects_malformed_pilot_structure(pilot, field):
+    from scopebench.handoffs import record
+
+    plan = {
+        "participants": [{"actor_id": "r17", "role": "reviewer"}],
+        "work_scope_declared": True,
+        "work_requirements": [{"actor_id": "r17", "activity": "review"}],
+        "pilot": pilot,
+    }
+    with pytest.raises(ValueError, match=field):
+        record._work_plan(plan, "r17")
+
+
+def test_pilot_readiness_preserves_unknown_and_human_declarations(capsys):
+    from scopebench.handoffs import record
+
+    plan = {
+        "participants": [{"actor_id": "r17", "role": "reviewer"}],
+        "work_scope_declared": True,
+        "work_requirements": [{"actor_id": "r17", "activity": "review"}],
+        "pilot": {
+            "timing_reference": "actual method described separately",
+            "timing_reference_permission": None,
+        },
+    }
+    assert record._work_plan(plan, "r17") == plan
+    missing = record._show_plan(plan)
+    assert "timing_reference" not in missing
+    assert "timing_reference_permission" in missing
+    assert "operational_endpoint" in missing
+    output = capsys.readouterr().out
+    assert "Exploratory recording" in output
+    assert "Filled fields do not authenticate consent" in output
+
+
+def test_recording_commands_use_exact_paths_and_retained_report_target(tmp_path):
+    import shlex
+    from scopebench.handoffs import record
+
+    directory = tmp_path / "recording with spaces"
+    report = directory / "reports/later-report"
+    context = record._recording_context(directory, report)
+    assert context["report_directory"] == str(report)
+    assert shlex.split(context["next_commands"]["resume"])[-1] == str(directory)
+    assert shlex.split(context["next_commands"]["summary"])[-3:] == [
+        str(report),
+        "--run",
+        str(directory / "run"),
+    ]
+    assert "Submission keeps this server running" in context["lifecycle"]

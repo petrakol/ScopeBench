@@ -12,8 +12,8 @@ less total human effort at the required quality.
 
 [Project goal](docs/NORTH_STAR.md) · [Research design](docs/RESEARCH.md) · [Recording guide](docs/REPRODUCING.md)
 
-> **Current stage:** development instrument with five authored Python-function fixtures.
-> No observed human study or measured model results yet.
+> **Current stage:** development instrument with authored task packs.
+> Human measurement validation and comparative findings remain pending.
 
 ## Run the offline demo
 
@@ -40,10 +40,11 @@ git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start
 |---|---|---|
 | See how the accounting works | `./start demo` | A worked example, a readable local report and the evidence to replay it. `./start` opens the same demo. |
 | Try a review yourself | `./start practice` | A guided local browser workspace. Continue your saved review, inspect the policy and change, run checks, and compare attempts and recorded effort. |
-| Record a session with a participant | `./start record` | A local browser recorder for a pagination review. The participant chooses a pseudonym before recording. On exit, inspect the saved report and follow-up instructions. |
+| Explore the recorder | `./start record` | An exploratory pagination review from the v1 development pack. Choose the actual people and stages; inspect the saved report and follow-up instructions. |
+| Prepare a measurement pilot | [Pilot guide](docs/PILOT.md) | The v2 request-retry pack, a private work plan and an actual timing reference. Complete the human decisions before collection. |
 
 On macOS or Linux, first setup needs Git, `curl` and internet access to install
-the pinned tools and dependencies. All three experiences run locally without a
+the pinned tools and dependencies. All experiences run locally without a
 model API key. Use `./start demo --no-open` for terminal output only and
 `./start --help` for options. New runs get fresh folders under `.scopebench-runs/`;
 practice continues saved work unless you choose `--new`.
@@ -77,10 +78,18 @@ The saved plan stays with the recording when you resume it.
 ./start finish PATH_TO_RECORDING
 ```
 
+This default recording is exploratory. For planned pilot collection, follow the
+[v2 retry-task procedure](docs/PILOT.md) with its filled private plan and actual
+observation permissions. The [readiness checklist](docs/READINESS.md) separates
+software acceptance from the people and decisions still needed.
+
 The finish command offers ordinary verification and a guided assessor audit.
 Verification records the operator’s work. An assessor supplies their own findings
 against the exact captured code. Each new snapshot keeps the earlier evidence
 and opens a readable summary of work, assessment and missing information.
+Unfinished audits retain their findings and study-only work. Starting the same
+audit again offers its bound draft. A report names its captured time and manifest
+digest, so an earlier snapshot stays distinguishable from later work.
 
 The [pilot guide](docs/PILOT.md) provides the new request-retry task pack and
 measurement worksheet. Its tasks are authored pilot material awaiting a

@@ -14,13 +14,21 @@ from uuid import uuid4
 
 import uvicorn
 
+from .pilot import METRIC_DEFINITIONS, pilot_metadata, pilot_missing_decisions
 from .quickstart import open_local
-from .recorder import Recorder
+from .recorder import Recorder, _locked
 from .records import Participant, WorkRequirement
-from .storage import atomic_new_bytes, atomic_new_json, validate_run_parent
+from .storage import atomic_new_bytes, atomic_new_json, atomic_replace_json, validate_run_parent
 from .study import IDENTIFIER, load_study, participant_view, prepare_assignment, read_json
 from .web import create_app
-from .workflow import collection_receipt, initialize_run, load_run, run_records, run_status
+from .workflow import (
+    collection_receipt,
+    initialize_run,
+    load_run,
+    run_assessment_attempts,
+    run_records,
+    run_status,
+)
 
 WORK_PLAN_FIELDS = {"participants", "work_scope_declared", "work_requirements"}
 
@@ -32,11 +40,28 @@ def serve_review(
     *,
     port: int = 0,
     open_browser: bool = False,
+    recording_directory: Path | None = None,
+    report_directory: Path | None = None,
 ) -> Recorder:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    # A session's page ownership is process-local. Hold a separate OS lease for
+    # the complete server lifetime so two resume commands cannot each mint a
+    # writable console. The ordinary session lock remains available for checks.
+    session_file = (session or assignment.resolve().parent / "session.json").resolve()
+    lease_file = session_file.with_name(session_file.name + ".browser")
+    with (
+        _locked(lease_file, blocking=False),
+        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener,
+    ):
         listener.bind(("127.0.0.1", port))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}/"
-        app = create_app(assignment, session, respondent)
+        app = create_app(
+            assignment,
+            session,
+            respondent,
+            recording_context=_recording_context(recording_directory, report_directory)
+            if recording_directory
+            else None,
+        )
 
         class ReviewServer(uvicorn.Server):
             async def startup(self, sockets=None):
@@ -56,6 +81,22 @@ def serve_review(
 
 def _command(*arguments: str) -> str:
     return shlex.join([sys.executable, "-m", "scopebench.cli", "handoff", *arguments])
+
+
+def _recording_context(directory: Path, report_directory: Path | None = None) -> dict:
+    directory = directory.expanduser().resolve()
+    report_directory = report_directory or directory / "report"
+    return {
+        "recording_directory": str(directory),
+        "report_directory": str(report_directory),
+        "next_commands": {
+            "finish": _command("finish", str(directory)),
+            "resume": _command("record", "--resume", str(directory)),
+            "assess": _command("guided-assess", str(directory)),
+            "summary": _command("summary", str(report_directory), "--run", str(directory / "run")),
+        },
+        "lifecycle": "Pause active people, then press Ctrl-C in the recorder terminal to stop the server and publish a readable report. Submission keeps this server running and does not establish acceptance. Run finish in another terminal for operational checks; a separate assessor performs guided-assess. The first snapshot is in report; later snapshots are retained in reports.",
+    }
 
 
 def _next_steps(directory: Path) -> str:
@@ -102,8 +143,8 @@ def _work_plan(value: Any, actor: str) -> dict:
         raise ValueError(
             "work plan needs participants, work_scope_declared and work_requirements, with optional pilot metadata"
         )
-    if "pilot" in value and not isinstance(value["pilot"], dict):
-        raise ValueError("pilot metadata must be an object")
+    if "pilot" in value:
+        pilot_metadata(value["pilot"])
     if type(value["work_scope_declared"]) is not bool:
         raise ValueError("work_scope_declared must be a boolean")
     people = value["participants"]
@@ -123,6 +164,13 @@ def _work_plan(value: Any, actor: str) -> dict:
         raise ValueError("the participant roster must be unique and include the assigned reviewer")
     if len(set(keys)) != len(keys) or any(person not in ids for person, _ in keys):
         raise ValueError("work stages must be unique and refer to planned participants")
+    operational = {actor} | {
+        person["actor_id"]
+        for person in participants
+        if person["role"] not in {"assessor", "observer", "measurement_operator"}
+    }
+    if value["work_scope_declared"] and not operational <= {person for person, _ in keys}:
+        raise ValueError("declared work scope needs stages for every operational participant")
     return {
         "participants": participants,
         "work_scope_declared": value["work_scope_declared"],
@@ -131,38 +179,209 @@ def _work_plan(value: Any, actor: str) -> dict:
     }
 
 
-def _guided_plan(actor: str) -> dict:
-    people = [{"actor_id": actor, "role": "reviewer"}]
-    stages: list[dict[str, str]] = []
+def _show_plan(plan: dict) -> list[str]:
+    print("Planned operational work:")
+    for person in plan["participants"]:
+        activities = [
+            stage["activity"]
+            for stage in plan["work_requirements"]
+            if stage["actor_id"] == person["actor_id"]
+        ]
+        print(
+            f"  {person['actor_id']} ({person['role']}): {', '.join(activities) or 'stages not entered'}"
+        )
+    missing = pilot_missing_decisions(plan.get("pilot"))
+    if not plan["work_scope_declared"]:
+        missing.insert(0, "work_scope_declared")
+    if missing:
+        print("Exploratory recording: pilot decisions still missing or unknown:")
+        for field in missing:
+            print(f"  {field}")
+    else:
+        print(
+            "Pilot method fields supplied. Actual permission, practitioner review and independence remain human declarations."
+        )
+    for name, definition in METRIC_DEFINITIONS.items():
+        print(f"  {name.title()} tolerance: {definition}")
+    print("Filled fields do not authenticate consent, permission, review or identity.")
+    return missing
+
+
+def _guided_plan(actor: str, draft: Path | None = None, context: dict | None = None) -> dict | None:
+    state: dict[str, Any] = {
+        "schema_version": "scopebench.record.plan-draft.v1",
+        "actor_id": actor,
+        "context": context or {},
+        "participants": [{"actor_id": actor, "role": "reviewer"}],
+        "work_requirements": [],
+        "work_scope_declared": False,
+        "step": "stages",
+        "pending_id": None,
+    }
+    if draft is not None and (draft.parent.is_symlink() or draft.is_symlink()):
+        raise ValueError("unfinished plans must stay in a private local directory")
+    if draft is not None and draft.exists():
+        saved = read_json(draft)
+        if (
+            not isinstance(saved, dict)
+            or set(saved) != set(state)
+            or saved["schema_version"] != state["schema_version"]
+            or saved["actor_id"] != actor
+            or saved["context"] != state["context"]
+        ):
+            raise ValueError("unfinished plan does not match this reviewer and selected task")
+        if saved["step"] not in {"stages", "participant", "role", "scope", "review"}:
+            raise ValueError("unfinished plan has an invalid step")
+        people = [
+            Participant.model_validate(person).model_dump() for person in saved["participants"]
+        ]
+        ids = [person["actor_id"] for person in people]
+        if not people or ids[0] != actor or len(set(ids)) != len(ids):
+            raise ValueError("unfinished plan has an invalid roster")
+        stages = [
+            WorkRequirement.model_validate(stage).model_dump()
+            for stage in saved["work_requirements"]
+        ]
+        keys = [(stage["actor_id"], stage["activity"]) for stage in stages]
+        if (
+            len(set(keys)) != len(keys)
+            or any(person not in ids for person, _ in keys)
+            or type(saved["work_scope_declared"]) is not bool
+        ):
+            raise ValueError("unfinished plan has invalid stages or scope")
+        if saved["pending_id"] is not None and (
+            not isinstance(saved["pending_id"], str)
+            or not IDENTIFIER.fullmatch(saved["pending_id"])
+            or saved["pending_id"] in ids
+        ):
+            raise ValueError("unfinished plan has an invalid pending participant")
+        if saved["step"] == "role" and saved["pending_id"] is None:
+            raise ValueError("unfinished plan needs its pending participant")
+        if input(f"Resume private unfinished plan at {draft}? [Y/n] ").strip().lower() not in {
+            "n",
+            "no",
+        }:
+            state = saved
+
+    def save() -> None:
+        if draft is not None:
+            if draft.parent.is_symlink() or draft.is_symlink():
+                raise ValueError("unfinished plans must stay in a private local directory")
+            draft.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            draft.parent.chmod(0o700)
+            atomic_replace_json(draft, state)
+
+    save()
     print(
         "Operational stages: preparation, review, verification, clarification, response, repair, recheck."
     )
-    current = actor
-    while True:
-        selected = (
-            input(f"Required stages for {current}, comma-separated [review]: ").strip() or "review"
-        )
-        stages.extend(
-            {"actor_id": current, "activity": stage.strip()} for stage in selected.split(",")
-        )
-        current = input("Another actual participant ID (Enter when finished): ").strip()
-        if not current:
-            break
-        role = input(f"Role for {current} (e.g. preparer or respondent): ").strip()
-        people.append({"actor_id": current, "role": role})
-    print("Planned work:")
-    for person in people:
-        activities = [
-            stage["activity"] for stage in stages if stage["actor_id"] == person["actor_id"]
-        ]
-        print(f"  {person['actor_id']} ({person['role']}): {', '.join(activities)}")
-    declared = input(
-        "Does this cover every operational person and required stage? [y/N] "
-    ).strip().lower() in {"y", "yes"}
-    return _work_plan(
-        {"participants": people, "work_scope_declared": declared, "work_requirements": stages},
-        actor,
+    print(
+        "Use back to correct the previous entry or save to leave an unfinished private plan without collecting data."
     )
+    while True:
+        people = state["participants"]
+        stages = state["work_requirements"]
+        current = people[-1]["actor_id"]
+        step = state["step"]
+        try:
+            if step == "stages":
+                answer = input(f"Required stages for {current}, comma-separated [review]: ").strip()
+            elif step == "participant":
+                answer = input("Another actual participant ID (Enter when finished): ").strip()
+            elif step == "role":
+                answer = input(
+                    f"Role for {state['pending_id']} (e.g. preparer or respondent): "
+                ).strip()
+            elif step == "scope":
+                _show_plan(state)
+                answer = input(
+                    "Does this cover every operational person and required stage? [y/N/back/save] "
+                ).strip()
+            else:
+                plan = _work_plan({key: state[key] for key in WORK_PLAN_FIELDS}, actor)
+                missing = _show_plan(plan)
+                label = (
+                    "exploratory recording with unknown pilot decisions"
+                    if missing
+                    else "recording with the supplied plan"
+                )
+                answer = input(f"Start {label}? [start/back/save] ").strip()
+        except (EOFError, KeyboardInterrupt):
+            save()
+            print(f"\nUnfinished plan saved at {draft}. No recording started.")
+            return None
+        if answer.lower() == "save":
+            save()
+            print(f"Unfinished plan saved at {draft}. No recording started.")
+            return None
+        if answer.lower() == "back":
+            if step == "stages" and len(people) > 1:
+                removed = people.pop()["actor_id"]
+                state["work_requirements"] = [
+                    stage for stage in stages if stage["actor_id"] != removed
+                ]
+            elif step == "role":
+                state["pending_id"] = None
+                state["step"] = "participant"
+            elif step in {"scope", "review"}:
+                state["step"] = "participant" if step == "scope" else "scope"
+            else:
+                state["step"] = "stages"
+            save()
+            continue
+        try:
+            if step == "stages":
+                selected = (answer or "review").split(",")
+                entered = [
+                    WorkRequirement.model_validate(
+                        {"actor_id": current, "activity": stage.strip()}
+                    ).model_dump()
+                    for stage in selected
+                ]
+                if len({stage["activity"] for stage in entered}) != len(entered):
+                    raise ValueError("enter each required stage only once")
+                state["work_requirements"] = [
+                    stage for stage in stages if stage["actor_id"] != current
+                ] + entered
+                state["step"] = "participant"
+            elif step == "participant":
+                if not answer:
+                    state["step"] = "scope"
+                else:
+                    if not IDENTIFIER.fullmatch(answer) or answer in {
+                        person["actor_id"] for person in people
+                    }:
+                        raise ValueError(
+                            "choose a unique participant ID of 1–96 letters, digits, dots, dashes or underscores"
+                        )
+                    state["pending_id"] = answer
+                    state["step"] = "role"
+            elif step == "role":
+                person = Participant.model_validate(
+                    {"actor_id": state["pending_id"], "role": answer}
+                ).model_dump()
+                people.append(person)
+                state["pending_id"] = None
+                state["step"] = "stages"
+            elif step == "scope":
+                if answer.lower() not in {"y", "yes", "n", "no", ""}:
+                    raise ValueError("answer yes or no, back or save")
+                state["work_scope_declared"] = answer.lower() in {"y", "yes"}
+                state["step"] = "review"
+            else:
+                if answer.lower() != "start":
+                    raise ValueError("choose start, back or save")
+                if draft is not None:
+                    draft.unlink(missing_ok=True)
+                    try:
+                        draft.parent.rmdir()
+                    except OSError:
+                        pass
+                return plan
+        except ValueError as exc:
+            print(f"Please correct this entry: {exc}")
+            continue
+        save()
 
 
 def _new_recording(
@@ -181,14 +400,14 @@ def _new_recording(
         }:
             print("Recording cancelled.")
             return None
-        actor = input("Choose your reviewer ID (e.g. r17, leave blank to cancel): ").strip()
-        if not actor:
-            print("Recording cancelled.")
-            return None
-        if not IDENTIFIER.fullmatch(actor):
-            raise ValueError(
-                "choose a reviewer ID of 1–96 letters, digits, dots, dashes or underscores"
-            )
+        while True:
+            actor = input("Choose your reviewer ID (e.g. r17, leave blank to cancel): ").strip()
+            if not actor:
+                print("Recording cancelled.")
+                return None
+            if IDENTIFIER.fullmatch(actor):
+                break
+            print("Choose a reviewer ID of 1–96 letters, digits, dots, dashes or underscores.")
         work_plan = _work_plan(read_json(plan), actor) if plan is not None else None
         if (
             plan is None
@@ -196,12 +415,26 @@ def _new_recording(
             and input("Set up the actual people and stages now? [y/N] ").strip().lower()
             in {"y", "yes"}
         ):
-            work_plan = _guided_plan(actor)
+            work_plan = _guided_plan(
+                actor,
+                validate_run_parent(out) / ".scopebench-plan-drafts" / f"{actor}.json",
+                {
+                    "study_id": selected_study["study_id"],
+                    "case_id": selected_case,
+                    "condition_id": selected_condition,
+                },
+            )
+            if work_plan is None:
+                return None
     except (EOFError, KeyboardInterrupt):
         print("\nRecording cancelled.")
         return None
     if work_plan is None:
-        print("Work scope is undeclared. Total team effort will remain unknown.")
+        print(
+            "Exploratory recording: work scope and pilot method are undeclared. Total team effort will remain unknown."
+        )
+    else:
+        _show_plan(work_plan)
     parent = validate_run_parent(out)
     parent.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="review-", dir=parent))
@@ -294,24 +527,30 @@ def _close_active(recorder: Recorder) -> None:
             print(f"The interval needs recovery before it can close: {exc}")
 
 
-def publish_report(directory: Path) -> Path:
+def _report_target(directory: Path) -> Path:
+    report_dir = directory / "report"
+    if report_dir.exists():
+        if (directory / "reports").is_symlink():
+            raise ValueError("report snapshots must stay inside the recording directory")
+        return directory / "reports" / f"report-{uuid4().hex}"
+    return report_dir
+
+
+def publish_report(directory: Path, *, report_dir: Path | None = None) -> Path:
     from .cli import write_report
     from .summary import write_summary
 
     directory = directory.expanduser().resolve()
     run = directory / "run"
     assignments, sessions, checks = run_records(run)
-    report_dir = directory / "report"
-    if report_dir.exists():
-        if (directory / "reports").is_symlink():
-            raise ValueError("report snapshots must stay inside the recording directory")
-        report_dir = directory / "reports" / f"report-{uuid4().hex}"
+    report_dir = report_dir or _report_target(directory)
     report = write_report(
         assignments,
         sessions,
         checks,
         report_dir,
         collection_receipt=collection_receipt(load_run(run), run / "run.json"),
+        assessment_attempts=run_assessment_attempts(run),
     )
     summary = write_summary(report_dir, run_dir=run)
     condition = report["conditions"][0]
@@ -353,10 +592,19 @@ def record(
     print(f"Resume command: {_command('record', '--resume', str(directory))}")
     for attempt in run_status(directory / "run")["attempts"]:
         print(f"Current state: {attempt['state']}. Next action: {attempt['next']}.")
-    print("Keep this terminal open while recording. Press Ctrl-C here to finish.", flush=True)
-    recorder = serve_review(assignment, open_browser=open_browser)
+    print(
+        "Keep this terminal open while recording. Submission keeps the server running. Pause active people, then press Ctrl-C here to stop the server and publish the report; this does not accept the work.",
+        flush=True,
+    )
+    report_dir = _report_target(directory)
+    recorder = serve_review(
+        assignment,
+        open_browser=open_browser,
+        recording_directory=directory,
+        report_directory=report_dir,
+    )
     _close_active(recorder)
-    report_dir = publish_report(directory)
+    report_dir = publish_report(directory, report_dir=report_dir)
     if open_browser:
         open_local(report_dir.with_name(report_dir.name + "-summary.html"))
     print(

@@ -39,12 +39,55 @@ def test_summary_is_separate_repeatable_and_links_exact_bundle(tmp_path):
     assert "Unknown" in html and "Start the assigned review." in html
     links = Links()
     links.feed(html)
-    assert len(links.links) == 6
+    assert len(links.links) == (7 if (evidence / "inputs/assessment_attempts.json").exists() else 6)
     assert all((output.parent / unquote(href)).is_file() for href in links.links)
     assert original == {
         p.relative_to(evidence): p.read_bytes() for p in evidence.rglob("*") if p.is_file()
     }
     cli.replay_report(evidence)
+
+
+def test_summary_identifies_bound_snapshot_and_evidence_only_commands(tmp_path):
+    evidence = tmp_path / "saved evidence"
+    cli.demo(evidence)
+    manifest = read_json(evidence / "manifest.json")
+    digest = hashlib.sha256((evidence / "manifest.json").read_bytes()).hexdigest()
+    html = write_summary(evidence).read_text()
+    assert digest in html
+    assert "Later recording work or judgments do not update it" in html
+    assert "Evidence bundle only" in html
+    assert "Replay this exact saved evidence" in html
+    assert "Continue review or repair" not in html
+    if "captured_at" in manifest:
+        assert manifest["captured_at"] in html
+
+
+def test_summary_commands_continue_only_the_matching_recording(tmp_path, monkeypatch):
+    import shlex
+
+    from scopebench.handoffs import record
+
+    answers = iter(["yes", "reviewer"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    directory = record._new_recording(tmp_path / "récordings with spaces", None, None, None, None)
+    assert directory is not None
+    report = directory / "report"
+    plan = read_json(directory / "work/assignment.json")
+    cli.write_report([plan], [], [], report)
+    output = write_summary(report, run_dir=directory / "run")
+    html = output.read_text()
+    assert "Continue review or repair" in html
+    assert "Verify or assess and save a new result" in html
+    assert "Continue the independent assessor audit" in html
+    expected = shlex.join([str(directory)])
+    from html import escape
+
+    assert escape(expected) in html
+    assert read_json(directory / "run/run.json")["run_id"] in html
+    original = output.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    assert write_summary(report, run_dir=directory / "run").read_bytes() == original
 
 
 def test_summary_rejects_replaced_output_and_paths_inside_evidence(tmp_path):

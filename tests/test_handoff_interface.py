@@ -5,9 +5,16 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import queue
+import re
 import shutil
 import socket
+import subprocess
+import sys
 import threading
+import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,22 +66,36 @@ def criteria_arguments(directory):
 
 def client(directory, respondent=None):
     app = create_app(directory / "assignment.json", respondent=respondent)
-    return TestClient(app, base_url="http://127.0.0.1"), app
+    c = TestClient(app, base_url="http://127.0.0.1")
+    c.scopebench_client_id = uuid.uuid4().hex
+    c.scopebench_revision = app.state.recorder.snapshot()["revision"]
+    assert action(c, app, "attach").status_code == 200
+    return c, app
 
 
 def action(c, app, operation, **kwargs):
-    return c.post(
+    response = c.post(
         "/api/action",
-        json={"action": operation, **kwargs},
+        json={
+            "action": operation,
+            "client_id": c.scopebench_client_id,
+            "operation_id": uuid.uuid4().hex,
+            "expected_revision": c.scopebench_revision,
+            **kwargs,
+        },
         headers={"X-ScopeBench-Token": app.state.token},
     )
+    data = response.json()
+    current = data if "session" in data else data.get("detail", {}).get("state")
+    if current:
+        c.scopebench_revision = current["session"]["revision"]
+    return response
 
 
-@pytest.fixture
-def local_http(tmp_path):
+@contextmanager
+def running_http(directory, app=None):
     """Exercise the actual socket boundary with event-based startup and teardown."""
-    directory = prepared(tmp_path)
-    app = create_app(directory / "assignment.json")
+    app = app or create_app(directory / "assignment.json")
     ready = threading.Event()
     failures = []
 
@@ -105,7 +126,13 @@ def local_http(tmp_path):
                 connection.request(
                     method,
                     path,
-                    body=json.dumps(payload) if payload is not None else None,
+                    body=(
+                        payload
+                        if isinstance(payload, (str, bytes))
+                        else json.dumps(payload)
+                        if payload is not None
+                        else None
+                    ),
                     headers={"Content-Type": "application/json", **(headers or {})},
                 )
                 response = connection.getresponse()
@@ -122,8 +149,26 @@ def local_http(tmp_path):
         try:
             assert ready.wait(3), "local server did not become ready"
             assert server.started and not failures, failures
+
+            def send(operation, **fields):
+                revision = json.loads(request("GET", "/api/state").body)["session"]["revision"]
+                return request(
+                    "POST",
+                    "/api/action",
+                    {
+                        "action": operation,
+                        "client_id": "tcp-page",
+                        "operation_id": uuid.uuid4().hex,
+                        "expected_revision": revision,
+                        **fields,
+                    },
+                    {"X-ScopeBench-Token": app.state.token},
+                )
+
             yield SimpleNamespace(
                 request=request,
+                send=send,
+                app=app,
                 directory=directory,
                 token=app.state.token,
                 origin=f"http://127.0.0.1:{port}",
@@ -136,6 +181,13 @@ def local_http(tmp_path):
                 thread.join(2)
             assert not thread.is_alive(), "local server did not shut down"
             assert not failures, failures
+
+
+@pytest.fixture
+def local_http(tmp_path):
+    with running_http(prepared(tmp_path)) as http:
+        assert http.send("attach").status == 200
+        yield http
 
 
 def test_real_http_rejects_untrusted_mutations_without_recording_work(local_http):
@@ -164,10 +216,7 @@ def test_real_http_rejects_untrusted_mutations_without_recording_work(local_http
 
 def test_real_http_submits_the_exact_recorded_artifact(local_http):
     http = local_http
-    headers = {"X-ScopeBench-Token": http.token, "Origin": http.origin}
-
-    def send(action, **fields):
-        return http.request("POST", "/api/action", {"action": action, **fields}, headers)
+    send = http.send
 
     started = send("start", actor_id="reviewer", activity="review")
     assert started.status == 200
@@ -244,6 +293,7 @@ def test_refresh_and_process_restart_require_explicit_recovery(tmp_path):
     # A browser refresh is a new attachment even if the Python server survived.
     assert c.get("/").status_code == 200
     assert not c.get("/api/state").json()["recovery_required"]
+    c.scopebench_client_id = "refreshed-page"
     assert action(c, app, "attach").status_code == 200
     assert c.get("/api/state").json()["recovery_required"]
     assert action(c, app, "pause", actor_id="reviewer").status_code == 409
@@ -331,7 +381,7 @@ def test_offline_demo_is_fixture_only_and_replays_immutable_records(tmp_path):
     demo(out)
     report = replay_report(out)
     assert report["evidence_kind"] == "fixture"
-    assert report["schema_version"] == "scopebench.handoff.report.v3"
+    assert report["schema_version"] == "scopebench.handoff.report.v4"
     assert report["assigned_attempts"] == 3
     assert len(report["conditions"]) == 1
     condition = report["conditions"][0]
@@ -359,8 +409,13 @@ def test_replay_depends_on_analysis_source_not_collection_ui(tmp_path, monkeypat
     out = tmp_path / "demo"
     demo(out)
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v3"
-    assert set(manifest["analysis_code"]) == {"analysis.py", "records.py", "outcomes.py"}
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+    assert set(manifest["analysis_code"]) == {
+        "analysis.py",
+        "records.py",
+        "outcomes.py",
+        "assessment_attempts.py",
+    }
     assert "review.html" in manifest["collection_code"]
     # A moved source directory with a changed page still has identical analysis.
     source = tmp_path / "source"
@@ -841,12 +896,12 @@ def test_second_tab_recovery_is_visible_in_original_clients_error(tmp_path):
     directory = prepared(tmp_path)
     c, app = client(directory)
     action(c, app, "attach", client_id="first-tab")
-    action(c, app, "start", actor_id="reviewer", activity="review")
+    action(c, app, "start", client_id="first-tab", actor_id="reviewer", activity="review")
     second = action(c, app, "attach", client_id="second-tab")
     assert second.json()["recovery_required"]
-    heartbeat = action(c, app, "heartbeat", actor_id="reviewer")
+    heartbeat = action(c, app, "heartbeat", client_id="first-tab", actor_id="reviewer")
     assert heartbeat.status_code == 409
-    assert heartbeat.json()["detail"]["code"] == "recovery_required"
+    assert heartbeat.json()["detail"]["code"] == "stale_client"
     assert heartbeat.json()["detail"]["state"]["recovery_required"]
 
 
@@ -889,3 +944,502 @@ def test_operational_reopen_and_post_submission_measurement_keep_attempts(tmp_pa
         final["submissions"][1]["previous_submission_id"]
         == first["submissions"][0]["submission_id"]
     )
+
+
+def recorded_bytes(directory):
+    """Evidence touched by the HTTP owner, excluding the unrelated live workspace."""
+    return {
+        str(path.relative_to(directory)): path.read_bytes()
+        for path in [directory / "session.json", *sorted((directory / "artifacts").glob("*.py"))]
+    }
+
+
+def test_real_http_superseded_writer_cannot_replay_or_refresh_back_into_ownership(local_http):
+    http = local_http
+    first_attach = {
+        "client_id": "page-a",
+        "operation_id": "attach-a",
+        "expected_revision": 0,
+    }
+    assert http.send("attach", **first_attach).status == 200
+    started = http.send(
+        "start", client_id="page-a", operation_id="start-a", actor_id="reviewer", activity="review"
+    )
+    assert started.status == 200
+    revision = json.loads(started.body)["session"]["revision"]
+    assert http.send("attach", client_id="page-b").status == 200
+    assert http.send("recover", client_id="page-b").status == 200
+    assert (
+        http.send("start", client_id="page-b", actor_id="reviewer", activity="repair").status == 200
+    )
+    before = recorded_bytes(http.directory)
+    for name, fields in (
+        ("start", {"operation_id": "start-a", "expected_revision": revision, "activity": "review"}),
+        ("pause", {}),
+        ("start", {"activity": "review"}),
+    ):
+        denied = http.send(name, client_id="page-a", actor_id="reviewer", **fields)
+        assert denied.status == 409
+        detail = json.loads(denied.body)["detail"]
+        assert detail["code"] == "stale_client"
+        assert detail["state"]["ownership"] == "other"
+        assert not detail["state"]["writable"]
+        assert recorded_bytes(http.directory) == before
+    # Retrying the original lost attach is not a new takeover decision.
+    old_attach = http.send("attach", **first_attach)
+    assert old_attach.status == 409
+    assert json.loads(old_attach.body)["detail"]["code"] == "stale_client"
+    assert recorded_bytes(http.directory) == before
+    # An explicit fresh attach can take over, preserving conservative recovery.
+    attached = json.loads(http.send("attach", client_id="page-a").body)
+    assert attached["ownership"] == "current" and attached["recovery_required"]
+    assert http.send("recover", client_id="page-a").status == 200
+    assert (
+        http.send("start", client_id="page-a", actor_id="reviewer", activity="review").status == 200
+    )
+
+
+def test_real_http_stale_revision_and_changed_retry_cannot_publish_artifacts(local_http):
+    http = local_http
+    assert http.send("start", actor_id="reviewer", activity="review").status == 200
+    before = recorded_bytes(http.directory)
+    assert http.send("pause", actor_id="reviewer", expected_revision=0).status == 409
+    assert recorded_bytes(http.directory) == before
+    first = http.send("pause", actor_id="reviewer", operation_id="pause-once")
+    assert first.status == 200
+    before = recorded_bytes(http.directory)
+    (http.directory / "workspace/solution.py").write_text("A later unsaved response candidate")
+    retried = http.send(
+        "pause", actor_id="reviewer", operation_id="pause-once", expected_revision=1
+    )
+    assert retried.status == 200
+    assert (
+        json.loads(retried.body)["session"]["operation_receipt"]
+        == json.loads(first.body)["session"]["operation_receipt"]
+    )
+    conflict = http.send("pause", actor_id="somebody-else", operation_id="pause-once")
+    assert conflict.status == 400
+    assert recorded_bytes(http.directory) == before
+
+
+def test_real_http_restart_refuses_old_token_and_recovers_saved_checkpoint(tmp_path):
+    directory = prepared(tmp_path)
+    with running_http(directory) as first:
+        assert first.send("attach", client_id="old-page").status == 200
+        assert (
+            first.send("start", client_id="old-page", actor_id="reviewer", activity="review").status
+            == 200
+        )
+        assert (
+            first.send(
+                "heartbeat",
+                client_id="old-page",
+                actor_id="reviewer",
+                operation_id="lost-checkpoint",
+            ).status
+            == 200
+        )
+        token = first.token
+    before = recorded_bytes(directory)
+    with running_http(directory) as reopened:
+        state = json.loads(reopened.request("GET", "/api/state").body)
+        assert state["recovery_required"] and state["recovery_reason"] == "restart"
+        old_token = reopened.request(
+            "POST",
+            "/api/action",
+            {
+                "action": "recover",
+                "client_id": "tcp-page",
+                "operation_id": "recovery",
+                "expected_revision": state["session"]["revision"],
+            },
+            {"X-ScopeBench-Token": token},
+        )
+        assert old_token.status == 403
+        assert json.loads(old_token.body)["detail"]["code"] == "session_token_expired"
+        assert reopened.send("recover").status == 409  # Attach explicitly before recovery.
+        assert recorded_bytes(directory) == before
+        assert reopened.send("attach", client_id="new-page").status == 200
+        # Explicit reconnection permits the same durable intent/operation to be
+        # reconciled from the current page; its transport client is not a person.
+        replay = reopened.send(
+            "heartbeat",
+            client_id="new-page",
+            actor_id="reviewer",
+            operation_id="lost-checkpoint",
+            expected_revision=1,
+        )
+        assert replay.status == 200 and json.loads(replay.body)["recovery_required"]
+        assert recorded_bytes(directory) == before
+        assert (
+            reopened.send(
+                "heartbeat",
+                client_id="old-page",
+                actor_id="reviewer",
+                operation_id="lost-checkpoint",
+            ).status
+            == 409
+        )
+        assert recorded_bytes(directory) == before
+        result = reopened.send("recover", client_id="new-page", operation_id="recover-once")
+        assert result.status == 200
+        after = recorded_bytes(directory)
+        assert (
+            reopened.send("recover", client_id="new-page", operation_id="recover-once").status
+            == 200
+        )
+        assert recorded_bytes(directory) == after
+        saved = json.loads(result.body)["session"]
+        assert not saved["active"] and not saved["timing_complete"]
+        assert saved["intervals"][0]["timing_basis"] == "last_checkpoint_lower_bound"
+
+
+def controlled_recorder_clock(http, monkeypatch):
+    recorder = http.app.state.recorder
+    clock = SimpleNamespace(wall=recorder._clock_wall + 5, mono=recorder._clock_mono + 5)
+    monkeypatch.setattr(
+        recording, "time", SimpleNamespace(time=lambda: clock.wall, monotonic=lambda: clock.mono)
+    )
+    monkeypatch.setattr(web, "_monotonic", lambda: clock.mono)
+    monkeypatch.setattr(web, "_wall_time", lambda: clock.wall)
+
+    def advance(seconds, *, wall_seconds=None):
+        clock.wall += seconds if wall_seconds is None else wall_seconds
+        clock.mono += seconds
+
+    return advance
+
+
+def test_real_http_sleep_without_monotonic_progress_requires_recovery(local_http, monkeypatch):
+    http = local_http
+    advance = controlled_recorder_clock(http, monkeypatch)
+    assert http.send("start", actor_id="reviewer", activity="review").status == 200
+    advance(5)
+    assert http.send("heartbeat", actor_id="reviewer").status == 200
+    before = recorded_bytes(http.directory)
+    advance(0, wall_seconds=600)
+    refused = http.send("heartbeat", actor_id="reviewer")
+    assert refused.status == 409
+    state = json.loads(refused.body)["detail"]["state"]
+    assert state["recovery_required"] and state["continuity_gap_seconds"] == 600
+    assert state["confirmed_seconds"] == 5
+    assert recorded_bytes(http.directory) == before
+    recovered = json.loads(http.send("recover").body)
+    assert recovered["confirmed_seconds"] == 5
+    assert recovered["last_confirmed_at"] == state["last_confirmed_at"]
+    assert not recovered["session"]["timing_complete"]
+
+
+def test_real_http_600_second_gap_requires_recovery_at_last_confirmed_time(local_http, monkeypatch):
+    http = local_http
+    advance = controlled_recorder_clock(http, monkeypatch)
+    assert http.send("start", actor_id="reviewer", activity="review").status == 200
+    advance(5)
+    heartbeat = json.loads(
+        http.send("heartbeat", actor_id="reviewer", operation_id="confirmed-checkpoint").body
+    )
+    assert heartbeat["confirmed_seconds"] == 5
+    checkpoint = heartbeat["last_confirmed_at"]
+    advance(600)
+    before = recorded_bytes(http.directory)
+    for name in ("heartbeat", "pause"):
+        refused = http.send(name, actor_id="reviewer")
+        assert refused.status == 409
+        state = json.loads(refused.body)["detail"]["state"]
+        assert state["recovery_reason"] == "contact_gap"
+        assert state["last_confirmed_at"] == checkpoint
+        assert state["confirmed_seconds"] == 5
+        assert state["continuity_gap_seconds"] == 600
+        assert recorded_bytes(http.directory) == before
+    # A committed request whose response was lost can be reconciled, but cannot
+    # make a later unconfirmed period into recorded work or clear recovery.
+    replay = json.loads(
+        http.send("heartbeat", actor_id="reviewer", operation_id="confirmed-checkpoint").body
+    )
+    assert replay["recovery_required"] and replay["confirmed_seconds"] == 5
+    assert recorded_bytes(http.directory) == before
+    result = json.loads(http.send("recover").body)
+    interval = result["session"]["intervals"][0]
+    assert interval["end"] == checkpoint and interval["duration_seconds"] == 5
+    assert interval["timing_basis"] == "last_checkpoint_lower_bound"
+    assert not result["session"]["timing_complete"]
+    assert not result["session"]["active"]
+    # Known omitted work can use the existing reasoned correction path; the
+    # recovery record and original interval remain retained and incomplete.
+    corrected = http.send(
+        "correct",
+        actor_id="reviewer",
+        interval_id=interval["interval_id"],
+        start=interval["start"],
+        end=interval["end"] + 20,
+        reason="Fixture manual reference identifies twenty omitted seconds",
+    )
+    assert corrected.status == 200
+    saved = json.loads(corrected.body)["session"]
+    assert saved["intervals"][0]["correction_history"]
+    assert any(event["event_type"] == "recover" for event in saved["events"])
+    assert not saved["timing_complete"]
+
+
+def test_real_http_continuous_contact_allows_normal_external_editor_work(local_http, monkeypatch):
+    http = local_http
+    advance = controlled_recorder_clock(http, monkeypatch)
+    assert http.send("start", actor_id="reviewer", activity="repair").status == 200
+    for index in range(4):
+        advance(5)
+        (http.directory / "workspace/solution.py").write_text(
+            f"# Saved in an external editor: {index}\n"
+        )
+        response = http.send("heartbeat", actor_id="reviewer")
+        assert response.status == 200
+        assert not json.loads(response.body)["recovery_required"]
+    paused = json.loads(http.send("pause", actor_id="reviewer").body)
+    assert paused["session"]["intervals"][0]["duration_seconds"] == 20
+    assert not paused["session"]["intervals"][0]["recovered"]
+    assert paused["workspace_file"] == str(http.directory / "workspace/solution.py")
+    assert paused["artifact"].startswith("# Saved in an external editor: 3")
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "{",
+        "[]",
+        '{"action":"pause","action":"submit"}',
+        '{"action":"correct","start":NaN}',
+        '{"action":"pause","unexpected":true}',
+        {"action": "not-an-action"},
+        {"action": "pause", "actor_id": ["reviewer"]},
+        {"action": "pause", "expected_revision": True},
+        {"action": "pause", "client_id": ""},
+        {"action": "pause", "operation_id": "x" * 97},
+        {"action": "submit", "status": ["resolved"]},
+        {
+            "action": "correct",
+            "interval_id": "interval",
+            "start": "1",
+            "end": 2,
+            "reason": "Fixture correction",
+        },
+        {"action": "question", "text": "x" * (web._TEXT_LIMIT + 1)},
+        b"[" * 1100 + b"]" * 1100,
+        b"{" + b" " * web._BODY_LIMIT,
+        b"\xff",
+    ],
+)
+def test_real_http_malformed_actions_are_bounded_and_leave_evidence_unchanged(local_http, invalid):
+    http = local_http
+    before = recorded_bytes(http.directory)
+    payload = (
+        {
+            "action": "pause",
+            "actor_id": "reviewer",
+            "client_id": "tcp-page",
+            "operation_id": "invalid-request",
+            "expected_revision": 0,
+            **invalid,
+        }
+        if isinstance(invalid, dict)
+        else invalid
+    )
+    result = http.request("POST", "/api/action", payload, {"X-ScopeBench-Token": http.token})
+    assert result.status == 400
+    detail = json.loads(result.body)["detail"]
+    assert detail["code"] == "invalid_action" and detail["message"]
+    assert recorded_bytes(http.directory) == before
+
+
+def test_real_http_long_real_note_boundary_and_semantic_refusals(local_http):
+    http = local_http
+    before = recorded_bytes(http.directory)
+    # A well-formed pause on an inactive participant must not publish a blob.
+    assert http.send("pause", actor_id="reviewer").status == 400
+    assert recorded_bytes(http.directory) == before
+    assert http.send("start", actor_id="reviewer", activity="clarification").status == 200
+    note = "é" * web._TEXT_LIMIT
+    result = http.send("question", actor_id="reviewer", text=note)
+    assert result.status == 200
+    assert json.loads(result.body)["session"]["interactions"][-1]["text"] == note
+    assert json.loads(result.body)["action_limits"]["note_characters"] == web._TEXT_LIMIT
+
+
+def test_real_http_pause_holds_session_lock_through_artifact_capture(local_http, monkeypatch):
+    http = local_http
+    assert http.send("start", actor_id="reviewer", activity="review").status == 200
+    outsider = Recorder(http.directory / "session.json")
+    capturing, release, attempted, finished = (threading.Event() for _ in range(4))
+    original_capture = web.checkpoint_artifact
+    pause_results, other_results, failures = [], [], []
+
+    def held_capture(*args):
+        capturing.set()
+        assert release.wait(2), "capture test did not release its transaction"
+        return original_capture(*args)
+
+    monkeypatch.setattr(web, "checkpoint_artifact", held_capture)
+
+    def pause():
+        try:
+            pause_results.append(http.send("pause", actor_id="reviewer"))
+        except BaseException as error:
+            failures.append(error)
+
+    def start_next_work():
+        attempted.set()
+        try:
+            other_results.append(outsider.start("reviewer", "review"))
+        except BaseException as error:
+            failures.append(error)
+        finally:
+            finished.set()
+
+    pause_thread = threading.Thread(target=pause, daemon=True)
+    other_thread = threading.Thread(target=start_next_work, daemon=True)
+    pause_thread.start()
+    try:
+        assert capturing.wait(2)
+        other_thread.start()
+        assert attempted.wait(2)
+        assert not finished.wait(0.1), "a concurrent write escaped the artifact transaction"
+    finally:
+        release.set()
+        pause_thread.join(3)
+        if other_thread.ident is not None:
+            other_thread.join(3)
+    assert not pause_thread.is_alive() and not other_thread.is_alive()
+    assert not failures, failures
+    assert pause_results[0].status == 200
+    assert other_results[0]["active"]
+    assert [event["event_type"] for event in outsider.snapshot()["events"]] == [
+        "start",
+        "pause",
+        "artifact",
+        "start",
+    ]
+
+
+def review_server_command(directory):
+    return [
+        sys.executable,
+        "-u",
+        "-c",
+        "from pathlib import Path; import sys; "
+        "from scopebench.handoffs.record import serve_review; "
+        "serve_review(Path(sys.argv[1]))",
+        str(directory / "assignment.json"),
+    ]
+
+
+@contextmanager
+def launched_review_server(directory):
+    """Use the supported server entry point and its actual readiness notice."""
+    process = subprocess.Popen(
+        review_server_command(directory),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    lines, output = queue.Queue(), []
+
+    def read_output():
+        for line in process.stdout:
+            output.append(line)
+            lines.put(line)
+        lines.put(None)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+    try:
+        deadline, port = time.monotonic() + 6, None
+        while time.monotonic() < deadline:
+            try:
+                line = lines.get(timeout=max(0.01, deadline - time.monotonic()))
+            except queue.Empty:
+                break
+            if line is None:
+                break
+            match = re.search(r"Open your review at http://127\.0\.0\.1:(\d+)/", line)
+            if match:
+                port = int(match.group(1))
+                break
+        assert port, "".join(output)
+
+        def request(method, path, payload=None, token=None):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                connection.request(
+                    method,
+                    path,
+                    body=json.dumps(payload) if payload is not None else None,
+                    headers={"Content-Type": "application/json", "X-ScopeBench-Token": token or ""},
+                )
+                response = connection.getresponse()
+                return SimpleNamespace(status=response.status, body=response.read().decode())
+            finally:
+                connection.close()
+
+        page = request("GET", "/")
+        assert page.status == 200
+        token = re.search(r"const token = '([^']+)';", page.body).group(1)
+
+        def send(action, **fields):
+            state = json.loads(request("GET", "/api/state").body)
+            return request(
+                "POST",
+                "/api/action",
+                {
+                    "action": action,
+                    "client_id": "sole-console",
+                    "operation_id": uuid.uuid4().hex,
+                    "expected_revision": state["session"]["revision"],
+                    **fields,
+                },
+                token,
+            )
+
+        yield SimpleNamespace(process=process, request=request, send=send, output=output)
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+        reader.join(2)
+        process.stdout.close()
+        assert not reader.is_alive(), "review-server output reader did not stop"
+
+
+def test_two_actual_review_servers_refuse_second_console_and_release_lease_after_crash(tmp_path):
+    directory = prepared(tmp_path)
+    with launched_review_server(directory) as first:
+        assert first.send("attach").status == 200
+        assert first.send("start", actor_id="reviewer", activity="review").status == 200
+        before = recorded_bytes(directory)
+        second = subprocess.run(
+            review_server_command(directory),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
+        assert second.returncode != 0
+        assert "already has an open review server" in second.stderr
+        assert "Open your review at" not in second.stdout
+        assert recorded_bytes(directory) == before
+        current = json.loads(first.request("GET", "/api/state?client_id=sole-console").body)
+        assert current["writable"] and current["ownership"] == "current"
+        assert first.send("heartbeat", actor_id="reviewer").status == 200
+        # A crash releases the OS lease while retaining an unfinished interval.
+        first.process.kill()
+        first.process.wait(timeout=3)
+    with launched_review_server(directory) as reopened:
+        saved = json.loads(reopened.request("GET", "/api/state").body)
+        assert saved["recovery_required"] and saved["recovery_reason"] == "restart"
+        assert reopened.send("attach").status == 200
+        recovered = reopened.send("recover")
+        assert recovered.status == 200
+        interval = json.loads(recovered.body)["session"]["intervals"][0]
+        assert interval["recovered"] and interval["timing_basis"] == "last_checkpoint_lower_bound"

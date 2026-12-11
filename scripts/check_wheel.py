@@ -49,8 +49,9 @@ pilot = load_study(pilot_dir)
 assert len(pilot['cases']) >= 3
 assert (package / 'handoffs/summary.html').is_file()
 from scopebench.handoffs.assessment_flow import follow_up
+from scopebench.handoffs.assessment_attempts import parse_assessment_attempt
 from scopebench.handoffs.pilot import diagnose_pilot
-assert callable(follow_up) and callable(diagnose_pilot)
+assert callable(follow_up) and callable(diagnose_pilot) and callable(parse_assessment_attempt)
 assert {c['condition_id'] for c in study['conditions']} == {'ordinary', 'checklist', 'evidence'}
 metadata = distribution('scopebench')
 entry = next(point for point in metadata.entry_points if point.name == 'scopebench')
@@ -367,10 +368,11 @@ def check_wheel(wheel: Path) -> None:
         run([str(command), "handoff", "demo", "--out", str(reports)], cwd=root, env=env)
         report = json.loads((reports / "report.json").read_text(encoding="utf-8"))
         assert report["evidence_kind"] == "fixture"
-        assert report["schema_version"] in {
-            "scopebench.handoff.report.v2",
-            "scopebench.handoff.report.v3",
-        }
+        assert report["schema_version"] == "scopebench.handoff.report.v4"
+        manifest = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+        assert manifest["captured_at"]
+        assert json.loads((reports / "inputs/assessment_attempts.json").read_text()) == []
         assert report["assigned_attempts"] == 3
         assert report["winner"] is None
         assert len(report["conditions"]) == 1

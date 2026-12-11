@@ -493,7 +493,7 @@ def test_unresolved_material_error_counts_once_across_assessment_sources(tmp_pat
     supplied[1]["material_errors"] = 3
     report = analyze([plan], [session], supplied)
     row = condition(report)
-    assert report["schema_version"] == "scopebench.handoff.report.v3"
+    assert report["schema_version"] == "scopebench.handoff.report.v4"
     assert row["material_error_cases"] == 1
     assert row["quality_assessed_cases"] == 1
     assert row["quality_unknown_cases"] == 0
@@ -664,7 +664,7 @@ def test_full_boundary_counts_signoff_and_separate_blind_audit(tmp_path):
     row = condition(report)
     assert row["observed_operational_seconds_lower_bound"] == 90
     assert row["measurement_seconds_lower_bound"] == 20
-    assert row["assessment_time_unknown_records"] == 0
+    assert row["assessment_time_unknown_records"] == 1
     assert row["total_active_human_minutes"] == 1.5
     assert report["assigned_attempts"] == 1
     assert current["submissions"][0]["submission_id"] == first_id
@@ -906,10 +906,10 @@ def test_supplied_assessment_seconds_are_study_overhead_and_cannot_double_count(
     rec.pause("p1", at=260)
     current = rec.submit("resolved", ARTIFACT, at=261)
     rec.start("separate-assessor", "measurement", at=270)
-    current = rec.pause("separate-assessor", at=290)
+    current = rec.snapshot()
     supplied = checks(second_plan, current)
     supplied[1]["assessment_seconds"] = 20.0
-    with pytest.raises(ValueError, match="both interval and supplied-seconds"):
+    with pytest.raises(ValueError, match="both active interval and supplied-seconds"):
         analyze([second_plan], [current], supplied)
 
 
@@ -970,3 +970,198 @@ def test_observed_roster_cannot_omit_planned_participant_registry():
     del plan["participants"]
     with pytest.raises(ValueError, match="planned participant roster"):
         Assignment.model_validate(plan)
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    ["missing", "automatic_only", "checker_error", "material_error", "disputed", "complete"],
+)
+def test_current_and_retained_submission_share_tristate_quality(tmp_path, evidence):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    auto, human = checks(plan, current)
+    supplied = []
+    expected = None
+    if evidence == "automatic_only":
+        supplied = [auto]
+    elif evidence == "checker_error":
+        auto.update(
+            verification_status="error",
+            quality_determined=False,
+            accepted=False,
+            verified_success=False,
+            material_errors=0,
+            checks=[],
+            error="worker failed",
+            error_kind="worker_protocol",
+        )
+        supplied = [auto, human]
+    elif evidence == "material_error":
+        supplied = checks(plan, current, accepted=False)[:1]
+        expected = True
+    elif evidence == "disputed":
+        rejected = checks(plan, current, accepted=False)[1]
+        rejected.update(record_id="rejected-judgment", assessor_id="second-assessor")
+        supplied = [auto, human, rejected]
+        expected = True
+    elif evidence == "complete":
+        supplied = [auto, human]
+        expected = False
+    report = analyze([plan], [current], supplied)
+    latest = report["attempts"][0]
+    retained = latest["submissions"][-1]
+    for key in (
+        "quality_assessment_complete",
+        "material_error_detected",
+        "verification_errors",
+        "missing_quality_methods",
+        "assessment_disputed",
+    ):
+        assert latest[key] == retained[key]
+    assert retained["material_error_detected"] is expected
+    assert retained["quality_assessment_complete"] is (evidence == "complete")
+    assert retained["assessment_disputed"] is (evidence == "disputed")
+    assert retained["verification_errors"] == int(evidence == "checker_error")
+    assert condition(report)["material_error_cases"] == int(expected is True)
+
+
+def test_cross_assessor_supersession_cannot_remove_a_material_error(tmp_path):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    auto, rejection = checks(plan, current, accepted=False)
+    replacement = checks(plan, current)[1]
+    replacement.update(
+        record_id="different-assessor-replacement",
+        assessor_id="other-assessor",
+        supersedes=rejection["record_id"],
+        supersession_reason="Changed judgment",
+    )
+    with pytest.raises(ValueError, match="same declared assessor"):
+        analyze([plan], [current], [auto, rejection, replacement])
+    replacement["assessor_id"] = rejection["assessor_id"]
+    report = analyze([plan], [current], [auto, rejection, replacement])
+    assert len(report["outcome_records"]) == 3
+    assert rejection["record_id"] not in report["attempts"][0]["primary_outcome_ids"]
+    assert report["outcome_records"][1]["material_errors"] == 1
+
+
+def assessment_segment(
+    plan, current, *, index=1, status="incomplete", seconds=5.0, unknown=False, judgment=None
+):
+    return {
+        "schema_version": "scopebench.handoff.assessment_attempt.v1",
+        "record_id": "audit-segment-" + str(index),
+        "attempt_id": "audit-attempt",
+        "segment_index": index,
+        "assignment_id": plan["assignment_id"],
+        "session_id": current["session_id"],
+        "submission_id": current["submission_id"],
+        "case_id": plan["case_id"],
+        "case_hash": plan["case_hash"],
+        "study_hash": plan["study_hash"],
+        "artifact_hash": ARTIFACT,
+        "assessor_id": "separate-assessor",
+        "independence_declared": True,
+        "session_evidence_kind": plan["evidence_kind"],
+        "status": status,
+        "criteria": [
+            {
+                "criterion_id": "required",
+                "satisfied": True if judgment else None,
+                "rationale": "Retained synthetic finding",
+            }
+        ],
+        "assessment_seconds_lower_bound": seconds,
+        "time_unknown": unknown,
+        "timing_source": "attempt_elapsed",
+        "judgment_record_id": judgment,
+        "recorded_at": "2026-12-11T00:00:00+00:00",
+    }
+
+
+def test_attempt_segments_count_once_with_unrelated_prior_interval_and_correction(tmp_path):
+    plan = assignment()
+    rec = create(tmp_path, plan, [{"actor_id": "separate-assessor", "role": "assessor"}])
+    rec.start("separate-assessor", "measurement", at=10)
+    rec.pause("separate-assessor", at=15)
+    rec.start("p1", "review", at=100)
+    rec.pause("p1", at=160)
+    current = rec.submit("resolved", ARTIFACT, at=161)
+    auto, human = checks(plan, current)
+    human.update(
+        schema_version="scopebench.handoff.assessment.v3", assessment_attempt_id="audit-attempt"
+    )
+    first = assessment_segment(plan, current, seconds=20.0, unknown=True)
+    final = assessment_segment(
+        plan, current, index=2, status="completed", seconds=15.0, judgment=human["record_id"]
+    )
+    human["criteria"] = copy.deepcopy(final["criteria"])
+    report = analyze([plan], [current], [auto, human], assessment_attempts=[first, final])
+    assert condition(report)["assessment_seconds_lower_bound"] == 35
+    assert condition(report)["measurement_seconds_lower_bound"] == 40
+    assert condition(report)["assessment_time_unknown_records"] == 1
+    assert condition(report)["assessment_attempts"] == 1
+    assert condition(report)["incomplete_assessment_attempts"] == 0
+    assert condition(report)["observed_operational_seconds_lower_bound"] == 60
+    corrected = copy.deepcopy(human)
+    corrected.update(
+        record_id="clerical-correction",
+        assessment_id="clerical-correction",
+        supersedes=human["record_id"],
+        supersession_reason="Retained correction",
+        schema_version="scopebench.handoff.assessment.v2",
+        assessment_attempt_id=None,
+    )
+    report = analyze(
+        [plan], [current], [auto, human, corrected], assessment_attempts=[first, final]
+    )
+    assert condition(report)["assessment_seconds_lower_bound"] == 35
+    assert condition(report)["measurement_seconds_lower_bound"] == 40
+    assert condition(report)["assessment_time_unknown_records"] == 2
+
+
+@pytest.mark.parametrize(
+    "invalid", ["duplicate", "gap", "context", "missing_judgment", "missing_receipt"]
+)
+def test_attempt_bound_report_rejects_ambiguous_or_missing_timing_evidence(tmp_path, invalid):
+    plan = assignment()
+    current = finished(tmp_path, plan).snapshot()
+    auto, human = checks(plan, current)
+    human.update(
+        schema_version="scopebench.handoff.assessment.v3", assessment_attempt_id="audit-attempt"
+    )
+    final = assessment_segment(plan, current, status="completed", judgment=human["record_id"])
+    human["criteria"] = copy.deepcopy(final["criteria"])
+    segments = [final]
+    supplied = [auto, human]
+    if invalid == "duplicate":
+        segments.append(copy.deepcopy(final))
+    elif invalid == "gap":
+        final["segment_index"] = 2
+    elif invalid == "context":
+        final["artifact_hash"] = sha("wrong")
+    elif invalid == "missing_judgment":
+        supplied = [auto]
+    else:
+        segments = []
+    with pytest.raises(ValueError):
+        analyze([plan], [current], supplied, assessment_attempts=segments)
+
+
+def test_unrelated_closed_measurement_interval_never_covers_a_later_unbound_audit(tmp_path):
+    plan = assignment()
+    rec = create(tmp_path, plan, [{"actor_id": "separate-assessor", "role": "assessor"}])
+    rec.start("separate-assessor", "measurement", at=10)
+    rec.pause("separate-assessor", at=15)
+    rec.start("p1", "review", at=100)
+    rec.pause("p1", at=160)
+    current = rec.submit("resolved", ARTIFACT, at=161)
+    supplied = checks(plan, current)
+    report = analyze([plan], [current], supplied)
+    assert condition(report)["assessment_time_unknown_records"] == 1
+    assert condition(report)["measurement_seconds_lower_bound"] == 5
+    supplied[1]["assessment_seconds"] = 20.0
+    report = analyze([plan], [current], supplied)
+    assert condition(report)["assessment_time_unknown_records"] == 0
+    assert condition(report)["assessment_seconds_lower_bound"] == 20
+    assert condition(report)["measurement_seconds_lower_bound"] == 25

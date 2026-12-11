@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -26,7 +27,7 @@ from scopebench.handoffs.study import read_json
 
 
 @contextmanager
-def _locked(path: Path) -> Iterator[None]:
+def _locked(path: Path, *, blocking: bool = True) -> Iterator[None]:
     """Use an OS lock that is released if a recorder process crashes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix(path.suffix + ".lock").open("a+b") as handle:
@@ -37,7 +38,16 @@ def _locked(path: Path) -> Iterator[None]:
                 handle.write(b"0")
                 handle.flush()
             handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+            mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK  # type: ignore[attr-defined]
+            try:
+                msvcrt.locking(handle.fileno(), mode, 1)  # type: ignore[attr-defined]
+            except OSError as exc:  # pragma: no cover - native Windows alternative
+                if blocking:
+                    raise
+                raise ValueError(
+                    "This recording already has an open review server. Use its browser page "
+                    "or stop that server before resuming the recording."
+                ) from exc
             try:
                 yield
             finally:
@@ -46,7 +56,13 @@ def _locked(path: Path) -> Iterator[None]:
         else:
             import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError as exc:
+                raise ValueError(
+                    "This recording already has an open review server. Use its browser page "
+                    "or stop that server before resuming the recording."
+                ) from exc
             try:
                 yield
             finally:
@@ -80,6 +96,8 @@ class Recorder:
     def __init__(self, path: Path | str, assignment: dict[str, Any] | Assignment | None = None):
         self.path = Path(path)
         self._assignment = assignment
+        self._thread_lock = threading.RLock()
+        self._transaction_depth = 0
         self._clock_id = uuid.uuid4().hex
         self._clock_wall = time.time()
         self._clock_mono = time.monotonic()
@@ -144,8 +162,65 @@ class Recorder:
             )
         return session
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Keep preflight, artifact capture and append under one session lock.
+
+        A browser action may call several recorder methods. Reentrant calls use
+        the outer OS lock rather than reopening it and deadlocking the process.
+        """
+        with self._thread_lock:
+            if self._transaction_depth:
+                yield
+            else:
+                with _locked(self.path):
+                    self._transaction_depth += 1
+                    try:
+                        yield
+                    finally:
+                        self._transaction_depth -= 1
+
     def snapshot(self) -> dict[str, Any]:
-        return snapshot(self._load())
+        with self.transaction():
+            return snapshot(self._load())
+
+    def _prepare_events(self, session: Session, events: list[dict[str, Any]]) -> list[Event]:
+        mono = time.monotonic()
+        effective = self._clock_wall + mono - self._clock_mono
+        actual_wall = time.time()
+        prior = session.events[-1].at if session.events else 0.0
+        adjusted = effective < prior
+        effective = max(effective, prior)
+        clock = {
+            "at": effective,
+            "wall_at": actual_wall,
+            "monotonic_at": mono,
+            "clock_id": self._clock_id,
+            "clock_discontinuity": adjusted or abs(actual_wall - effective) > 2.0,
+        }
+        appended = []
+        for raw in events:
+            if "event_id" in raw or any(
+                k in raw for k in ("clock_id", "monotonic_at", "wall_at", "clock_discontinuity")
+            ):
+                raise ValueError(
+                    "event identifiers and production clock metadata are assigned by the recorder"
+                )
+            timestamp = {"at": raw["at"]} if raw.get("at") is not None else clock
+            spec = {key: value for key, value in raw.items() if key != "at"}
+            appended.append(
+                Event.model_validate({"event_id": uuid.uuid4().hex, **timestamp, **spec})
+            )
+        return appended
+
+    def validate_batch(self, events: list[dict[str, Any]]) -> None:
+        """Reject invalid semantic actions before publishing artifact bytes."""
+        with self.transaction():
+            session = self._load()
+            Session.model_validate(
+                session.model_dump()
+                | {"events": [*session.events, *self._prepare_events(session, events)]}
+            )
 
     def append_batch(
         self,
@@ -174,7 +249,7 @@ class Recorder:
             type(expected_revision) is not int or expected_revision < 0
         ):
             raise ValueError("expected_revision must be a nonnegative integer")
-        with _locked(self.path):
+        with self.transaction():
             session = self._load()
             if operation_id is not None:
                 for receipt in session.operations:
@@ -192,32 +267,7 @@ class Recorder:
                         return snapshot(session) | {"operation_receipt": receipt.model_dump()}
             if expected_revision is not None and expected_revision != len(session.events):
                 raise ValueError("stale session revision; refresh and reconcile before retrying")
-            mono = time.monotonic()
-            effective = self._clock_wall + mono - self._clock_mono
-            actual_wall = time.time()
-            prior = session.events[-1].at if session.events else 0.0
-            adjusted = effective < prior
-            effective = max(effective, prior)
-            clock = {
-                "at": effective,
-                "wall_at": actual_wall,
-                "monotonic_at": mono,
-                "clock_id": self._clock_id,
-                "clock_discontinuity": adjusted or abs(actual_wall - effective) > 2.0,
-            }
-            appended = []
-            for raw in events:
-                if "event_id" in raw or any(
-                    k in raw for k in ("clock_id", "monotonic_at", "wall_at", "clock_discontinuity")
-                ):
-                    raise ValueError(
-                        "event identifiers and production clock metadata are assigned by the recorder"
-                    )
-                timestamp = {"at": raw["at"]} if raw.get("at") is not None else clock
-                spec = {key: value for key, value in raw.items() if key != "at"}
-                appended.append(
-                    Event.model_validate({"event_id": uuid.uuid4().hex, **timestamp, **spec})
-                )
+            appended = self._prepare_events(session, events)
             operations = list(session.operations)
             created_receipt: OperationReceipt | None = None
             if operation_id is not None:
@@ -241,7 +291,7 @@ class Recorder:
 
     def replay_operation(self, operation_id: str, request_hash: str) -> dict[str, Any] | None:
         """Reconcile a committed client request before reading mutable artifacts."""
-        with _locked(self.path):
+        with self.transaction():
             session = self._load()
             for receipt in session.operations:
                 if receipt.operation_id == operation_id:
