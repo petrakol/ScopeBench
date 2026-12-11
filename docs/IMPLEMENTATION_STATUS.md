@@ -9,6 +9,8 @@ The 11 December CPO/CTO/UX work is tracked separately in
 [TASKS_2026-12-11.md](TASKS_2026-12-11.md). It distinguishes implemented software
 from native checks and the human evidence still pending. [READINESS.md](READINESS.md)
 is the concrete handoff for those actual people and decisions.
+The exact merged source, commands, results, local artifact checksums and blocked
+checks for 0.8.0 are recorded in [VERIFICATION_0.8.0.md](VERIFICATION_0.8.0.md).
 
 ## Delivery of the eleven targeted tasks
 
