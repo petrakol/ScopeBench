@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
+import hashlib
 import json
 import secrets
+import re
 import shlex
 import shutil
 import socket
@@ -12,12 +16,12 @@ import sys
 import threading
 from pathlib import Path
 from typing import Any, get_args
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .pilot import OBSERVATION_FIELDS, TOLERANCES, _seconds, diagnose_pilot, parse_tolerances
 from .quickstart import open_local
@@ -84,10 +88,27 @@ def _reference(value: Any, bound: dict, *, final: bool) -> dict:
         "predeclared_tolerances",
         "observations",
     }
-    if not isinstance(value, dict) or set(value) != fields:
-        raise ValueError("reference has unknown or missing fields")
-    if value["schema_version"] != "scopebench.pilot.reference.v1":
+    if not isinstance(value, dict):
+        raise ValueError("reference must be an object")
+    if value.get("schema_version") == "scopebench.pilot.reference.v2":
+        fields.add("correction")
+        correction = value.get("correction")
+        if (
+            not isinstance(correction, dict)
+            or set(correction)
+            != {"source_reference_sha256", "reason", "comparison_previously_disclosed"}
+            or not isinstance(correction["source_reference_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", correction["source_reference_sha256"])
+            or not isinstance(correction["reason"], str)
+            or not correction["reason"].strip()
+            or len(correction["reason"]) > TEXT_LIMIT
+            or correction["comparison_previously_disclosed"] is not True
+        ):
+            raise ValueError("supply the original reference hash and a correction reason")
+    elif value.get("schema_version") != "scopebench.pilot.reference.v1":
         raise ValueError("unsupported reference version")
+    if set(value) != fields:
+        raise ValueError("reference has unknown or missing fields")
     if value["source_report_manifest_sha256"] != bound["manifest"]:
         raise ValueError("reference belongs to another report snapshot")
     if parse_tolerances(value["predeclared_tolerances"]) != bound["limits"]:
@@ -202,6 +223,114 @@ class ReferenceWorkspace:
             "result_url": "/result" if result.is_dir() else None,
         }
 
+    def import_observations(self, expected: int, value: Any) -> dict:
+        """Preview an independent CSV without changing the saved draft or lock.
+
+        Every planned row survives with unknown values unless present in the
+        source. Additional observed people and stages survive reconciliation.
+        """
+        if not isinstance(value, dict) or set(value) != {"csv", "base"}:
+            raise ValueError("supply the original CSV and current worksheet")
+        source = value["csv"]
+        if not isinstance(source, str) or not source.strip() or len(source.encode()) > LIMIT:
+            raise ValueError("supply a nonempty CSV of at most 256 KiB")
+        with _locked(self.directory / "draft.lock"):
+            saved = self.read()
+            if saved["locked"] or expected != saved["revision"]:
+                raise ValueError("the draft changed or is locked; reload before importing")
+            base = _reference(value["base"], self.bound, final=False)
+            if base.get("correction") != saved["reference"].get("correction"):
+                raise ValueError("keep the original correction link")
+            reader = csv.DictReader(io.StringIO(source.lstrip("\ufeff"), newline=""), strict=True)
+            try:
+                fieldnames = reader.fieldnames
+            except csv.Error as exc:
+                raise ValueError("CSV contains an invalid quoted header") from exc
+            if (
+                fieldnames is None
+                or len(fieldnames) != len(OBSERVATION_FIELDS)
+                or set(fieldnames) != OBSERVATION_FIELDS
+            ):
+                raise ValueError(
+                    "CSV needs assignment_id, actor_id, activity, reference_seconds, recording_burden_seconds and omitted_work_reason once each"
+                )
+            imported: list[dict[str, Any]] = []
+            try:
+                for raw_row in reader:
+                    row: dict[str, Any] = dict(raw_row)
+                    if (
+                        len(imported) >= 1000
+                        or set(row) != OBSERVATION_FIELDS
+                        or any(v is None for v in row.values())
+                    ):
+                        raise ValueError(
+                            "CSV rows must have exactly six cells, with at most 1000 rows"
+                        )
+                    for field in ("reference_seconds", "recording_burden_seconds"):
+                        raw = row[field].strip()
+                        row[field] = None if not raw else _seconds(float(raw), field)
+                    for field in ("assignment_id", "actor_id", "activity"):
+                        row[field] = row[field].strip()
+                    row["omitted_work_reason"] = row["omitted_work_reason"].strip() or None
+                    imported.append(row)
+            except csv.Error as exc:
+                raise ValueError("CSV contains an invalid quoted field") from exc
+            if not imported:
+                raise ValueError("CSV has a header but no observations")
+            keys = [(r["assignment_id"], r["actor_id"], r["activity"]) for r in imported]
+            if len(set(keys)) != len(keys):
+                raise ValueError("CSV repeats an assignment, person and stage")
+            merged = {
+                (r["assignment_id"], r["actor_id"], r["activity"]): dict(r)
+                for r in self.bound["rows"]
+            }
+            merged.update(zip(keys, imported))
+            revised = base | {"observations": list(merged.values())}
+            _reference(revised, self.bound, final=False)
+            return self.state() | {"reference": revised, "imported_row_count": len(imported)}
+
+    def correction(self, expected: int, reason: Any) -> ReferenceWorkspace:
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > TEXT_LIMIT:
+            raise ValueError("Explain the factual correction in at most 8,000 characters.")
+        with _locked(self.directory / "draft.lock"):
+            saved = self.read()
+            if not saved["locked"] or expected != saved["revision"]:
+                raise ValueError("Only the current locked observation can be corrected.")
+            source = self.directory / "reference.json"
+            if not source.is_file():
+                raise ValueError("Complete the original diagnostic before correcting it.")
+            correction = {
+                "source_reference_sha256": file_hash(source),
+                "reason": reason.strip(),
+                "comparison_previously_disclosed": True,
+            }
+            key = hashlib.sha256(json.dumps(correction, sort_keys=True).encode()).hexdigest()[:16]
+            directory = self.directory.parent / ("reference-correction-" + key)
+            if not directory.exists():
+                revised = saved["reference"] | {
+                    "schema_version": "scopebench.pilot.reference.v2",
+                    "correction": correction,
+                }
+                atomic_bundle(
+                    directory,
+                    lambda p: atomic_new_json(
+                        p / "draft.json",
+                        {
+                            "schema_version": SCHEMA,
+                            "revision": 0,
+                            "report": self.bound["report"],
+                            "reference": revised,
+                            "locked": False,
+                        },
+                    ),
+                )
+            result = ReferenceWorkspace(
+                Path(self.bound["report"]), self.directory.parent, directory
+            )
+            if result.read()["reference"].get("correction") != correction:
+                raise ValueError("The correction location belongs to different observations.")
+            return result
+
     def update(self, action: str, expected: int, value: Any) -> dict:
         with _locked(self.directory / "draft.lock"):
             saved = self.read()
@@ -225,6 +354,8 @@ class ReferenceWorkspace:
             if action not in {"save", "lock"}:
                 raise ValueError("unsupported worksheet action")
             _reference(value, self.bound, final=action == "lock")
+            if value.get("correction") != saved["reference"].get("correction"):
+                raise ValueError("keep the original correction link")
             if action == "lock" and context(Path(self.bound["report"])) != self.bound:
                 raise ValueError(
                     "report inputs changed; keep the draft and use the exact original snapshot"
@@ -311,12 +442,75 @@ def create_app(workspace: ReferenceWorkspace) -> FastAPI:
                     return HTMLResponse(
                         "Lock observations before seeing recorder results.", status_code=409
                     )
-                return (workspace.directory / "result/diagnostic.html").read_text()
+                page = (workspace.directory / "result/diagnostic.html").read_text()
+                return page.replace(
+                    "<main>",
+                    '<main><p><a href="/report-summary">Inspect the exact recorded work</a></p>',
+                    1,
+                )
         except (ValueError, OSError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+
+    def locked_report() -> tuple[Path, dict]:
+        from .cli import replay_report
+
+        if not workspace.state()["locked"]:
+            raise ValueError("Lock observations before seeing recorder results.")
+        source = Path(workspace.bound["report"])
+        if file_hash(source / "manifest.json") != workspace.bound["manifest"]:
+            raise ValueError("The source report changed. Use the original snapshot.")
+        return source, replay_report(source)
+
+    @app.get("/report-summary", response_class=HTMLResponse)
+    def report_summary():
+        from .summary import render_summary
+
+        try:
+            with lock:
+                source, report = locked_report()
+                page = render_summary(
+                    report,
+                    read_json(source / "inputs/sessions.json"),
+                    source,
+                    source / "summary.html",
+                )
+                allowed = set(read_json(source / "manifest.json")["files"]) | {"manifest.json"}
+                for relative in allowed:
+                    page = page.replace(
+                        f'href="{quote(relative, safe="/")}"',
+                        f'href="/evidence/{quote(relative, safe="/")}"',
+                    )
+                return page.replace(
+                    '<main id="result">',
+                    '<main id="result"><p><a href="/result">Return to the observer comparison</a></p>',
+                    1,
+                )
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+
+    @app.get("/evidence/{relative:path}")
+    def evidence(relative: str):
+        try:
+            with lock:
+                source, _ = locked_report()
+                allowed = set(read_json(source / "manifest.json")["files"]) | {"manifest.json"}
+                if relative not in allowed:
+                    return JSONResponse(
+                        {"error": "Saved evidence path unavailable."}, status_code=404
+                    )
+                path = source / relative
+                if path.is_symlink() or not path.resolve().is_relative_to(source):
+                    raise ValueError("The evidence path is unsafe.")
+                return Response(
+                    path.read_bytes(),
+                    media_type="application/json" if relative.endswith(".json") else "text/plain",
+                )
+        except (ValueError, KeyError, TypeError, OSError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
 
     @app.post("/api/action")
     async def action(request: Request):
+        nonlocal workspace
         try:
             raw = bytearray()
             async for chunk in request.stream():
@@ -344,6 +538,24 @@ def create_app(workspace: ReferenceWorkspace) -> FastAPI:
             ):
                 raise ValueError("supply an action, revision and reference")
             with lock:
+                if value["action"] == "import":
+                    return workspace.import_observations(value["revision"], value["reference"])
+                if value["action"] == "correct":
+                    supplied = value["reference"]
+                    if (
+                        not isinstance(supplied, dict)
+                        or set(supplied) != {"reason"}
+                        or not isinstance(supplied["reason"], str)
+                    ):
+                        raise ValueError("Supply the reason for this factual correction.")
+                    prior = workspace.read()["reference"].get("correction")
+                    if not (
+                        not workspace.read()["locked"]
+                        and prior
+                        and prior["reason"] == supplied["reason"].strip()
+                    ):
+                        workspace = workspace.correction(value["revision"], supplied["reason"])
+                    return workspace.state()
                 return workspace.update(value["action"], value["revision"], value["reference"])
         except (ValueError, KeyError, TypeError, RecursionError, UnicodeError, OSError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)

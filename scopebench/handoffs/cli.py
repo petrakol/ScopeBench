@@ -51,7 +51,13 @@ def _new_json(path: Path, value: Any) -> None:
     atomic_new_json(path, value)
 
 
-ANALYSIS_MODULES = {"analysis.py", "records.py", "outcomes.py", "assessment_attempts.py"}
+ANALYSIS_MODULES = {
+    "analysis.py",
+    "records.py",
+    "outcomes.py",
+    "assessment_attempts.py",
+    "policy_checks.py",
+}
 
 
 def _code_hashes(*, analysis_only: bool = False) -> dict[str, str]:
@@ -133,7 +139,7 @@ def write_report(
         _new_json(
             stage / "manifest.json",
             {
-                "schema_version": "scopebench.handoff.report_manifest.v4",
+                "schema_version": "scopebench.handoff.report_manifest.v5",
                 "captured_at": now(),
                 "files": files,
                 "analysis_code": {name: code[name] for name in sorted(ANALYSIS_MODULES)},
@@ -165,6 +171,7 @@ def replay_report(run: Path) -> dict:
     if manifest_version not in {
         "scopebench.handoff.report_manifest.v3",
         "scopebench.handoff.report_manifest.v4",
+        "scopebench.handoff.report_manifest.v5",
     }:
         raise ValueError(
             "unsupported report manifest; use the recorded source version to replay older reports"
@@ -186,7 +193,10 @@ def replay_report(run: Path) -> dict:
         "collection_receipt",
         "evidence_notice",
     }
-    if manifest_version == "scopebench.handoff.report_manifest.v4":
+    if manifest_version in {
+        "scopebench.handoff.report_manifest.v4",
+        "scopebench.handoff.report_manifest.v5",
+    }:
         fields.add("captured_at")
         expected_paths.add("inputs/assessment_attempts.json")
         captured = manifest.get("captured_at")
@@ -240,7 +250,8 @@ def replay_report(run: Path) -> dict:
         read_json(run / "inputs/sessions.json"),
         read_json(run / "inputs/verifications.json"),
         assessment_attempts=read_json(run / "inputs/assessment_attempts.json")
-        if manifest_version == "scopebench.handoff.report_manifest.v4"
+        if manifest_version
+        in {"scopebench.handoff.report_manifest.v4", "scopebench.handoff.report_manifest.v5"}
         else None,
     )
     if _encoded(report) != (run / "report.json").read_text(encoding="utf-8"):
@@ -515,6 +526,9 @@ def main(argv: list[str] | None = None) -> int:
         "--no-open", action="store_true", help="Print the browser workspace address."
     )
     command.add_argument("--new", action="store_true", help="Start a fresh browser exercise.")
+    command = sub.add_parser("workspace", help="Open the local workspace and saved reviews.")
+    command.add_argument("--out", type=Path, default=Path(".scopebench-runs"))
+    command.add_argument("--no-open", action="store_true")
     command = sub.add_parser(
         "quickstart", help="Create, replay and open a clearly labeled synthetic demo."
     )
@@ -549,6 +563,11 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--case", help="Task identifier from that pack.")
     command.add_argument("--condition", help="Handoff condition identifier.")
     command.add_argument("--plan", type=Path, help="Actual participants and required work stages.")
+    command.add_argument(
+        "--confirmed-plan",
+        action="store_true",
+        help="Start the bound plan after the assigned reviewer has explicitly chosen local recording.",
+    )
     for name, description in (
         ("finish", "Inspect a recording and continue checks or assessment."),
         ("guided-assess", "Record an actual assessor's criterion findings."),
@@ -685,7 +704,12 @@ def main(argv: list[str] | None = None) -> int:
         "export", help="Export permitted outcome artifacts and task evidence; publish nothing."
     )
     command.add_argument("--report", type=Path, required=True)
-    command.add_argument("--work-root", type=Path, required=True)
+    command.add_argument("--work-root", type=Path)
+    command.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="Export explicitly permitted condition aggregates without private records.",
+    )
     command.add_argument("--permission", type=Path)
     command.add_argument("--out", type=Path, required=True)
     for name in ("coverage", "reopen"):
@@ -709,6 +733,10 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--study", type=Path, default=None)
     args = parser.parse_args(argv)
     try:
+        if args.command == "workspace":
+            from .workspace import workspace
+
+            return workspace(args.out, open_browser=not args.no_open)
         if args.command == "practice":
             from .practice import practice
 
@@ -776,6 +804,16 @@ def main(argv: list[str] | None = None) -> int:
                 f"Fixture-only demonstration saved to {args.out}; no human measurements or model runs."
             )
         elif args.command == "record":
+            if all(
+                value is None
+                for value in (args.resume, args.study, args.case, args.condition, args.plan)
+            ):
+                if args.confirmed_plan:
+                    raise ValueError("A reviewed plan is required for a confirmed-plan launch.")
+                from .planning import plan
+
+                print("Prepare and review the task, format and people before recording.")
+                return plan(args.out.parent / "pilot-plans", open_browser=not args.no_open)
             from .record import record
 
             return record(
@@ -786,6 +824,7 @@ def main(argv: list[str] | None = None) -> int:
                 case_id=args.case,
                 condition_id=args.condition,
                 plan=args.plan,
+                confirmed_plan=args.confirmed_plan,
             )
         elif args.command == "prepare":
             work_plan = read_json(args.work_plan) if args.work_plan is not None else {}
@@ -876,7 +915,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "export":
             replay_report(args.report)
             print(
-                _encoded(export_evidence(args.report, args.work_root, args.permission, args.out)),
+                _encoded(
+                    export_evidence(
+                        args.report,
+                        args.work_root,
+                        args.permission,
+                        args.out,
+                        summary_only=args.summary_only,
+                    )
+                ),
                 end="",
             )
         elif args.command in {"coverage", "reopen"}:

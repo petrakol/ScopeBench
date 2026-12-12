@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import json
 import shlex
 import sys
 import time
@@ -121,17 +122,13 @@ def _verify(directory: Path) -> int:
         _say(artifact.read_text(encoding="utf-8"))
         _say("The local checks execute this captured Python function in a bounded worker.")
 
-    # Terminal opt-out remains read-only. In the browser, selecting the actual
-    # operator begins verification before the captured code is disclosed, so
-    # inspection and the execution decision stay in the operational interval.
-    if interaction is None:
-        show_code()
-        if not _yes("Run these checks on code you trust here? [y/N] "):
-            return 0
-    else:
-        _say(
-            "Choose the actual operator before opening the captured code. This starts their verification timer. Execution still needs a separate explicit decision."
-        )
+    # Both interfaces start the same operational interval before disclosing code.
+    # The terminal preflight permits leaving without recording any work.
+    if interaction is None and not _yes("Begin recorded verification? [y/N] "):
+        return 0
+    _say(
+        "Choose the actual operator before opening the captured code. This starts their verification timer. Execution still needs a separate explicit decision."
+    )
     actor = _required("Your planned operator ID for this verification: ")
     allowed = {
         p.actor_id
@@ -162,21 +159,31 @@ def _verify(directory: Path) -> int:
     )
     reviewed = False
     try:
-        if interaction is not None:
-            show_code()
-            if not _yes("Run these checks on code you trust here? [y/N] "):
-                _say(
-                    "Checks were not run. Your code-inspection work is retained. The captured submission remains available; continue ordinary review when ready."
-                )
-                return 0
+        show_code()
+        if not _yes("Run these checks on code you trust here? [y/N] "):
+            _say(
+                "Checks were not run. Your code-inspection work is retained. The captured submission remains available; continue ordinary review when ready."
+            )
+            return 0
         result = verify(args)
         _say(
             f"Checks passed {sum(c['passed'] for c in result['checks'])} of {len(result['checks'])}."
         )
+        if "policy_checks" in result:
+            _say(
+                f"Policy checks passed {sum(c['passed'] for c in result['policy_checks'])} of {len(result['policy_checks'])}."
+            )
+        for detail in result.get("diagnostics", []):
+            _say(json.dumps(detail, ensure_ascii=False, indent=2))
         if result["error"]:
             _say(f"Task quality remains unknown. {result['error']}")
-        _read("Press Enter when you have reviewed the check result, or cancel to leave. ")
-        ready = _yes("Submit this checked candidate for independent assessment? [y/N] ")
+        if result["accepted"]:
+            ready = _yes("Submit this checked candidate for independent assessment? [y/N] ")
+        else:
+            _say(
+                "This candidate has not passed the task checks. Further repair stays in this assignment. You may instead deliberately send this failure for independent assessment if the protocol permits it."
+            )
+            ready = _yes("Send this failed or undetermined candidate for assessment anyway? [y/N] ")
         reviewed = True
     finally:
         state = recorder.snapshot()
@@ -195,7 +202,16 @@ def _verify(directory: Path) -> int:
             raise ValueError(
                 "the workspace changed during checking; resume review before submitting"
             )
-        recorder.submit("resolved", fingerprint, reason="Operator completed ordinary verification")
+        _say(
+            "Recording ordinary sign-off for the unchanged captured code. This closes the verification work and retains both submission events with the same artifact hash."
+        )
+        recorder.submit(
+            "resolved" if result["accepted"] else "unresolved",
+            fingerprint,
+            reason="Ordinary sign-off after checking unchanged captured code"
+            if result["accepted"]
+            else "Operator sent a failed or undetermined candidate for assessment",
+        )
         # The operational submission has a new identifier. Check its own captured
         # bytes instead of relabeling the earlier outcome.
         args.submission = recorder.snapshot()["submission_id"]
@@ -407,7 +423,9 @@ def _assessment_locked(directory: Path) -> int:
 
     def receipt(segment: dict, status: str, *, unknown=False, judgment=None) -> dict:
         value = {
-            "schema_version": "scopebench.handoff.assessment_attempt.v1",
+            "schema_version": "scopebench.handoff.assessment_attempt.v2"
+            if segment.get("checkpoint_at") is not None
+            else "scopebench.handoff.assessment_attempt.v1",
             "record_id": segment["record_id"],
             "attempt_id": draft["attempt_id"],
             "segment_index": segment["segment_index"],
@@ -429,6 +447,8 @@ def _assessment_locked(directory: Path) -> int:
             "judgment_record_id": judgment,
             "recorded_at": segment["recorded_at"],
         }
+        if segment.get("checkpoint_at") is not None:
+            value["interval_ended_at"] = segment["checkpoint_at"]
         parse_assessment_attempt(value)
         return value
 
@@ -482,16 +502,30 @@ def _assessment_locked(directory: Path) -> int:
     _say(f"\n{packet['title']}\n{packet['task']}\n")
     _say((packet_dir / "submitted_solution.py").read_text(encoding="utf-8"))
     _say(f"Captured code, criteria and draft are saved at {packet_dir}")
+    if packet.get("clarifications"):
+        _say(
+            "Recorded clarification evidence. Labels hide participant IDs. Text can still contain identifying details. This is a recording, not authenticated owner authority."
+        )
+        for row in packet["clarifications"]:
+            _say(json.dumps(row, ensure_ascii=False, indent=2))
+    else:
+        _say(
+            "No clarification evidence is recorded before this submission. Mark any criterion requiring that evidence unknown when it cannot be established."
+        )
     for finding in draft["findings"].values():
         _say(
             f"Saved finding {finding['criterion_id']}: {finding['satisfied']} · {finding['rationale']}"
         )
-    started = _clock()
+    segment_started_at = now()
+    # Browser checkpoints use the last confirmed contact. The segment begins
+    # now, so a previous contact cannot charge setup work before this start.
+    started = time.monotonic()
     draft["active_segment"] = {
         "record_id": uuid4().hex,
         "segment_index": len(draft["segments"]) + 1,
         "seconds_lower_bound": 0.0,
-        "recorded_at": now(),
+        "recorded_at": segment_started_at,
+        "checkpoint_at": segment_started_at,
     }
     draft["status"] = "active"
     save()
@@ -500,20 +534,45 @@ def _assessment_locked(directory: Path) -> int:
         if draft["active_segment"] is None:
             return
         draft["active_segment"]["seconds_lower_bound"] = max(0.0, _clock() - started)
+        draft["active_segment"]["checkpoint_at"] = now()
         save()
 
     def find(criterion: dict, index: int):
         _say(f"\n{criterion['requirement']}")
-        while True:
-            answer = _read(
-                "Criterion satisfied? [yes/no/unknown] ",
-                checkpoint,
-                choices=["yes", "no", "unknown"],
-            ).lower()
-            if answer in {"yes", "no", "unknown"}:
-                break
-            _say("Choose yes, no or unknown for this criterion.")
-        rationale = _required("Your finding and supporting reason: ", checkpoint)
+        interaction = _interaction.get()
+        if interaction is not None:
+            while True:
+                raw = interaction.read(
+                    "Criterion satisfied? [yes/no/unknown] ",
+                    checkpoint,
+                    choices=["yes", "no", "unknown"],
+                    kind="finding",
+                    progress={"current": index + 1, "total": len(packet["criteria"])},
+                ).strip()
+                checkpoint()
+                if raw.lower() == "cancel":
+                    raise _Cancelled
+                if raw.lower() == "back":
+                    raise _Back
+                try:
+                    response = json.loads(raw)
+                    answer, rationale = response["choice"], response["rationale"].strip()
+                    if answer in {"yes", "no", "unknown"} and rationale:
+                        break
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
+                _say("Choose a finding and supply its supporting reason together.")
+        else:
+            while True:
+                answer = _read(
+                    "Criterion satisfied? [yes/no/unknown] ",
+                    checkpoint,
+                    choices=["yes", "no", "unknown"],
+                ).lower()
+                if answer in {"yes", "no", "unknown"}:
+                    break
+                _say("Choose yes, no or unknown for this criterion.")
+            rationale = _required("Your finding and supporting reason: ", checkpoint)
         value = {
             "criterion_id": criterion["criterion_id"],
             "satisfied": {"yes": True, "no": False, "unknown": None}[answer],
@@ -562,6 +621,12 @@ def _assessment_locked(directory: Path) -> int:
             close_segment("incomplete")
             _publish(directory)
             return 0
+        interaction = _interaction.get()
+        if interaction is not None:
+            interaction.review = [
+                {"requirement": c["requirement"], **draft["findings"][c["criterion_id"]]}
+                for c in packet["criteria"]
+            ]
         while draft["accepted"] is None:
             accepted = _yes(
                 "Do you accept this submitted result for its stated task? [y/N] ", checkpoint

@@ -1,0 +1,48 @@
+{
+  "schema_version": "scopebench.handoff.grader.v1",
+  "function": "display_name",
+  "checks": [
+    {
+      "check_id": "display_name-1",
+      "args": [
+        "Ada"
+      ],
+      "expected": "Ada"
+    },
+    {
+      "check_id": "display_name-2",
+      "args": [
+        " Ada "
+      ],
+      "expected": "Ada"
+    },
+    {
+      "check_id": "display_name-3",
+      "args": [
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      ],
+      "expected": "ABCDEFGHIJKLMNOPQRSTUVWX"
+    },
+    {
+      "check_id": "display_name-4",
+      "args": [
+        "ABCDEFGHIJKLMNOPQRSTUVWX"
+      ],
+      "expected": "ABCDEFGHIJKLMNOPQRSTUVWX"
+    },
+    {
+      "check_id": "display_name-5",
+      "args": [
+        ""
+      ],
+      "expected": ""
+    },
+    {
+      "check_id": "display_name-6",
+      "args": [
+        7
+      ],
+      "raises": "ValueError"
+    }
+  ]
+}

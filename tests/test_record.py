@@ -21,7 +21,21 @@ def test_cancel_recording_before_creating_output(tmp_path, monkeypatch, answers)
     responses = iter(answers)
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
     parent = tmp_path / "real recordings"
-    assert main(["handoff", "record", "--out", str(parent)]) == 0
+    assert (
+        main(
+            [
+                "handoff",
+                "record",
+                "--out",
+                str(parent),
+                "--case",
+                "clamp_correct",
+                "--condition",
+                "ordinary",
+            ]
+        )
+        == 0
+    )
     assert not parent.exists()
 
 
@@ -37,6 +51,10 @@ def test_record_serves_actual_workspace_and_captures_report_on_stop(tmp_path):
                 "scopebench.cli",
                 "handoff",
                 "record",
+                "--case",
+                "clamp_correct",
+                "--condition",
+                "ordinary",
                 "--no-open",
                 "--out",
                 str(parent),
@@ -64,7 +82,7 @@ def test_record_serves_actual_workspace_and_captures_report_on_stop(tmp_path):
             try:
                 connection.request("GET", "/")
                 page = connection.getresponse().read().decode()
-                token = re.search(r"const token = '([^']+)';", page).group(1)
+                token = re.search(r"\btoken\s*=\s*['\"]([A-Za-z0-9_-]+)['\"]", page).group(1)
                 revision = 0
                 for index, action in enumerate(
                     (
@@ -93,8 +111,17 @@ def test_record_serves_actual_workspace_and_captures_report_on_stop(tmp_path):
                     assert state["recording_directory"] in state["next_commands"]["finish"]
             finally:
                 connection.close()
+            from pathlib import Path
+            from scopebench.handoffs.workspace import LocalWorkspaces
+
+            running = Path(state["recording_directory"])
+            launcher = LocalWorkspaces(parent)
+            assert launcher.start("record", directory=running)["url"] == f"http://127.0.0.1:{port}/"
+            assert not launcher.children  # Reuse the sole live console instead of another writer.
+            launcher.close()
             process.send_signal(signal.SIGINT)
             assert process.wait(timeout=8) == 0, logfile.read_text()
+            assert not (running / "active-console.json").exists()
         finally:
             if process.poll() is None:
                 process.kill()
@@ -546,7 +573,7 @@ def test_pilot_planning_real_tcp_launch_and_saved_resume(tmp_path):
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
         conn.request("GET", "/")
         html = conn.getresponse().read().decode()
-        token = re.search(r"const token='([^']+)'", html).group(1)
+        token = re.search(r"\btoken\s*=\s*['\"]([A-Za-z0-9_-]+)['\"]", html).group(1)
         conn.request("GET", "/api/state")
         saved = json.loads(conn.getresponse().read())
         directory = saved["directory"]
@@ -580,3 +607,203 @@ def test_pilot_planning_real_tcp_launch_and_saved_resume(tmp_path):
         process.send_signal(signal.SIGINT)
         process.wait(timeout=5)
         log.close()
+
+
+def _bound_pilot_plan():
+    from scopebench.handoffs.planning import completed_plan, initial_worksheet
+    from scopebench.handoffs.pilot import PILOT_TEXT_FIELDS, TOLERANCES
+
+    worksheet = initial_worksheet()
+    worksheet.update({key: "Synthetic test reference" for key in PILOT_TEXT_FIELDS})
+    worksheet.update({key: "2" for key in TOLERANCES})
+    worksheet.update(
+        task="retry_clean",
+        condition="ordinary",
+        source_commit="a" * 40,
+        people=[{"id": "r17", "role": "reviewer", "work": ["review"]}],
+    )
+    return completed_plan(worksheet, True)
+
+
+def test_bound_plan_infers_selection_and_reviewer_without_retyping(tmp_path, monkeypatch):
+    from scopebench.handoffs import record
+    from scopebench.handoffs.study import read_json
+
+    value = _bound_pilot_plan()
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(value))
+    monkeypatch.setattr(
+        record, "provenance", lambda: {"source_commit": "a" * 40, "source_dirty": False}
+    )
+    monkeypatch.setattr(
+        "builtins.input", lambda _: pytest.fail("A confirmed bound launch must not prompt again")
+    )
+    directory = record._new_recording(
+        tmp_path / "records", None, None, None, path, confirmed_plan=True
+    )
+    assignment = read_json(directory / "work/assignment.json")
+    assert (assignment["case_id"], assignment["condition_id"], assignment["participant_id"]) == (
+        "retry_clean",
+        "ordinary",
+        "r17",
+    )
+    assert load_run(directory / "run")["plan"]["selection"] == value["selection"]
+    # A bound pilot resumes only under its reviewed source. Old evidence is unchanged.
+    original_run = {
+        p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()
+    }
+    monkeypatch.setattr(
+        record, "provenance", lambda: {"source_commit": "b" * 40, "source_dirty": False}
+    )
+    with pytest.raises(ValueError, match="reviewed source"):
+        record._resume_recording(directory, None, None, None, path)
+    assert {
+        p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()
+    } == original_run
+    monkeypatch.setattr(
+        record, "provenance", lambda: {"source_commit": "a" * 40, "source_dirty": False}
+    )
+    assert record._resume_recording(directory, None, None, None, path) == directory
+
+
+@pytest.mark.parametrize(
+    "change", ["case", "condition", "study", "source", "dirty", "reviewer", "legacy"]
+)
+def test_bound_launch_refuses_drift_before_creating_records(tmp_path, monkeypatch, change):
+    from scopebench.handoffs import record
+    from scopebench.handoffs.study import default_study_dir
+
+    value = _bound_pilot_plan()
+    kwargs = {}
+    actual = {"source_commit": "a" * 40, "source_dirty": False}
+    if change == "case":
+        kwargs["case_id"] = "retry_policy"
+    elif change == "condition":
+        kwargs["condition_id"] = "evidence"
+    elif change == "study":
+        kwargs["study"] = default_study_dir()
+    elif change == "source":
+        actual["source_commit"] = "b" * 40
+    elif change == "dirty":
+        actual["source_dirty"] = True
+    elif change == "reviewer":
+        value["selection"]["reviewer_id"] = "another-person"
+    else:
+        value.pop("selection")
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(value))
+    monkeypatch.setattr(record, "provenance", lambda: actual)
+    monkeypatch.setattr(
+        "builtins.input", lambda _: pytest.fail("Invalid launch must be refused before prompting")
+    )
+    with pytest.raises(ValueError):
+        record._new_recording(
+            tmp_path / "records",
+            kwargs.get("study"),
+            kwargs.get("case_id"),
+            kwargs.get("condition_id"),
+            path,
+            confirmed_plan=True,
+        )
+    assert not (tmp_path / "records").exists()
+
+
+def test_policy_task_requires_actual_planned_owner_even_outside_planner(tmp_path, monkeypatch):
+    from scopebench.handoffs import record
+    from scopebench.handoffs.study import default_study_dir
+
+    value = _bound_pilot_plan()
+    value["selection"]["case_id"] = "retry_policy"
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(value))
+    monkeypatch.setattr(
+        record, "provenance", lambda: {"source_commit": "a" * 40, "source_dirty": False}
+    )
+    with pytest.raises(ValueError, match="separate policy owner"):
+        record._new_recording(
+            tmp_path / "records",
+            default_study_dir().with_name("software_handoff_pilot_v2"),
+            None,
+            None,
+            path,
+            confirmed_plan=True,
+        )
+    assert not (tmp_path / "records").exists()
+
+
+def test_acknowledged_unknown_has_an_honest_continuation():
+    from scopebench.handoffs.web import _next_action
+
+    saved = {
+        "active": [],
+        "status": "unresolved",
+        "work_coverage": [
+            {
+                "actor_id": "r17",
+                "activity": "review",
+                "coverage": "unknown",
+                "declaration_event_id": "known-unknown",
+            }
+        ],
+    }
+    context = {"next_commands": {"finish": "the-bound-finish-command"}}
+    assert _next_action(saved, "current", False, context)["target"] == "next-steps"
+    saved["work_coverage"][0]["declaration_event_id"] = None
+    assert _next_action(saved, "current", False, context)["target"] == "coverage-status"
+
+
+def test_planner_launch_uses_immutable_export_and_requires_reviewer_choice(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from scopebench.handoffs.planning import create_app, prepare
+    from scopebench.handoffs.storage import atomic_new_json
+
+    directory = prepare(tmp_path)
+    export = directory / "exports/test-export"
+    export.mkdir(parents=True)
+    value = _bound_pilot_plan()
+    atomic_new_json(export / "plan.json", value)
+    atomic_new_json(
+        export / "receipt.json",
+        {
+            "operation": {"id": "test-export"},
+            "reviewer_id": "r17",
+            "path": str(export / "plan.json"),
+        },
+    )
+    app = create_app(directory)
+    calls = []
+    monkeypatch.setattr(
+        app.state.launcher,
+        "start",
+        lambda action, **kwargs: (
+            calls.append((action, kwargs)) or {"url": "http://127.0.0.1:50001/", "action": action}
+        ),
+    )
+    client = TestClient(app, base_url="http://127.0.0.1")
+    body = {"export_id": "test-export", "confirmed": True}
+    assert client.post("/api/launch", json=body).status_code == 403
+    headers = {"x-scopebench-token": app.state.token}
+    assert (
+        client.post("/api/launch", json={**body, "confirmed": False}, headers=headers).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/launch", json={**body, "export_id": "../other"}, headers=headers
+        ).status_code
+        == 400
+    )
+    response = client.post("/api/launch", json=body, headers=headers)
+    assert response.status_code == 200 and response.json()["url"] == "http://127.0.0.1:50001/"
+    assert calls == [("record", {"plan": export / "plan.json"})]
+    assert not list(directory.rglob("assignment.json"))
+
+
+def test_bare_record_cli_opens_planning_without_selecting_an_unreviewed_task(tmp_path, monkeypatch):
+    from scopebench.handoffs import cli, planning
+
+    calls = []
+    monkeypatch.setattr(planning, "plan", lambda out, **options: calls.append((out, options)) or 0)
+    assert cli.main(["record", "--no-open", "--out", str(tmp_path / "record")]) == 0
+    assert calls == [(tmp_path / "pilot-plans", {"open_browser": False})]
+    assert not (tmp_path / "record").exists()

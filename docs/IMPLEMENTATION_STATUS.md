@@ -1,5 +1,27 @@
 # Implementation status
 
+## Current delivery · 0.10.0
+
+The [12 December audit register](AUDIT_2026-12-12.md) accounts for all 170
+findings. It records 130 implemented changes, 31 requirements for human evidence,
+seven retained study boundaries, one pending native-platform acceptance and one
+pending public release. These categories describe different kinds of evidence.
+They do not imply that a human study has been completed.
+
+The [current journey](UX_DELIVERY.md) connects the guided example, unrelated
+practice, bound plan, recorder editor, verification, assessment and independent
+observer worksheet. Known per-person discrepancies remain visible under unknown
+team coverage. Verification v3 adds policy checks without changing historical
+study bytes or assigning new evidence to old records.
+
+[Manual verification](verification_0.10.0.md) records 579 passing Python 3.11 tests,
+578 passing Python 3.10 tests plus an expected skip, installed package acceptance,
+dependency audits and actual native Linux WebKit journeys. The complete maintained
+Chromium runner, native Mac and assistive-technology checks remain outstanding.
+Paid model collection and actual independent reviewers remain pending.
+
+## Historical 10 December audit
+
 Disposition of the 94 actions from the 10 December 2026 repository audit.
 Software acceptance is separate from measurement validity, a completed human
 study, authenticated identity and actual outside reproduction. Paid model

@@ -202,7 +202,7 @@ def test_first_run_installs_without_python_and_preserves_existing_work(checkout)
         str(checkout.root),
         "scopebench",
         "handoff",
-        "quickstart",
+        "workspace",
         "--no-open",
         "--out",
         "demo reports",
@@ -531,3 +531,27 @@ def test_practice_defaults_to_browser_and_terminal_is_explicit(checkout):
     ]
     assert "Starting your terminal review" in terminal.stdout
     checkout.assert_clean()
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_warm_workspace_is_quiet_but_setup_errors_are_visible(checkout, failed):
+    tool = checkout.root / ".scopebench-tools/uv-0.13.13/uv"
+    tool.parent.mkdir(parents=True)
+    checkout.write_uv(tool)
+    runtime = checkout.root / ".scopebench-tools/runtime/bin/python"
+    runtime.parent.mkdir(parents=True)
+    checkout.write(runtime, "#!/bin/sh\nexit 0\n")
+    if failed:
+        checkout.env["TEST_UV_FAIL"] = "sync"
+    result = checkout.run("--no-open")
+    assert "[1/3]" not in result.stdout
+    if failed:
+        assert result.returncode == 1
+        assert "fixture setup failure" in result.stderr
+        assert "locked runtime could not be prepared" in result.stderr
+        assert all(row["args"][0] != "run" for row in checkout.commands())
+    else:
+        assert result.returncode == 0
+        assert "Opening ScopeBench" in result.stdout
+        assert result.stderr == ""
+    assert not list((checkout.root / ".scopebench-tools").glob(".setup.*"))

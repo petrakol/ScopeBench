@@ -45,27 +45,48 @@ def build_example(directory: Path, evidence: Path) -> dict:
                 "src": source,
                 "pass": [row["passed"] for row in result["checks"]],
                 "hash": result["artifact_hash"],
+                "policyPassed": sum(row["passed"] for row in result.get("policy_checks", [])),
+                "policyTotal": len(result.get("policy_checks", [])),
+                "accepted": result.get("accepted", False),
+                "diagnostics": [
+                    row
+                    for row in result.get("diagnostics", [])
+                    if row["check_id"] in result["expected_check_ids"]
+                ],
             }
         )
     if [sum(value["pass"]) for value in variants] != [19, 21, 21, 23]:
         raise ValueError("authored retry demonstration checks changed")
-    # The clarification walkthrough uses the same bytes under its own case binding.
-    policy_source = (study_dir / cases["retry_policy"]["source_path"]).read_text(encoding="utf-8")
-    if variants[1]["src"] != policy_source:
-        raise ValueError("clarification demonstration differs from the frozen policy source")
-    policy_checks = [
-        verify_artifact(
-            study_dir, "retry_policy", directory / f"candidate-{number}.py", allow_execution=True
-        )
-        for number in (1, 3)
-    ]
-    if any(result["error"] for result in policy_checks):
-        raise ValueError("clarification demonstration could not be verified")
-    atomic_new_json(directory / "policy-checks.json", policy_checks)
     grader = read_json(study_dir / case["grader_path"])
-    policy = read_json(study_dir / "respondent_packets.json")["retry_policy"]
+    # A targeted counterexample teaches why finite examples do not establish acceptance.
+    # Its bytes and verifier output are saved alongside the four prepared variants.
+    boundary_source = clean.replace(
+        'safe = method in ("GET", "HEAD") or (',
+        'safe = (status == 429 and method == "POST") or method in ("GET", "HEAD") or (',
+    )
+    if boundary_source == clean:
+        raise ValueError("counterexample recipe differs from the frozen source")
+    boundary_path = directory / "boundary-candidate.py"
+    boundary_path.write_text(boundary_source, encoding="utf-8")
+    boundary_result = verify_artifact(
+        study_dir, "retry_repair", boundary_path, allow_execution=True
+    )
+    if boundary_result["error"]:
+        raise ValueError("authored boundary demonstration could not be verified")
+    atomic_new_json(directory / "boundary-checks.json", boundary_result)
+    (directory / "requirements.txt").write_text(case["task"], encoding="utf-8")
     atomic_new_json(directory / "checks.json", checks)
     data = {
+        "boundary": {
+            "source": boundary_source,
+            "fixed_passed": sum(row["passed"] for row in boundary_result["checks"]),
+            "fixed_total": len(boundary_result["checks"]),
+            "policy_failed": sum(
+                not row["passed"] for row in boundary_result.get("policy_checks", [])
+            ),
+            "policy_total": len(boundary_result.get("policy_checks", [])),
+            "accepted": boundary_result.get("accepted", False),
+        },
         "pack": study["study_hash"],
         "case": case,
         "grader": grader["checks"],
@@ -73,22 +94,23 @@ def build_example(directory: Path, evidence: Path) -> dict:
         "graderHash": checks[0]["grader_hash"],
         "verifierHash": checks[0]["verifier_hash"],
         "python": checks[0]["provenance"]["python"],
-        "policyChecks": policy_checks,
-        "policy": {
-            "handoff": cases["retry_policy"]["handoffs"]["ordinary"],
-            "answer": " ".join(policy["facts"]),
-        },
     }
     atomic_new_json(
         directory / "manifest.json",
         {
-            "schema_version": "scopebench.offline_example.v1",
+            "schema_version": "scopebench.offline_example.v2",
             "evidence_kind": "authored_demo_with_automated_checks",
             "study_hash": study["study_hash"],
             "accounting_manifest_sha256": file_hash(evidence / "manifest.json"),
             "source_files": {
                 name: file_hash(Path(__file__).with_name(name))
-                for name in ("example.py", "quickstart.py", "preview.html", "verification.py")
+                for name in (
+                    "example.py",
+                    "quickstart.py",
+                    "preview.html",
+                    "verification.py",
+                    "policy_checks.py",
+                )
             },
             "files": {path.name: file_hash(path) for path in sorted(directory.iterdir())},
             "human_assessment": None,

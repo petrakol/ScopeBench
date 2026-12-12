@@ -18,7 +18,39 @@ from .verification import verify_artifact
 from .web import checkpoint_artifact, submitted_artifact, validated_assignment
 
 REVIEWER = "local-reviewer"
-CASE = "retry_cap"
+CASE = "retry_cap"  # Historical v2 sessions retain the original retry exercise.
+DEFAULT_CASE = "display_name"
+
+
+def _practice_study_dir(case_id: str) -> Path | None:
+    if case_id == CASE:
+        return None
+    if case_id != "display_name":
+        raise ValueError("unsupported personal exercise")
+    from .study import default_study_dir
+
+    return default_study_dir().parent / "personal_practice_v3"
+
+
+def _selection_key(details: dict) -> str:
+    return "selected_limit" if "selected_limit" in details else "selected_cap_seconds"
+
+
+def _maximum(details: dict) -> int | None:
+    value = details[_selection_key(details)]
+    if value is None:
+        return None
+    if type(value) is not int:
+        raise ValueError("saved practice maximum must be a whole number or unknown")
+    return value
+
+
+def _limit_text(value: int, details: dict) -> str:
+    return (
+        f"{value} character" + ("" if value == 1 else "s")
+        if "selected_limit" in details
+        else _seconds(value)
+    )
 
 
 class PracticeConflict(ValueError):
@@ -37,9 +69,10 @@ def _resume_command(run: Path) -> str:
 
 def _policy_maximum(details: dict) -> int | None:
     match = re.fullmatch(
-        r"The selected maximum delay is ([0-9]+) seconds\.", details["policy_lookup"] or ""
+        r"The selected maximum (?:delay is ([0-9]+) seconds|length is ([0-9]+) characters)\.",
+        details["policy_lookup"] or "",
     )
-    return int(match[1]) if match else None
+    return int(match[1] or match[2]) if match else None
 
 
 def _seconds(value: int) -> str:
@@ -47,6 +80,11 @@ def _seconds(value: int) -> str:
 
 
 def _candidate(source: str, maximum: int) -> str:
+    if source.startswith("def display_name("):
+        original_line = "    return name.strip()\n"
+        if not source.endswith(original_line):
+            raise ValueError("the practice edit no longer matches the original name function")
+        return source.removesuffix(original_line) + f"    return name.strip()[:{maximum}]\n"
     expression = "2 ** (attempt - 1)"
     original_line = f"    return {expression}\n"
     if not source.endswith(original_line):
@@ -88,6 +126,14 @@ def _history_signature(run: Path) -> tuple:
 
 def _choice(source: str, original: str) -> tuple[int | None, str]:
     """Describe only choices proven by the retained captured bytes."""
+    if original.startswith("def display_name("):
+        if source == original:
+            return None, "Original code; no name-length maximum"
+        match = re.search(r"    return name\.strip\(\)\[:([0-9]+)\]\n\Z", source)
+        if match and source == _candidate(original, int(match[1])):
+            maximum = int(match[1])
+            return maximum, f"Maximum {maximum} character" + ("" if maximum == 1 else "s")
+        return None, "Custom captured code; maximum not inferred"
     if source == original:
         return None, "Original code; no maximum"
     match = re.search(r"    return min\(2 \*\* \(attempt - 1\), ([0-9]+)\)\n\Z", source)
@@ -118,7 +164,7 @@ def _load_practice(run: Path) -> tuple[dict, dict, int]:
     if (
         not isinstance(identity, dict)
         or set(identity) != {"schema_version", "practice_id", "purpose"}
-        or identity["schema_version"] != "scopebench.practice.v2"
+        or identity["schema_version"] not in {"scopebench.practice.v2", "scopebench.practice.v3"}
         or identity["purpose"] != "personal_practice"
         or not isinstance(identity["practice_id"], str)
         or not identity["practice_id"]
@@ -145,7 +191,8 @@ def _load_practice(run: Path) -> tuple[dict, dict, int]:
                 "details",
                 "checks",
             }
-            or state["schema_version"] != "scopebench.practice.checkpoint.v2"
+            or state["schema_version"]
+            != identity["schema_version"].replace("practice.v", "practice.checkpoint.v")
             or state["practice_id"] != identity["practice_id"]
             or state["previous_sha256"] != previous
         ):
@@ -157,12 +204,18 @@ def _load_practice(run: Path) -> tuple[dict, dict, int]:
         not isinstance(state["draft"], str)
         or len(state["draft"].encode("utf-8")) > 65536
         or not isinstance(state["details"], dict)
-        or set(state["details"]) != {"policy_lookup", "selected_cap_seconds"}
+        or set(state["details"])
+        != {
+            "policy_lookup",
+            "selected_limit"
+            if identity["schema_version"].endswith("v3")
+            else "selected_cap_seconds",
+        }
         or not isinstance(state["checks"], list)
     ):
         raise ValueError("invalid saved practice draft or details")
     details = state["details"]
-    maximum = details["selected_cap_seconds"]
+    maximum = _maximum(details)
     if details["policy_lookup"] is not None and not isinstance(details["policy_lookup"], str):
         raise ValueError("saved practice policy must be text or unknown")
     if maximum is not None and (type(maximum) is not int or not 1 <= maximum <= 999999999):
@@ -207,10 +260,13 @@ def _restore(work: Path, run: Path, context: dict) -> tuple[dict, dict, Recorder
     (work / "workspace/solution.py").write_text(context["draft"], encoding="utf-8")
     atomic_new_json(work / "session.json", context["session"])
     assignment, packet = validated_assignment(work / "assignment.json")
-    if assignment["case_id"] != CASE or assignment["participant_id"] != REVIEWER:
+    expected_case = "display_name" if context["schema_version"].endswith("v3") else CASE
+    if assignment["case_id"] != expected_case or assignment["participant_id"] != REVIEWER:
         raise ValueError("saved practice is bound to another exercise")
     recorder = Recorder(work / "session.json", assignment)
-    facts = respondent_view(load_study(Path(assignment["study_dir"])), CASE)["facts"]
+    facts = respondent_view(load_study(Path(assignment["study_dir"])), assignment["case_id"])[
+        "facts"
+    ]
     if context["details"]["policy_lookup"] not in {None, facts[0]}:
         raise ValueError("saved practice policy differs from the frozen supplied fact")
     original = run / "original.py"
@@ -268,18 +324,24 @@ def _review(session: "PracticeSession") -> bool:
     path = session.work / session.assignment["artifact_path"]
     if not session.state()["active"]:
         session.dispatch("start")
-    print(
-        "\nA request failed. This code decides how long to wait before trying again. "
-        "The waits double: 1, 2, 4, 8, 16, 32 seconds…\n"
-        "Find the owner's maximum waiting time, update the code if needed, then check your decision."
-    )
+    is_name = session.assignment["case_id"] == "display_name"
+    if is_name:
+        print(
+            "\nA badge needs a readable name. Find the event owner's maximum name length, trim spaces, then shorten only names that exceed that maximum."
+        )
+    else:
+        print(
+            "\nA request failed. This code decides how long to wait before trying again. "
+            "The waits double: 1, 2, 4, 8, 16, 32 seconds…\n"
+            "Find the owner's maximum waiting time, update the code if needed, then check your decision."
+        )
     print(f"\nHandoff: {packet['handoff']}\n\n{path.read_text()}")
     while True:
         policy = _policy_maximum(details)
-        current = details["selected_cap_seconds"]
+        current = _maximum(details)
         print(
-            f"\nPolicy maximum: {_seconds(policy) if policy is not None else 'look it up with P'}. "
-            f"Your code: {_seconds(current) + ' maximum' if current is not None else 'no maximum yet'}."
+            f"\nPolicy maximum: {_limit_text(policy, details) if policy is not None else 'look it up with P'}. "
+            f"Your code: {_limit_text(current, details) + ' maximum' if current is not None else 'no maximum yet'}."
         )
         action = (
             input(
@@ -295,7 +357,9 @@ def _review(session: "PracticeSession") -> bool:
         elif action in {"c", "change", "change maximum"}:
             session.dispatch("begin_edit")
             cap = input(
-                "Maximum waiting time in seconds (Enter to keep it, Q to save and leave): "
+                "Maximum name length in characters (Enter to keep it, Q to save and leave): "
+                if is_name
+                else "Maximum waiting time in seconds (Enter to keep it, Q to save and leave): "
             ).strip()
             if cap.lower() in {"q", "quit"}:
                 session.dispatch("pause")
@@ -306,21 +370,28 @@ def _review(session: "PracticeSession") -> bool:
                     maximum: int | None = requested
                     policy = _policy_maximum(details)
                     if policy is not None and requested != policy:
-                        print(
-                            f"You chose {_seconds(requested)}. The policy you looked up requires "
-                            f"{_seconds(policy)}. Your choice would limit every retry to at most "
-                            f"{_seconds(requested)}."
-                        )
-                        attempt = next(
-                            number
-                            for number in range(1, 9)
-                            if min(2 ** (number - 1), requested) != min(2 ** (number - 1), policy)
-                        )
-                        delay = 2 ** (attempt - 1)
-                        print(
-                            f"For example, attempt {attempt} must wait {_seconds(min(delay, policy))}; "
-                            f"the setting you entered would wait {_seconds(min(delay, requested))}."
-                        )
+                        if is_name:
+                            print(
+                                f"You chose {_limit_text(requested, details)}. The event policy requires {_limit_text(policy, details)}."
+                            )
+                        else:
+                            print(
+                                f"You chose {_seconds(requested)}. The policy you looked up requires "
+                                f"{_seconds(policy)}. Your choice would limit every retry to at most "
+                                f"{_seconds(requested)}."
+                            )
+                        if not is_name:
+                            attempt = next(
+                                number
+                                for number in range(1, 9)
+                                if min(2 ** (number - 1), requested)
+                                != min(2 ** (number - 1), policy)
+                            )
+                            delay = 2 ** (attempt - 1)
+                            print(
+                                f"For example, attempt {attempt} must wait {_seconds(min(delay, policy))}; "
+                                f"the setting you entered would wait {_seconds(min(delay, requested))}."
+                            )
                         while True:
                             decision = (
                                 input(
@@ -347,10 +418,16 @@ def _review(session: "PracticeSession") -> bool:
                             "set_maximum", maximum=maximum, confirm_mismatch=True
                         )
                         print(
-                            f"Updated maximum waiting time to {_seconds(maximum)}.\n\n{state['source']}"
+                            f"Updated maximum to {_limit_text(maximum, details)}.\n\n{state['source']}"
+                            if is_name
+                            else f"Updated maximum waiting time to {_seconds(maximum)}.\n\n{state['source']}"
                         )
                 else:
-                    print("Enter a positive whole number of seconds, such as 30.")
+                    print(
+                        "Enter a positive whole number of characters, such as 24."
+                        if is_name
+                        else "Enter a positive whole number of seconds, such as 30."
+                    )
             if session.state()["active_stage"] == "repair":
                 session.dispatch("end_edit")
         elif action in {"b", "break", "pause"}:
@@ -386,7 +463,7 @@ def _check(
     state = recorder.snapshot()
     result = verify_artifact(
         Path(assignment["study_dir"]),
-        CASE,
+        assignment["case_id"],
         submitted_artifact(work / "assignment.json", assignment, state["submitted_artifact_hash"]),
         allow_execution=True,
         assignment_id=assignment["assignment_id"],
@@ -403,16 +480,24 @@ def _check(
         failed = next((row for row in result["checks"] if not row["passed"]), None)
         if failed:
             study = load_study(Path(assignment["study_dir"]))
-            grader = read_json(study["study_dir"] / case_by_id(study, CASE)["grader_path"])
+            grader = read_json(
+                study["study_dir"] / case_by_id(study, assignment["case_id"])["grader_path"]
+            )
             spec = next(c for c in grader["checks"] if c["check_id"] == failed["check_id"])
             expected = (
                 f"raise {spec['raises']}"
                 if "raises" in spec
+                else f"return {spec['expected']!r}"
+                if assignment["case_id"] == "display_name"
                 else f"return {spec['expected']} seconds"
             )
             attempt = spec["args"][0]
-            example = f"At attempt {attempt}, the code should {expected}."
-            maximum = details["selected_cap_seconds"]
+            example = (
+                f"For name {attempt!r}, the code should {expected}."
+                if assignment["case_id"] == "display_name"
+                else f"At attempt {attempt}, the code should {expected}."
+            )
+            maximum = _maximum(details)
             packet = read_json(work / "participant.json")
             expected_source = (
                 packet["source"] if maximum is None else _candidate(packet["source"], maximum)
@@ -458,10 +543,12 @@ def _receipt(
     )
     seconds = sum(interval["duration_seconds"] for interval in state["intervals"])
     receipt = {
-        "schema_version": "scopebench.practice.v2",
+        "schema_version": "scopebench.practice.v3"
+        if context["assignment"]["case_id"] == "display_name"
+        else "scopebench.practice.v2",
         "purpose": "personal_practice",
         "practice_id": context["practice_id"],
-        "case_id": CASE,
+        "case_id": context["assignment"]["case_id"],
         "study_hash": context["assignment"]["study_hash"],
         "source_hash": context["assignment"]["source_hash"],
         "handoff": context["packet"]["handoff"],
@@ -493,14 +580,18 @@ def _receipt(
     if not emit:
         return target
     attempts = len(state["submissions"])
-    maximum = context["details"]["selected_cap_seconds"]
+    maximum = _maximum(context["details"])
     print(
         f"\n{receipt['decision']}. Task checks: {receipt['fixed_checks']}.\n"
         f"{attempts} submitted attempt{'s' if attempts != 1 else ''}. "
         f"Your recorded review and repair time: {seconds:.1f} seconds."
     )
     if maximum is not None:
-        print(f"Your selected maximum waiting time is {_seconds(maximum)}.")
+        print(
+            f"Your selected maximum name length is {_limit_text(maximum, context['details'])}."
+            if context["assignment"]["case_id"] == "display_name"
+            else f"Your selected maximum waiting time is {_seconds(maximum)}."
+        )
     if context["details"]["policy_lookup"] is not None:
         print("You checked a missing handoff fact against the supplied policy before deciding.")
     if attempts > 1:
@@ -510,10 +601,15 @@ def _receipt(
         f"Personal receipt: {target}"
     )
     if checks and checks["checks"] and all(item["passed"] for item in checks["checks"]):
-        print(
-            "At retry 6, the original code waited 32 seconds. "
-            f"Your captured setting waits {min(32, maximum) if maximum is not None else 32} seconds."
-        )
+        if context["assignment"]["case_id"] == "display_name":
+            print(
+                "A name longer than the badge now fits the selected maximum. Short names remain intact."
+            )
+        else:
+            print(
+                "At retry 6, the original code waited 32 seconds. "
+                f"Your captured setting waits {min(32, maximum) if maximum is not None else 32} seconds."
+            )
         if context["details"]["policy_lookup"] is None:
             print("The examples passed. The policy has not been looked up in this exercise.")
     print(f"Resume this exercise: {_resume_command(run)}")
@@ -528,9 +624,10 @@ def _receipt(
 class PracticeSession:
     """Share the personal exercise operations between terminal and browser controls."""
 
-    def __init__(self, out: Path, resume: Path | None = None):
+    def __init__(self, out: Path, resume: Path | None = None, *, exercise: str | None = None):
         self.out = out
         self.resume = resume
+        self.exercise = exercise or DEFAULT_CASE
         self.finished = False
         self.receipt_path: Path | None = None
         self._temporary: tempfile.TemporaryDirectory | None = None
@@ -554,25 +651,40 @@ class PracticeSession:
                 self.receipt_path = receipts[-1] if receipts else None
             else:
                 self.run = validate_run_parent(self.out) / f"review-{uuid4().hex}"
-                self.assignment = prepare_assignment(None, CASE, "ordinary", REVIEWER, self.work)
+                self.assignment = prepare_assignment(
+                    _practice_study_dir(self.exercise),
+                    self.exercise,
+                    "ordinary",
+                    REVIEWER,
+                    self.work,
+                )
                 self.packet = read_json(self.work / "participant.json")
                 self.recorder = Recorder.create(
                     self.work / "session.json", self.assignment, self.assignment["participants"]
                 )
                 identity = {
-                    "schema_version": "scopebench.practice.v2",
+                    "schema_version": "scopebench.practice.v3"
+                    if self.exercise == "display_name"
+                    else "scopebench.practice.v2",
                     "practice_id": uuid4().hex,
                     "purpose": "personal_practice",
                 }
                 self.context = {
-                    "schema_version": "scopebench.practice.checkpoint.v2",
+                    "schema_version": identity["schema_version"].replace(
+                        "practice.v", "practice.checkpoint.v"
+                    ),
                     "practice_id": identity["practice_id"],
                     "previous_sha256": None,
                     "assignment": self.assignment,
                     "packet": self.packet,
                     "session": read_json(self.work / "session.json"),
                     "draft": self.packet["source"],
-                    "details": {"policy_lookup": None, "selected_cap_seconds": None},
+                    "details": {
+                        "policy_lookup": None,
+                        "selected_limit"
+                        if self.exercise == "display_name"
+                        else "selected_cap_seconds": None,
+                    },
                     "checks": [],
                 }
 
@@ -680,7 +792,9 @@ class PracticeSession:
         specs = {}
         if any(result["checks"] for result in checks.values()):
             study = load_study(Path(self.assignment["study_dir"]))
-            grader = read_json(study["study_dir"] / case_by_id(study, CASE)["grader_path"])
+            grader = read_json(
+                study["study_dir"] / case_by_id(study, self.assignment["case_id"])["grader_path"]
+            )
             specs = {item["check_id"]: item for item in grader["checks"]}
         attempts = []
         for item in recorded["submissions"]:
@@ -696,12 +810,16 @@ class PracticeSession:
                 expected = (
                     f"raise {spec['raises']}"
                     if "raises" in spec
+                    else f"return {spec['expected']!r}"
+                    if self.assignment["case_id"] == "display_name"
                     else f"return {_seconds(spec['expected'])}"
                 )
                 check_details.append(
                     {
                         **check,
-                        "description": f"At attempt {spec['args'][0]}, {expected}.",
+                        "description": f"For name {spec['args'][0]!r}, {expected}."
+                        if self.assignment["case_id"] == "display_name"
+                        else f"At attempt {spec['args'][0]}, {expected}.",
                     }
                 )
             status = (
@@ -748,7 +866,11 @@ class PracticeSession:
         seconds = sum(by_stage.values())
         last_attempt = attempts[-1] if attempts else None
         wait_example = None
-        if last_attempt and not last_attempt["choice_summary"].startswith("Custom"):
+        if (
+            self.assignment["case_id"] != "display_name"
+            and last_attempt
+            and not last_attempt["choice_summary"].startswith("Custom")
+        ):
             captured_maximum = last_attempt["selected_maximum"]
             wait_example = {
                 "attempt": 6,
@@ -766,7 +888,33 @@ class PracticeSession:
             "policy_maximum": _policy_maximum(details),
             "policy_fact": details["policy_lookup"],
             "captured_wait_example": wait_example,
-            "selected_maximum": details["selected_cap_seconds"],
+            "selected_maximum": _maximum(details),
+            "task_kind": self.assignment["case_id"],
+            "limit_unit": "characters"
+            if self.assignment["case_id"] == "display_name"
+            else "seconds",
+            "limit_label": "Maximum name length"
+            if self.assignment["case_id"] == "display_name"
+            else "Maximum waiting time",
+            "intro_text": "Fit a name on a badge"
+            if self.assignment["case_id"] == "display_name"
+            else "How long should the retry wait?",
+            "task_explanation": "Trim spaces, then shorten a name only when it exceeds the maximum selected by the event owner."
+            if self.assignment["case_id"] == "display_name"
+            else "Keep the waits doubling until they reach the maximum selected by the owner.",
+            "example_input": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            if self.assignment["case_id"] == "display_name"
+            else None,
+            "captured_example": {
+                "original": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                "captured": "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[: last_attempt["selected_maximum"]]
+                if last_attempt["selected_maximum"] is not None
+                else "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+            }
+            if self.assignment["case_id"] == "display_name"
+            and last_attempt
+            and not last_attempt["choice_summary"].startswith("Custom")
+            else None,
             "source": (self.work / "workspace/solution.py").read_text(encoding="utf-8"),
             "original_source": self.packet["source"],
             "task": self.packet["task"],
@@ -852,7 +1000,9 @@ class PracticeSession:
             self._save()
         elif action == "lookup":
             self._require_work()
-            facts = respondent_view(load_study(Path(self.assignment["study_dir"])), CASE)["facts"]
+            facts = respondent_view(
+                load_study(Path(self.assignment["study_dir"])), self.assignment["case_id"]
+            )["facts"]
             self._mutation_started = True
             self.context["details"]["policy_lookup"] = facts[0]
             self._save()
@@ -860,7 +1010,11 @@ class PracticeSession:
             self._require_work()
             maximum = values.get("maximum")
             if type(maximum) is not int or not 1 <= maximum <= 999999999:
-                raise ValueError("enter a positive whole number of seconds")
+                raise ValueError(
+                    "enter a positive whole number of characters"
+                    if self.assignment["case_id"] == "display_name"
+                    else "enter a positive whole number of seconds"
+                )
             policy = _policy_maximum(self.context["details"])
             if (
                 policy is not None
@@ -875,7 +1029,7 @@ class PracticeSession:
             (self.work / "workspace/solution.py").write_text(
                 _candidate(self.packet["source"], maximum), encoding="utf-8"
             )
-            self.context["details"]["selected_cap_seconds"] = maximum
+            self.context["details"][_selection_key(self.context["details"])] = maximum
             self._save()
             self._stage("review")
         elif action in {"begin_edit", "end_edit"}:

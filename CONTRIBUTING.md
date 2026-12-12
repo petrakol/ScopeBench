@@ -5,7 +5,7 @@ evidence. The [research protocol](docs/RESEARCH.md) defines the intended scope.
 
 ## Setup
 
-Use the [isolated, locked setup in README](README.md#run-the-offline-demo).
+Use the [isolated, locked setup in README](README.md#see-the-decision-in-two-minutes).
 Read [AGENTS.md](AGENTS.md) for the engineering rules that apply to changes.
 
 For development, make `uv` available in the current terminal and install the
@@ -121,8 +121,8 @@ On Python 3.11+, the manual helpers accept explicit arguments. Replace
 verification notes with the results:
 
 ```bash
-python scripts/release_guard.py request --version 0.8.0 --tag v0.8.0 --target-sha FULL_REVIEWED_SHA
-python scripts/release_receipt.py --target-sha FULL_REVIEWED_SHA --version 0.8.0 --out-dir release-receipt --verification-reference local-checks.md dist/scopebench-0.8.0-py3-none-any.whl dist/scopebench-0.8.0.tar.gz uv.lock
+python scripts/release_guard.py request --version 0.10.0 --tag v0.10.0 --target-sha FULL_REVIEWED_SHA
+python scripts/release_receipt.py --target-sha FULL_REVIEWED_SHA --version 0.10.0 --out-dir release-receipt --verification-reference local-checks.md dist/scopebench-0.10.0-py3-none-any.whl dist/scopebench-0.10.0.tar.gz uv.lock
 ```
 
 The guard validates source/version/tag/notes consistency without publishing. The
@@ -173,11 +173,12 @@ assertions alone do not prove appearance. `--headed` is available when
 the acceptance machine has a graphical display. The fixture is synthetic and
 never human-study evidence.
 
-For this implementation pass the native browser could not launch: the installed
+For the earlier 0.8.0 delivery the native Chromium browser could not launch: the installed
 Chromium path was a wrapper without its binary, an official download returned
 403, and the cloud browser could not reach the workspace's loopback server.
-The script is authored but unexecuted. API tests and JavaScript syntax checks
-passed separately; native interaction and visual acceptance remain pending.
+The complete Chromium command remains unexecuted here. Current 0.10.0 native
+Linux WebKit acceptance, actual entry-point journeys and the remaining platform
+limits are recorded in [the verification receipt](docs/verification_0.10.0.md).
 
 Reports use fresh output directories. For a repeat demonstration, choose another
 directory with `make demo DEMO_OUT=another-demo`. Follow

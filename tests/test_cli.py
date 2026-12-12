@@ -16,7 +16,7 @@ from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.storage import atomic_new_bytes
 from scopebench.handoffs.study import prepare_assignment
 from scopebench.handoffs.workflow import initialize_run, load_run
-from scripts.check_wheel import verify_inventory
+from scripts.check_wheel import STUDY_PACKS, verify_inventory
 
 
 def test_root_help(capsys):
@@ -686,23 +686,16 @@ def wheel_payload():
         for path in (root / "scopebench").rglob("*")
         if path.is_file() and path.suffix in {".py", ".html"}
     }
-    study = root / "studies/software_handoff_v1"
-    payload.update(
-        {
-            study_prefix + path.relative_to(study).as_posix(): path.read_bytes()
-            for path in study.rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-        }
-    )
-    pilot = root / "studies/software_handoff_pilot_v2"
-    payload.update(
-        {
-            f"{distribution}.data/data/share/scopebench/studies/software_handoff_pilot_v2/"
-            + path.relative_to(pilot).as_posix(): path.read_bytes()
-            for path in pilot.rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
-        }
-    )
+    for name in STUDY_PACKS:
+        study = root / "studies" / name
+        payload.update(
+            {
+                f"{distribution}.data/data/share/scopebench/studies/{name}/"
+                + path.relative_to(study).as_posix(): path.read_bytes()
+                for path in study.rglob("*")
+                if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"
+            }
+        )
     payload[f"{distribution}.dist-info/WHEEL"] = b"Wheel-Version: 1.0\n"
     return payload, study_prefix
 
@@ -810,7 +803,7 @@ def test_attempt_report_snapshot_replays_exact_evidence_and_capture_time(tmp_pat
     assert report["conditions"][0]["assessment_seconds_lower_bound"] == 7
     manifest_path = output / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v5"
     assert "assessment_attempts.py" in manifest["analysis_code"]
     assert "inputs/assessment_attempts.json" in manifest["files"]
     manifest["captured_at"] = "2026-12-11T00:00:00"
@@ -907,9 +900,7 @@ def test_quickstart_retry_example_binds_actual_checks_and_keeps_fixture_report(t
         assert result["verification_status"] == "completed"
         assert result["session_evidence_kind"] == "fixture"
         assert result["error"] is None
-    policy_checks = read_json(example / "policy-checks.json")
-    assert [sum(row["passed"] for row in result["checks"]) for result in policy_checks] == [21, 23]
-    assert all(result["case_id"] == "retry_policy" for result in policy_checks)
+    assert not (example / "policy-checks.json").exists()
     for name, digest in manifest["files"].items():
         assert file_hash(example / name) == digest
     report = cli.replay_report(run / "evidence")
@@ -938,3 +929,224 @@ def test_inline_example_json_cannot_close_a_script():
     encoded = inline_json(value)
     assert "<" not in encoded and "&" not in encoded
     assert json.loads(encoded) == value
+
+
+def test_public_example_uses_real_counterexample_and_saves_exact_evidence(tmp_path):
+    from scopebench.handoffs.study import file_hash, read_json
+
+    run = introduction.quickstart(tmp_path / "demo", open_browser=False)
+    witness = read_json(run / "example/boundary-checks.json")
+    assert witness["artifact_hash"] == file_hash(run / "example/boundary-candidate.py")
+    assert all(check["passed"] for check in witness["checks"])
+    assert not all(check["passed"] for check in witness["policy_checks"])
+    assert not witness["accepted"]
+    assert witness["session_evidence_kind"] == "fixture"
+    manifest = read_json(run / "example/manifest.json")
+    assert manifest["schema_version"] == "scopebench.offline_example.v2"
+    assert manifest["human_assessment"] is None
+    assert manifest["files"]["requirements.txt"] == file_hash(run / "example/requirements.txt")
+
+
+def test_public_build_contains_only_authored_downloads_and_no_runtime_paths(tmp_path):
+    from scripts.build_public_demo import build_public_demo
+
+    output = tmp_path / "public.html"
+    build_public_demo(output)
+    page = output.read_text()
+    assert str(tmp_path) not in page
+    start = page.index("const data=") + len("const data=")
+    data = json.loads(page[start : page.index(";\n", start)])
+    assert data["publicArtifacts"]["example/requirements.txt"] == data["case"]["task"]
+    boundary = json.loads(data["publicArtifacts"]["example/boundary-checks.json"])
+    assert not boundary["accepted"]
+    assert data["commands"]["practice"].endswith("./start practice")
+    assert "scopebench-public-" not in page
+    assert "./start demo" in data["accounting"]
+
+
+def aggregate_source(tmp_path):
+    """Private sentinel content for an authorized aggregate-only disclosure test."""
+    work, assignment = prepared_work(tmp_path, actor="PRIVATE_REVIEWER_ID")
+    source = (work / "workspace/solution.py").read_text() + "\n# PRIVATE_SOURCE_COMMENT\n"
+    plan = tmp_path / "private-plan.json"
+    plan.write_text(json.dumps({"private_note": "PRIVATE_CONTACT_VALUE"}))
+    run = tmp_path / "run"
+    initialize_run([work / "assignment.json"], run, plan)
+    submit_work(work, assignment, source)
+    report = tmp_path / "report"
+    assert main(["handoff", "report", "--run", str(run), "--out", str(report)]) == 0
+    consent = {
+        "schema_version": "scopebench.handoff.permission.v2",
+        "publication_authorized": True,
+        "content_scope": "condition_aggregates_only",
+        "condition_ids": ["ordinary"],
+        "report_manifest_sha256": hashlib.sha256(
+            (report / "manifest.json").read_bytes()
+        ).hexdigest(),
+        "collection_closed": True,
+        "authorization_reference": "PRIVATE_AUTHORIZATION_REFERENCE",
+    }
+    return report, consent
+
+
+def test_aggregate_export_excludes_private_content_and_binds_source(tmp_path):
+    report, consent = aggregate_source(tmp_path)
+    original = {p.relative_to(report): p.read_bytes() for p in report.rglob("*") if p.is_file()}
+    permission = tmp_path / "aggregate-permission.json"
+    permission.write_text(json.dumps(consent))
+    out = tmp_path / "aggregate-disclosure"
+    # No work-root is necessary because no artifact, task or raw record is exported.
+    assert (
+        main(
+            [
+                "handoff",
+                "export",
+                "--summary-only",
+                "--report",
+                str(report),
+                "--permission",
+                str(permission),
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    assert {p.name for p in out.iterdir()} == {
+        "summary.json",
+        "summary.md",
+        "disclosure.json",
+        "inventory.json",
+    }
+    public = "\n".join(p.read_text() for p in out.iterdir())
+    for private in [
+        "PRIVATE_REVIEWER_ID",
+        "PRIVATE_SOURCE_COMMENT",
+        "PRIVATE_CONTACT_VALUE",
+        "PRIVATE_AUTHORIZATION_REFERENCE",
+        str(tmp_path),
+        "def clamp",
+    ]:
+        assert private not in public
+    summary = json.loads((out / "summary.json").read_text())
+    source = json.loads((report / "report.json").read_text())["conditions"][0]
+    condition = summary["conditions"][0]
+    assert condition["format"] == "Ordinary summary"
+    for field in [
+        "assigned_attempts",
+        "verified_completions",
+        "quality_unknown_cases",
+        "timing_complete",
+        "observed_operational_seconds_lower_bound",
+        "total_active_human_minutes",
+    ]:
+        assert condition[field] == source[field]
+    disclosure = json.loads((out / "disclosure.json").read_text())
+    assert disclosure["source_manifest_sha256"] == consent["report_manifest_sha256"]
+    assert summary["source_manifest_sha256"] == consent["report_manifest_sha256"]
+    assert disclosure["private_source_replay_possible_from_export"] is False
+    assert "raw_sessions" in disclosure["omitted_content_classes"]
+    inventory = json.loads((out / "inventory.json").read_text())
+    for path, digest in inventory["files"].items():
+        assert hashlib.sha256((out / path).read_bytes()).hexdigest() == digest
+    assert original == {
+        p.relative_to(report): p.read_bytes() for p in report.rglob("*") if p.is_file()
+    }
+    cli.replay_report(report)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"publication_authorized": False},
+        {"content_scope": "full_evidence"},
+        {"collection_closed": False},
+        {"report_manifest_sha256": "0" * 64},
+        {"condition_ids": []},
+        {"condition_ids": ["ordinary", "ordinary"]},
+        {"authorization_reference": " "},
+        {"schema_version": "scopebench.handoff.permission.v1"},
+        {"include_raw_records": True},
+    ],
+)
+def test_aggregate_export_refuses_wrong_permission_scope_without_writes(tmp_path, change):
+    report, consent = aggregate_source(tmp_path)
+    consent.update(change)
+    permission = tmp_path / "permission.json"
+    permission.write_text(json.dumps(consent))
+    out = tmp_path / "denied-export"
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "handoff",
+                "export",
+                "--summary-only",
+                "--report",
+                str(report),
+                "--permission",
+                str(permission),
+                "--out",
+                str(out),
+            ]
+        )
+    assert exc.value.code == 2
+    assert not out.exists()
+    assert not list(tmp_path.glob(".scopebench-denied-export-stage-*"))
+
+
+def test_aggregate_export_needs_permission_and_does_not_replace_full_scope(tmp_path):
+    report, consent = aggregate_source(tmp_path)
+    out = tmp_path / "public"
+    with pytest.raises(ValueError, match="complete explicit aggregate permission"):
+        workflow.export_evidence(report, None, None, out, summary_only=True)
+    assert not out.exists()
+    permission = tmp_path / "permission.json"
+    permission.write_text(json.dumps(consent))
+    with pytest.raises(ValueError, match="--work-root"):
+        workflow.export_evidence(report, None, permission, out)
+    assert not out.exists()
+    with pytest.raises(ValueError, match="complete explicit permission"):
+        workflow.export_evidence(report, tmp_path, permission, out)
+    assert not out.exists()
+
+
+def test_aggregate_export_refuses_a_tampered_source_report(tmp_path):
+    report, consent = aggregate_source(tmp_path)
+    value = json.loads((report / "report.json").read_text())
+    value["conditions"][0]["verified_completions"] = 5
+    (report / "report.json").write_text(json.dumps(value))
+    permission = tmp_path / "permission.json"
+    permission.write_text(json.dumps(consent))
+    out = tmp_path / "invalid-export"
+    with pytest.raises(ValueError, match="frozen file changed"):
+        workflow.export_evidence(report, None, permission, out, summary_only=True)
+    assert not out.exists()
+
+
+def test_aggregate_export_omits_custom_labels_and_retains_unknown_totals(tmp_path):
+    report, consent = aggregate_source(tmp_path)
+    assignments = json.loads((report / "inputs/assignments.json").read_text())
+    sessions = json.loads((report / "inputs/sessions.json").read_text())
+    assignments[0]["condition_id"] = sessions[0]["condition_id"] = "PRIVATE_CONDITION_LABEL"
+    assignments[0]["participants"][0]["role"] = "PRIVATE_ROLE_LABEL"
+    sessions[0]["participants"][0]["role"] = "PRIVATE_ROLE_LABEL"
+    # These are test copies. The original source and its frozen study stay unchanged.
+    coverage = next(e for e in sessions[0]["events"] if e["event_type"] == "coverage")
+    coverage["coverage"] = "unknown"
+    private = tmp_path / "private-custom-report"
+    cli.write_report(assignments, sessions, [], private)
+    consent["condition_ids"] = ["PRIVATE_CONDITION_LABEL"]
+    consent["report_manifest_sha256"] = hashlib.sha256(
+        (private / "manifest.json").read_bytes()
+    ).hexdigest()
+    permission = tmp_path / "permission.json"
+    permission.write_text(json.dumps(consent))
+    out = tmp_path / "aggregate"
+    workflow.export_evidence(private, None, permission, out, summary_only=True)
+    public = "\n".join(p.read_text() for p in out.iterdir())
+    assert "PRIVATE_CONDITION_LABEL" not in public and "PRIVATE_ROLE_LABEL" not in public
+    condition = json.loads((out / "summary.json").read_text())["conditions"][0]
+    assert condition["format"] == "Custom format 1"
+    assert condition["total_active_human_minutes"] is None
+    assert condition["timing_complete"] is False
+    assert "Unknown" in (out / "summary.md").read_text()

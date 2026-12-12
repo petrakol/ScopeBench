@@ -20,10 +20,20 @@ from typing import Any
 from uuid import uuid4
 
 from .outcomes import parse_outcome
+from .policy_checks import policy_checks, policy_suite_hash
 from .study import case_by_id, case_hash, file_hash, load_study, read_json, validate_grader
 
 WORKER = r"""
 import ast, copy, json, sys
+
+def exact(value, expected):
+    if type(value) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return value.keys() == expected.keys() and all(exact(value[k], v) for k, v in expected.items())
+    if isinstance(expected, (list, tuple)):
+        return len(value) == len(expected) and all(exact(a, b) for a, b in zip(value, expected))
+    return value == expected
 
 def run(data):
     try:
@@ -49,18 +59,26 @@ def run(data):
     except Exception:
         return {"checks": [], "error_kind": "source_execution", "error": "submitted function could not be loaded"}
     results = []
+    diagnostics = []
     for check in data["checks"]:
         args = copy.deepcopy(check.get("args", []))
         kwargs = copy.deepcopy(check.get("kwargs", {}))
         original = copy.deepcopy(args)
         try:
             value = function(*args, **kwargs)
-            passed = "raises" not in check and value == check.get("expected")
-            if check.get("input_unchanged"): passed = passed and args == original
+            passed = "raises" not in check and exact(value, check.get("expected"))
+            actual = repr(value)[:512]
+            if check.get("input_unchanged"): passed = passed and exact(args, original)
         except Exception as error:
             passed = type(error).__name__ == check.get("raises")
+            actual = "raises " + type(error).__name__
         results.append({"check_id": check["check_id"], "passed": bool(passed)})
-    return {"checks": results}
+        if not passed:
+            diagnostics.append({"check_id": check["check_id"],
+                "invocation": data["function"] + "(*" + repr(check.get("args", []))[:512] + ", **" + repr(check.get("kwargs", {}))[:512] + ")",
+                "expected": "raises " + check["raises"] if "raises" in check else repr(check["expected"])[:512],
+                "actual": actual})
+    return {"checks": results, "diagnostics": diagnostics}
 
 json.dump(run(json.load(sys.stdin)), sys.stdout)
 """
@@ -98,7 +116,11 @@ def verify_artifact(
         raise ValueError("development artifacts must be at most 64 KiB")
     grader_path = study["study_dir"] / case["grader_path"]
     grader = validate_grader(read_json(grader_path), resource=case["grader_path"])
+    policy_suite, supplemental = policy_checks(study["study_hash"])
+    inventory = grader["checks"] + supplemental
+    supplemental_hash = policy_suite_hash(policy_suite, supplemental)
     checks: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, str]] = []
     error = None
     error_kind = None
     try:
@@ -106,7 +128,7 @@ def verify_artifact(
         result = subprocess.run(
             [sys.executable, "-I", "-S", "-c", WORKER],
             input=json.dumps(
-                {"source": source, "function": grader["function"], "checks": grader["checks"]}
+                {"source": source, "function": grader["function"], "checks": inventory}
             ),
             text=True,
             capture_output=True,
@@ -120,7 +142,7 @@ def verify_artifact(
         else:
             payload = json.loads(result.stdout)
             if not isinstance(payload, dict) or set(payload) not in (
-                {"checks"},
+                {"checks", "diagnostics"},
                 {"checks", "error_kind", "error"},
             ):
                 raise ValueError("malformed fixed-check output")
@@ -138,16 +160,29 @@ def verify_artifact(
             checks = payload["checks"]
             if (
                 not isinstance(checks, list)
-                or (error is None and len(checks) != len(grader["checks"]))
+                or (error is None and len(checks) != len(inventory))
                 or any(
                     not isinstance(check, dict)
                     or set(check) != {"check_id", "passed"}
                     or check["check_id"] != expected["check_id"]
                     or not isinstance(check["passed"], bool)
-                    for check, expected in zip(checks, grader["checks"])
+                    for check, expected in zip(checks, inventory)
                 )
             ):
                 raise ValueError("malformed fixed-check output")
+            diagnostics = payload.get("diagnostics", [])
+            if (
+                not isinstance(diagnostics, list)
+                or any(
+                    not isinstance(item, dict)
+                    or set(item) != {"check_id", "invocation", "expected", "actual"}
+                    or any(not isinstance(value, str) or not value for value in item.values())
+                    for item in diagnostics
+                )
+                or [item["check_id"] for item in diagnostics]
+                != [c["check_id"] for c in checks if not c["passed"]]
+            ):
+                raise ValueError("malformed check diagnostics")
     except subprocess.TimeoutExpired:
         error = "submitted code exceeded the verification timeout"
         error_kind = "timeout"
@@ -162,13 +197,14 @@ def verify_artifact(
         error_kind = "worker_protocol"
     if error is not None:
         checks = []
+        diagnostics = []
     accepted = bool(checks) and all(check["passed"] for check in checks) and error is None
     try:
         package_version = version("scopebench")
     except PackageNotFoundError:
         package_version = "unknown-source-checkout"
     result_record = {
-        "schema_version": "scopebench.handoff.verification.v2",
+        "schema_version": "scopebench.handoff.verification.v3",
         "record_id": uuid4().hex,
         "assignment_id": assignment_id or "unassigned-development-check",
         "session_id": session_id,
@@ -195,11 +231,16 @@ def verify_artifact(
         "material_error_definition": "indicator of a completed required task check failure; execution errors leave quality unknown",
         "expected_check_count": len(grader["checks"]),
         "expected_check_ids": [check["check_id"] for check in grader["checks"]],
-        "checks": checks,
+        "checks": checks[: len(grader["checks"])],
+        "policy_suite": policy_suite,
+        "policy_suite_hash": supplemental_hash,
+        "policy_expected_check_ids": [check["check_id"] for check in supplemental],
+        "policy_checks": checks[len(grader["checks"]) :],
+        "diagnostics": diagnostics,
         "error": error,
         "error_kind": error_kind,
         "evidence_kind": "automated_checks",
-        "assessment_scope": "fixed task checks, not independent professional acceptance",
+        "assessment_scope": "fixed examples and published supplemental policy checks; independent professional acceptance remains required",
         "verified_at": datetime.now(timezone.utc).isoformat(),
     }
     parse_outcome(result_record)

@@ -33,7 +33,7 @@ PILOT_TEXT_FIELDS = {
 }
 METRIC_DEFINITIONS = {
     "timing": "Maximum absolute timing discrepancy in seconds across assignment/actor/stage cells; no averaging.",
-    "coverage": "Count of assignment/actor/stage cells with positive reference work and no recorded interval across this report.",
+    "coverage": "Count of whole assignment/actor/stage cells with positive reference work and no recorded interval across this report. Partial or uncertain intervals are reported separately.",
     "burden": "Sum of recording-burden seconds across all assignment/actor/stage cells in this report; not a per-person ceiling.",
 }
 OBSERVATION_FIELDS = {
@@ -119,13 +119,36 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         "predeclared_tolerances",
         "observations",
     }
+    correction = supplied.get("correction") if isinstance(supplied, dict) else None
+    if (
+        isinstance(supplied, dict)
+        and supplied.get("schema_version") == "scopebench.pilot.reference.v2"
+    ):
+        fields.add("correction")
+        if (
+            not isinstance(correction, dict)
+            or set(correction)
+            != {"source_reference_sha256", "reason", "comparison_previously_disclosed"}
+            or not isinstance(correction.get("source_reference_sha256"), str)
+            or len(correction["source_reference_sha256"]) != 64
+            or any(c not in "0123456789abcdef" for c in correction["source_reference_sha256"])
+            or not isinstance(correction.get("reason"), str)
+            or not correction["reason"].strip()
+            or correction.get("comparison_previously_disclosed") is not True
+        ):
+            raise ValueError(
+                "a corrected reference needs the original fingerprint, reason and prior-disclosure declaration"
+            )
     if (
         not isinstance(supplied, dict)
         or not fields <= set(supplied)
         or set(supplied) - fields - {"instructions"}
     ):
         raise ValueError("the timing reference has unknown or missing fields")
-    if supplied["schema_version"] != "scopebench.pilot.reference.v1":
+    if supplied["schema_version"] not in {
+        "scopebench.pilot.reference.v1",
+        "scopebench.pilot.reference.v2",
+    }:
         raise ValueError("unsupported pilot timing-reference schema")
     manifest_hash = file_hash(report_dir / "manifest.json")
     if supplied["source_report_manifest_sha256"] != manifest_hash:
@@ -133,6 +156,8 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     for field in ("observer_id", "timing_reference_description", "permission_reference"):
         if not isinstance(supplied[field], str) or not supplied[field].strip():
             raise ValueError(f"the timing reference needs actual {field}")
+    if not IDENTIFIER.fullmatch(supplied["observer_id"]):
+        raise ValueError("the timing reference needs a valid pseudonymous observer ID")
     tolerances = supplied["predeclared_tolerances"]
     parsed_tolerances = parse_tolerances(tolerances)
     missing_limit = parsed_tolerances["max_missing_actor_stages"]
@@ -165,12 +190,22 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     sessions = read_json(report_dir / "inputs/sessions.json")
     timing_complete = len(sessions) == len(assignments)
     for value in sessions:
-        facts = derive(parse_session(value))
+        session = parse_session(value)
+        facts = derive(session)
         timing_complete = timing_complete and facts["timing_complete"]
-        if facts["timing_complete"]:
+        # A complete person/stage retains its own evidence when another stage
+        # is unknown. A recovered interval is only a lower bound for that stage.
+        uncertain = {
+            (row["actor_id"], row["activity"]) for row in facts["intervals"] if row["recovered"]
+        } | {(row["actor_id"], row["activity"]) for row in facts["active"]}
+        uncertain_actors = {event.actor_id for event in session.events if event.clock_discontinuity}
+        if None not in uncertain_actors:
             exact_recorded.update(
                 (value["assignment_id"], row["actor_id"], row["activity"])
                 for row in facts["work_coverage"]
+                if row["coverage"] in {"recorded", "not_applicable"}
+                and (row["actor_id"], row["activity"]) not in uncertain
+                and row["actor_id"] not in uncertain_actors
             )
         for interval in facts["intervals"]:
             if interval["activity"] != "measurement":
@@ -217,6 +252,16 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
                 "absolute_discrepancy_seconds": abs(lower_bound - reference_seconds)
                 if reference_seconds is not None and key in exact_recorded
                 else None,
+                "signed_discrepancy_seconds": lower_bound - reference_seconds
+                if reference_seconds is not None and key in exact_recorded
+                else None,
+                "proven_discrepancy_seconds_lower_bound": (
+                    abs(lower_bound - reference_seconds)
+                    if key in exact_recorded
+                    else max(0.0, lower_bound - reference_seconds)
+                )
+                if reference_seconds is not None
+                else None,
                 "recorded_actor_stage_complete": key in exact_recorded,
                 "recording_burden_seconds": reference_row["recording_burden_seconds"]
                 if reference_row
@@ -234,6 +279,31 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     declared_scope = all(a["work_scope_declared"] for a in assignments)
     discrepancies = [r["absolute_discrepancy_seconds"] for r in rows]
     maximum = max((value for value in discrepancies if value is not None), default=None)
+    proven_maximum = max(
+        (
+            r["proven_discrepancy_seconds_lower_bound"]
+            for r in rows
+            if r["proven_discrepancy_seconds_lower_bound"] is not None
+        ),
+        default=None,
+    )
+    partial_cells = sum(
+        r["has_recorded_interval"] and not r["recorded_actor_stage_complete"] for r in rows
+    )
+    missing_decisions = pilot_missing_decisions(pilot_plan)
+    observer_conflicts = sorted(
+        {
+            a["assignment_id"]
+            for a in assignments
+            if supplied["observer_id"]
+            in {
+                p["actor_id"]
+                for p in a["participants"]
+                if p["role"] not in {"observer", "assessor", "measurement_operator"}
+            }
+        }
+        | {r["assignment_id"] for r in rows if r["actor_id"] == supplied["observer_id"]}
+    )
     omitted = sum(
         r["reference_seconds"] > 0 and not r["has_recorded_interval"]
         for r in rows
@@ -244,7 +314,7 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     )
     comparisons = {
         "timing": _comparison(
-            maximum,
+            proven_maximum,
             parsed_tolerances["max_absolute_timing_error_seconds"],
             complete_references
             and timing_complete
@@ -265,16 +335,55 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
             bound=tolerances_bound_to_plan,
         ),
     }
-    status = (
+    numerical_status = (
         "repair_required"
         if "exceeded" in comparisons.values()
         else "within_supplied_tolerances"
         if set(comparisons.values()) == {"met"}
         else "inconclusive"
     )
+    status = (
+        "repair_required"
+        if numerical_status == "repair_required" or observer_conflicts
+        else "inconclusive"
+        if missing_decisions or correction is not None
+        else numerical_status
+    )
+    by_activity = []
+    for activity in sorted({r["activity"] for r in rows}):
+        differences = [
+            r["signed_discrepancy_seconds"]
+            for r in rows
+            if r["activity"] == activity and r["signed_discrepancy_seconds"] is not None
+        ]
+        by_activity.append(
+            {
+                "activity": activity,
+                "known_pair_count": len(differences),
+                "unknown_pair_count": sum(
+                    r["activity"] == activity and r["signed_discrepancy_seconds"] is None
+                    for r in rows
+                ),
+                "mean_signed_discrepancy_seconds": sum(differences) / len(differences)
+                if differences
+                else None,
+                "minimum_signed_discrepancy_seconds": min(differences, default=None),
+                "maximum_signed_discrepancy_seconds": max(differences, default=None),
+            }
+        )
     result = {
-        "schema_version": "scopebench.pilot.diagnostic.v1",
+        "schema_version": "scopebench.pilot.diagnostic.v2",
         "status": status,
+        "numerical_status": numerical_status,
+        "method_missing_decisions": missing_decisions,
+        "observer_operational_conflicts": observer_conflicts,
+        "method_acceptance": "requires_human_review",
+        "reference_correction": correction,
+        "methodological_uncertainties": [
+            "Reference corrected after the comparison was disclosed. Treat it as a sensitivity check and follow the prespecified repeat rule."
+        ]
+        if correction is not None
+        else [],
         "source_report_manifest_sha256": manifest_hash,
         "reference_sha256": file_hash(reference),
         "observer_id": supplied["observer_id"],
@@ -297,6 +406,9 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
         "missing_reference_actor_stages": sum(r["reference_seconds"] is None for r in rows),
         "observed_omitted_actor_stages": omitted,
         "maximum_absolute_discrepancy_seconds": maximum,
+        "maximum_proven_discrepancy_seconds_lower_bound": proven_maximum,
+        "partial_or_uncertain_recorded_actor_stages": partial_cells,
+        "timing_by_activity": by_activity,
         "recording_burden_seconds": burden if complete_burden else None,
         "recording_burden_seconds_lower_bound": burden,
         "observations": rows,
@@ -323,7 +435,11 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
             "Inspect diagnostic.json for each supplied reference, recorded lower bound, "
             "discrepancy and missing value. The comparison uses the supplied plan tolerances. "
             "Known burden and omission lower bounds above a bound threshold require repair even when other cells are unknown. "
-            "Absolute discrepancy is calculated only for complete recorded timing; a difference from an incomplete lower bound cannot establish timing failure. "
+            "Absolute and signed discrepancies use complete person/stage pairs. An incomplete recorded lower bound can prove an excess when it already exceeds the complete reference. "
+            f"Partial or uncertain recorded stages: {partial_cells}. "
+            f"Numerical result: {numerical_status}. Outstanding method decisions: {', '.join(missing_decisions) or 'none supplied'}. "
+            f"Observer conflicts with operational assignments: {', '.join(observer_conflicts) or 'none detected'}. "
+            "A favorable numerical result does not approve the method or authorize collection. "
             "Adding an assignment adds its cells to the maximum, count and total; thresholds are not rescaled. "
             "The observer's identity, permission and independence remain declarations.\n"
         )
@@ -353,19 +469,34 @@ def render_diagnostic(result: dict) -> str:
         return "Unknown" if value is None else f"{value:g} s"
 
     def metric(name, value, limit, known):
-        status = result["comparison"][name]
-        return f"<article><h2>{name.title()}</h2><strong>{esc(value)}</strong><p>Limit {esc(limit)} · {esc(status)}</p><p>{known}/{result['actor_stage_cell_count']} stages known</p><p>{esc(METRIC_DEFINITIONS[name])}</p></article>"
+        status = {"met": "Within limit", "exceeded": "Over limit", "unknown": "Unknown"}[
+            result["comparison"][name]
+        ]
+        label = {
+            "timing": "Timing accuracy",
+            "coverage": "Missing stages",
+            "burden": "Recording effort",
+        }[name]
+        return f"<article><h2>{label}</h2><strong>{esc(value)}</strong><p>Limit {esc(limit)} · {esc(status)}</p><p>{known} of {result['actor_stage_cell_count']} stage references known</p><details><summary>How this is calculated</summary><p>{esc(METRIC_DEFINITIONS[name])}</p></details></article>"
 
     limits = result["predeclared_tolerances"]
+    timing_shown = seconds(result["maximum_absolute_discrepancy_seconds"])
+    if (
+        result["partial_or_uncertain_recorded_actor_stages"]
+        and result["maximum_proven_discrepancy_seconds_lower_bound"] is not None
+    ):
+        timing_shown = "At least " + seconds(
+            result["maximum_proven_discrepancy_seconds_lower_bound"]
+        )
     metrics = metric(
         "timing",
-        seconds(result["maximum_absolute_discrepancy_seconds"]),
+        timing_shown,
         seconds(limits["max_absolute_timing_error_seconds"]),
         result["known_timing_discrepancy_cell_count"],
     )
     metrics += metric(
         "coverage",
-        str(result["observed_omitted_actor_stages"]) + " observed omissions",
+        str(result["observed_omitted_actor_stages"]) + " whole stages without an interval",
         limits["max_missing_actor_stages"]
         if limits["max_missing_actor_stages"] is not None
         else "Unknown",
@@ -386,11 +517,55 @@ def render_diagnostic(result: dict) -> str:
         f"<div><dt>Recorded work</dt><dd>{seconds(row['recorded_seconds_lower_bound']) + ('' if row['recorded_actor_stage_complete'] else ' lower bound') if row['has_recorded_interval'] else 'No interval'}</dd></div>"
         f"<div><dt>Observer</dt><dd>{seconds(row['reference_seconds'])}</dd></div>"
         f"<div><dt>Absolute gap</dt><dd>{seconds(row['absolute_discrepancy_seconds'])}</dd></div>"
+        f"<div><dt>Signed gap (recorded − observed)</dt><dd>{seconds(row['signed_discrepancy_seconds'])}</dd></div>"
+        f"<div><dt>Proven gap lower bound</dt><dd>{seconds(row['proven_discrepancy_seconds_lower_bound'])}</dd></div>"
         f"<div><dt>Recording burden</dt><dd>{seconds(row['recording_burden_seconds'])}</dd></div></dl>"
         f"<p>{esc(row['omitted_work_reason'] or '')}</p></article>"
         for row in result["observations"]
     )
+    stage_rows = "".join(
+        f"<tr><th scope='row'>{esc(row['activity'])}</th><td>{row['known_pair_count']}</td><td>{row['unknown_pair_count']}</td><td>{seconds(row['mean_signed_discrepancy_seconds'])}</td><td>{seconds(row['minimum_signed_discrepancy_seconds'])} to {seconds(row['maximum_signed_discrepancy_seconds'])}</td></tr>"
+        for row in result["timing_by_activity"]
+    )
+    descriptive = (
+        "<section><h2>Timing by work stage</h2><p>Signed differences are recorded time minus observed time. Negative values show undercounting. These summaries are descriptive and do not replace the maximum-error limit.</p><div style='overflow-x:auto'><table><thead><tr><th>Stage</th><th>Known pairs</th><th>Unknown pairs</th><th>Mean signed gap</th><th>Signed range</th></tr></thead><tbody>"
+        + stage_rows
+        + "</tbody></table></div></section>"
+    )
     status = result["status"]
+    headline = labels[status]
+    guidance = next_step[status]
+    if result["observer_operational_conflicts"]:
+        headline = "Choose an independent observer."
+        guidance = "This observer ID also belongs to an operational participant. Preserve this comparison and repeat with a separate observer according to the agreed method."
+    numerical_label = labels[result["numerical_status"]]
+    method = "".join(
+        f"<li>{esc(field.replace('_', ' '))}</li>" for field in result["method_missing_decisions"]
+    )
+    conflicts = ", ".join(result["observer_operational_conflicts"])
+    correction_notice = (
+        (
+            "<section class='notice'><h2>Reference corrected after comparison</h2>"
+            + f"<p>{esc(result['reference_correction']['reason'])}</p>"
+            + "<p>The earlier evidence remains intact. These observations were changed after seeing the comparison. A favorable numerical check remains inconclusive for progression.</p></section>"
+        )
+        if result["reference_correction"] is not None
+        else ""
+    )
+    method_notice = (
+        f"<section><h2>Method review</h2><p>Numerical result · {esc(numerical_label)}</p>"
+        + (
+            f"<p>Decisions still needed</p><ul>{method}</ul>"
+            if method
+            else "<p>The declared method fields are filled.</p>"
+        )
+        + (
+            f"<p>Observer ID is also an operational participant in {esc(conflicts)}. Arrange a separate observer and preserve this result.</p>"
+            if conflicts
+            else "<p>No observer/operational ID overlap detected.</p>"
+        )
+        + "<p>Actual permission, independence and suitability still need human review before proceeding.</p></section>"
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Measurement diagnostic · ScopeBench</title><style>
     *{{box-sizing:border-box}}body{{background:#f6f7f3;color:#19352b;font:16px/1.55 system-ui,sans-serif;margin:0}}main{{max-width:1060px;margin:auto;padding:28px 20px 50px}}header{{font-weight:750;border-bottom:1px solid #d5dfd4;padding-bottom:20px}}h1{{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;letter-spacing:-.04em}}h2,h3{{line-height:1.2}}article,section{{background:#fff;border:1px solid #d5dfd4;border-radius:12px;padding:20px;margin-top:16px}}.grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}.grid article{{margin:0}}strong{{font-size:1.5rem}}.quiet{{color:#526a5c;font-size:.92rem}}.notice{{background:#e8f3ea;padding:16px;border-radius:10px}}a{{color:#166747;text-underline-offset:3px}}a:focus-visible,summary:focus-visible{{outline:3px solid #075acc;outline-offset:3px}}dl{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}dt{{font-size:.9rem;color:#526a5c}}dd{{margin:0;font-weight:650}}p,dd,code,h3{{overflow-wrap:anywhere}}summary{{cursor:pointer;padding:12px 0;color:#166747;font-weight:650}}@media(max-width:700px){{.grid{{grid-template-columns:1fr}}dl{{grid-template-columns:1fr 1fr}}article,section{{padding:17px}}}}
-    </style></head><body><main><header>ScopeBench · Measurement pilot diagnostic</header><h1>{labels[status]}</h1><p class="notice">{next_step[status]}</p><p>{result["covered_assignment_count"]} assignments · {result["actor_stage_cell_count"]} person/stage cells. Limits apply to this whole report.</p><div class="grid">{metrics}</div><section><h2>Follow the discrepancy</h2>{rows}<p class="quiet">Complete timing pairs alone determine absolute gaps. A missing interval and an incomplete recorded lower bound remain distinct.</p></section><section><h2>Evidence and scope</h2><p>Observer {esc(result["observer_id"])} · {esc(result["timing_reference_description"])}</p><p>Permission reference · {esc(result["permission_reference"])}</p><p>Limits bound to the collection plan · {result["tolerances_bound_to_collection_plan"]}</p><p>Missing reference stages · {result["missing_reference_actor_stages"]}</p><details><summary>Snapshot fingerprints</summary><p>Report manifest <code>{esc(result["source_report_manifest_sha256"])}</code></p><p>Reference <code>{esc(result["reference_sha256"])}</code></p></details><p class="quiet">These measurements support a review of the recorder. They cannot establish a winning handoff. Identity, permission and reference independence remain supplied declarations.</p></section></main></body></html>"""
+    </style></head><body><main><header>ScopeBench · Measurement pilot diagnostic</header><h1>{headline}</h1><p class="notice">{guidance}</p><p>Assignments {result["covered_assignment_count"]} · Person/stage cells {result["actor_stage_cell_count"]}. Limits apply to this whole report.</p><div class="grid">{metrics}</div>{correction_notice}{method_notice}<section><h2>Follow the discrepancy</h2>{rows}<p class="quiet">Signed and absolute gaps use complete person/stage pairs. An incomplete lower bound can still prove an excess above the reference. Partial or uncertain stages · {result["partial_or_uncertain_recorded_actor_stages"]}. Total effort can remain unknown while a separate person's discrepancy is known.</p></section>{descriptive}<section><h2>Evidence and scope</h2><p>Observer {esc(result["observer_id"])} · {esc(result["timing_reference_description"])}</p><p>Permission reference · {esc(result["permission_reference"])}</p><p>Limits bound to the collection plan · {result["tolerances_bound_to_collection_plan"]}</p><p>Missing reference stages · {result["missing_reference_actor_stages"]}</p><details><summary>Snapshot fingerprints</summary><p>Report manifest <code>{esc(result["source_report_manifest_sha256"])}</code></p><p>Reference <code>{esc(result["reference_sha256"])}</code></p></details><p class="quiet">These measurements support a review of the recorder. They cannot establish a winning handoff. Identity, permission and reference independence remain supplied declarations.</p></section></main></body></html>"""

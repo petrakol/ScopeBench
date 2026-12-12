@@ -9,9 +9,10 @@
     :root { font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1d302d; background: #f5f6f1; }
     * { box-sizing: border-box; }
     body { margin: 0; }
+    main, section, aside, label, .panel, .workspace > * { min-width: 0; overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
     button, input, textarea { font: inherit; }
-    button { min-height: 44px; cursor: pointer; border: 1px solid #becdc3; border-radius: 7px; color: #214f40; background: white; padding: .65rem .95rem; font-weight: 600; }
+    button { min-height: 44px; cursor: pointer; border: 1px solid #6e8977; border-radius: 7px; color: #214f40; background: white; padding: .65rem .95rem; font-weight: 600; }
     button:hover { background: #f0f5ef; border-color: #7e9b87; }
     button:disabled { cursor: wait; opacity: .5; }
     button.primary { color: white; background: #1d6048; border-color: #1d6048; }
@@ -36,7 +37,7 @@
     .intro .lead { font-size: 1.1rem; color: #4a5e54; }
     .intro ol { padding-left: 1.4rem; margin: 1.5rem 0; }
     .intro li { margin: .6rem 0; }
-    .steps { display: flex; list-style: none; padding: 0; margin: 1.6rem 0; gap: 1.4rem; color: #728078; font-size: .9rem; flex-wrap: wrap; }
+    .steps { display: flex; list-style: none; padding: 0; margin: 1.6rem 0; gap: 1.4rem; color: #52635a; font-size: .9rem; flex-wrap: wrap; }
     .steps li { padding-bottom: .35rem; border-bottom: 2px solid transparent; }
     .steps li[aria-current="step"] { color: #205a43; border-color: #205a43; font-weight: 650; }
     .steps .done { color: #3c6750; }
@@ -49,9 +50,9 @@
     .policy.unknown { background: #f3f2e7; }
     .current { margin: .3rem 0 1rem; }
     .field { display: block; font-weight: 600; margin-bottom: .4rem; }
-    input[type="number"] { width: 9rem; padding: .6rem .7rem; border: 1px solid #aebfae; border-radius: 5px; background: white; color: #1b3228; }
+    input[type="number"] { width: 9rem; padding: .6rem .7rem; border: 1px solid #6e8977; border-radius: 5px; background: white; color: #1b3228; }
     .input-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
-    textarea { display: block; width: 100%; min-height: 6rem; border: 1px solid #aebfae; padding: .7rem; border-radius: 6px; resize: vertical; }
+    textarea { display: block; width: 100%; min-height: 6rem; border: 1px solid #6e8977; padding: .7rem; border-radius: 6px; resize: vertical; }
     .actions { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; margin-top: 1.2rem; }
     .primary-action { padding: .8rem 1.2rem; }
     .bottom-actions { border-top: 1px solid #dde4d9; margin-top: 1.5rem; padding-top: 1rem; }
@@ -146,14 +147,21 @@
 
   <section id="saved-context" class="saved-context" hidden aria-labelledby="saved-context-title"><h2 id="saved-context-title">You’ve resumed your saved exercise.</h2><p id="saved-context-description" class="muted"></p></section>
 
+  <section id="entry-choice" class="intro" hidden aria-labelledby="entry-title">
+    <h1 id="entry-title" tabindex="-1">Continue or start a separate review?</h1>
+    <p>A personal exercise is saved on this computer. Your earlier draft and attempts will be kept whichever you choose.</p>
+    <p id="entry-description" class="muted"></p>
+    <div class="actions"><button id="open-previous" class="primary" data-action>Continue saved review</button><button id="new-exercise" data-action>Start a separate exercise</button></div>
+    <p id="entry-exposure" class="small">Assigned study participants should follow their facilitator’s training instructions and report any prior exposure.</p>
+  </section>
   <section id="intro" class="intro" hidden aria-labelledby="intro-title">
-    <h1 id="intro-title">Review a change before it is used.</h1>
-    <p class="lead">A request failed. The proposed code waits longer before each retry, but the handoff left out the maximum waiting time. Find that decision and check the change against it.</p>
+    <h1 id="intro-title" tabindex="-1">Practice reviewing an AI handoff.</h1>
+    <p class="lead">Find a missing requirement, review a small change and inspect the work you did. This exercise measures one person’s practice. The team’s preparation, policy response and independent acceptance require separate records.</p>
     <p>This is a prepared personal exercise. You supply the review decisions; no model, API key or payment is needed.</p>
-    <ol><li>Look up the missing policy.</li><li>Decide which maximum the code should use.</li><li>Check your submission and inspect the work needed to get there.</li></ol>
+    <ol><li>Read the handoff and identify what you need.</li><li>Review or repair the proposed change.</li><li>Check your result and inspect your recorded work.</li></ol>
     <button id="start-review" class="primary primary-action" data-action>Start my review</button>
     <p class="muted">The timer starts when you begin. You can pause, save and return at any time.</p>
-    <p class="small">Planning a pilot? Use a different training task for its participants. Seeing this policy can affect later retry-task decisions.</p>
+    <p id="practice-exposure" class="small">Personal practice is separate from study records. Follow your facilitator’s instructions before starting an assigned task.</p>
     <p class="small">This tiny rehearsal supports about five minutes of active practice and a few attempts. Longer practice remains outside its measured storage and response budget.</p>
   </section>
 
@@ -172,7 +180,7 @@
       <div>
         <section id="review-panel" class="panel" aria-labelledby="review-title">
           <h1 id="review-title" tabindex="-1">How long should the retry wait?</h1>
-          <p>Keep the waits doubling until they reach the maximum selected by the owner.</p>
+          <p id="review-explanation">Review the proposed change against the owner’s missing decision.</p>
           <details id="task-requirements"><summary>Full authorized task requirements</summary><pre id="task-text"></pre></details>
           <blockquote id="handoff" class="handoff"></blockquote>
           <div id="policy-box" class="policy unknown"><span id="policy-label">Missing from the handoff</span><strong id="policy-value">Maximum waiting time unknown</strong></div>
@@ -181,8 +189,8 @@
           <p id="current-setting" class="current"></p>
           <p id="wait-preview" class="muted"></p><p id="policy-preview" class="muted" hidden></p>
           <form id="maximum-form">
-            <label class="field" for="maximum">Maximum waiting time</label>
-            <div class="input-row"><input id="maximum" name="maximum" type="number" min="1" max="999999999" step="1" inputmode="numeric" aria-describedby="maximum-help" autocomplete="off"><span>seconds</span><button id="apply-maximum" type="submit" data-action>Apply maximum</button></div>
+            <label id="maximum-label" class="field" for="maximum">Maximum waiting time</label>
+            <div class="input-row"><input id="maximum" name="maximum" type="number" min="1" max="999999999" step="1" inputmode="numeric" aria-describedby="maximum-help" autocomplete="off"><span id="maximum-unit">seconds</span><button id="apply-maximum" type="submit" data-action>Apply maximum</button></div>
             <p id="maximum-help" class="small">Applying a value updates your draft. Checks run only after you submit it.</p>
             <p id="unsaved-setting" class="small" hidden>This value is still an edit. Apply it or reset it before running checks. <button id="reset-maximum" class="text" type="button">Reset edit</button></p>
           </form>
@@ -198,7 +206,7 @@
           <p id="result-summary" class="result-number"></p>
           <p id="failure-example" class="notice" hidden></p>
           <p id="result-explanation"></p>
-          <div id="result-insight" class="outcome" hidden><p id="result-learning"></p><div class="wait-change"><p class="small">Original at retry 6<strong id="original-wait"></strong></p><p class="small">Captured at retry 6<strong id="captured-wait"></strong></p></div></div>
+          <div id="result-insight" class="outcome" hidden><p id="result-learning"></p><div class="wait-change"><p class="small"><span id="original-example-label">Original at retry 6</span><strong id="original-wait"></strong></p><p class="small"><span id="captured-example-label">Captured at retry 6</span><strong id="captured-wait"></strong></p></div></div>
           <details id="result-check-details"><summary>Inspect every submitted task check</summary><ul id="check-details" class="check-list"></ul></details>
           <div class="actions"><button id="continue-check-draft" class="primary" data-action hidden>Continue and check draft</button><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
           <p class="small">Task checks cover the stated examples. Independent human acceptance remains unassessed in personal practice.</p>
@@ -220,13 +228,13 @@
   <section id="saved" class="receipt" hidden aria-labelledby="saved-title">
     <h1 id="saved-title" tabindex="-1">Your result is saved.</h1>
     <p id="saved-message" class="lead"></p>
-    <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice saved-notice" hidden></p><p class="small">Independent acceptance and total team effort remain unmeasured in this personal exercise.</p></div>
+    <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice saved-notice" hidden></p><h2 style="margin-top:1.2rem">Whose work is still missing?</h2><ul><li>The person who prepared the handoff.</li><li>The policy owner who supplied the missing decision.</li><li>The independent person assessing whether the result is usable.</li></ul><p class="small">This receipt covers your review and repair. A team comparison also needs those contributions, all assigned work and independent acceptance.</p></div>
     <section id="saved-history-panel" class="panel" hidden aria-labelledby="saved-history-title"><h2 id="saved-history-title">From first attempt to latest result</h2><div class="table-scroll" tabindex="0" aria-label="Saved attempt history"><table class="history-table"><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="saved-history"></tbody></table></div><p class="small">Earlier attempts and the active work between them remain in the same exercise.</p></section>
     <div class="actions"><button id="continue-saved" class="primary" data-action>Continue this exercise</button></div>
     <p class="muted">You can keep this page open or close it after saving.</p>
     <section class="panel journey" aria-labelledby="team-journey-title"><h2 id="team-journey-title">Measure the whole team next</h2><p>You found the policy, checked the code or kept a blocker visible. A team study also needs the author’s preparation, the policy owner’s answers, ordinary sign-off and an independent assessment of the captured change.</p><p class="muted">Prepare the actual people, work stages, timing reference and permissions in the pilot planner. Stop this local server with Ctrl-C in its terminal, then run:</p><pre><code>./start plan</code></pre><p class="small">Personal practice is kept separate from study records. Choose unrelated training for participants who will review retry tasks.</p></section>
     <details><summary>Saved files and terminal resume command</summary><p id="receipt-path" class="saved-location muted"></p><pre><code id="resume-command"></code></pre></details>
-    <details><summary>Start a separate exercise</summary><p class="muted">Keep this result and begin with a fresh handoff. Stop the local server with Ctrl-C in its terminal, then run:</p><pre><code>./start practice --new</code></pre></details>
+    <div class="actions"><button id="new-after-result" data-action>Start a separate exercise</button></div><p class="small">Your saved result remains on this computer.</p>
   </section>
 
   <footer>ScopeBench records the checking and repair work behind a usable result. This exercise runs locally on prepared code.</footer>
@@ -266,6 +274,7 @@
   let clientId = crypto.randomUUID();
   const $ = id => document.getElementById(id);
   let state = null;
+  let entryChosen = false;
   let pending = false;
   let uncertain = null;
   let tokenExpired = false;
@@ -287,7 +296,9 @@
     const minutes = Math.floor(total / 60);
     return minutes ? `${minutes} min ${total % 60} s` : `${total} second${total === 1 ? '' : 's'}`;
   };
-  const maximumText = value => value == null ? 'No maximum' : `${value} second${value === 1 ? '' : 's'}`;
+  const namePractice = () => state?.task_kind === 'display_name';
+  const maximumText = value => value == null ? 'No maximum' : `${value} ${namePractice() ? `character${value === 1 ? '' : 's'}` : `second${value === 1 ? '' : 's'}`}`;
+  const nameExample = maximum => { const clean = (state?.example_input || '   Alexandra Montgomery   ').trim(); return JSON.stringify(maximum == null ? clean : [...clean].slice(0, maximum).join('')); };
 
   function message(text, error = false) {
     $('error-message').hidden = !error;
@@ -405,13 +416,23 @@
     }
     state = next;
     const phase = state.phase;
-    $('saved-context').hidden = !state.resumed;
+    const trainingName = namePractice();
+    $('review-title').textContent = trainingName ? 'How should this name appear?' : 'How long should the retry wait?';
+    $('review-explanation').textContent = state.task_explanation || (trainingName ? 'Strip surrounding spaces and shorten the name to the owner’s selected length.' : 'Keep the waits doubling until they reach the maximum selected by the owner.');
+    $('maximum-label').textContent = trainingName ? 'Maximum name length' : 'Maximum waiting time';
+    $('maximum-unit').textContent = trainingName ? 'characters' : 'seconds';
+    $('entry-exposure').textContent = trainingName ? 'This name-formatting exercise is separate from the software handoff pilot. Follow your facilitator’s training instructions.' : 'This saved exercise introduces the retry policy. Report this exposure before participating in a retry-task study.';
+    $('practice-exposure').textContent = trainingName ? 'This name-formatting practice uses different content from the retry study. Actual study eligibility remains your facilitator’s decision.' : 'Planning a retry pilot? Use unrelated training. Seeing this policy can affect later retry-task decisions.';
+    const choosing = state.resumed && !entryChosen;
+    $('entry-choice').hidden = !choosing;
+    $('entry-description').textContent = `${(state.attempts || []).length} submitted attempts · ${seconds(state.recorded_seconds)} recorded · ${state.status.replaceAll('_', ' ')}`;
+    $('saved-context').hidden = !state.resumed || choosing;
     $('saved-context-title').textContent = phase === 'finished' ? 'You’re viewing your saved exercise.' : 'You’ve resumed your saved exercise.';
-    $('saved-context-description').textContent = phase === 'submitted' ? `Your saved draft ${state.selected_maximum == null ? 'has no maximum waiting time' : `uses a maximum of ${maximumText(state.selected_maximum)}`}. Earlier attempts and recorded work are kept.` : phase === 'recovery' ? 'Recover the last confirmed checkpoint to continue your saved draft. Earlier attempts are kept.' : phase === 'intro' ? 'This saved exercise has not been started. Begin when you are ready.' : 'Your draft, earlier attempts, checks and recorded work are kept together.';
-    $('intro').hidden = phase !== 'intro';
-    $('recover').hidden = phase !== 'recovery';
-    $('working').hidden = !['review', 'submitted'].includes(phase);
-    $('saved').hidden = phase !== 'finished';
+    $('saved-context-description').textContent = phase === 'submitted' ? `Your saved draft ${state.selected_maximum == null ? 'has no maximum' : `uses a maximum of ${maximumText(state.selected_maximum)}`}. Earlier attempts and recorded work are kept.` : phase === 'recovery' ? 'Recover the last confirmed checkpoint to continue your saved draft. Earlier attempts are kept.' : phase === 'intro' ? 'This saved exercise has not been started. Begin when you are ready.' : 'Your draft, earlier attempts, checks and recorded work are kept together.';
+    $('intro').hidden = choosing || phase !== 'intro';
+    $('recover').hidden = choosing || phase !== 'recovery';
+    $('working').hidden = choosing || !['review', 'submitted'].includes(phase);
+    $('saved').hidden = choosing || phase !== 'finished';
     $('review-panel').hidden = phase !== 'review';
     $('results-panel').hidden = phase !== 'submitted';
     if (phase === 'recovery') document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
@@ -428,13 +449,13 @@
     const known = state.policy_maximum != null;
     $('policy-box').classList.toggle('unknown', !known);
     $('policy-label').textContent = known ? 'The owner’s selected maximum' : 'Missing from the handoff';
-    $('policy-value').textContent = known ? maximumText(state.policy_maximum) : 'Maximum waiting time unknown';
+    $('policy-value').textContent = known ? maximumText(state.policy_maximum) : trainingName ? 'Maximum name length unknown' : 'Maximum waiting time unknown';
     $('lookup-policy').hidden = known;
-    $('current-setting').textContent = state.selected_maximum == null ? 'The current code keeps increasing the wait without a maximum.' : `The saved draft limits every retry to ${maximumText(state.selected_maximum).toLowerCase()}.`;
+    $('current-setting').textContent = trainingName ? (state.selected_maximum == null ? 'The current code strips surrounding spaces but keeps the whole name.' : `The saved draft limits the stripped name to ${maximumText(state.selected_maximum)}.`) : state.selected_maximum == null ? 'The current code keeps increasing the wait without a maximum.' : `The saved draft limits every retry to ${maximumText(state.selected_maximum).toLowerCase()}.`;
     const preview = maximum => Array.from({length: 6}, (_, i) => maximum == null ? 2 ** i : Math.min(2 ** i, maximum)).join(', ');
-    $('wait-preview').textContent = `Your current code waits ${preview(state.selected_maximum)} seconds on retry attempts 1–6.`;
+    $('wait-preview').textContent = trainingName ? `Example output from the current draft: ${nameExample(state.selected_maximum)}` : `Your current code waits ${preview(state.selected_maximum)} seconds on retry attempts 1–6.`;
     $('policy-preview').hidden = !known;
-    $('policy-preview').textContent = known ? `The owner’s policy requires ${preview(state.policy_maximum)} seconds on those attempts.` : '';
+    $('policy-preview').textContent = known ? (trainingName ? `The owner’s limit would show ${nameExample(state.policy_maximum)} for the same example.` : `The owner’s policy requires ${preview(state.policy_maximum)} seconds on those attempts.`) : '';
     if (!dirty) $('maximum').value = state.selected_maximum ?? state.policy_maximum ?? '';
     if (first) restoreLocalDraft();
     $('unsaved-setting').hidden = !dirty;
@@ -456,15 +477,21 @@
     const unchecked = !!lastAttempt && !latest;
     $('check-details').replaceChildren(...checkList(lastAttempt).children);
     $('result-check-details').hidden = !(lastAttempt?.check_details || []).length;
-    $('results-title').textContent = unchecked && state.selected_maximum != null ? `Your draft caps retries at ${maximumText(state.selected_maximum)}.` : unresolved ? 'Your saved attempt was left unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
+    $('results-title').textContent = unchecked && state.selected_maximum != null ? `Your draft uses a maximum of ${maximumText(state.selected_maximum)}.` : unresolved ? 'Your saved attempt was left unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
     $('result-summary').textContent = latest?.summary || 'Task checks not run';
     $('failure-example').hidden = !latest?.first_failed_example;
     $('failure-example').textContent = latest?.first_failed_example || '';
     const allPassed = latest?.checks?.length > 0 && latest.checks.every(check => check.passed === true);
     const blocker = state.unresolved_reason || lastAttempt?.reason || 'See the saved attempt.';
-    $('result-explanation').textContent = unchecked ? 'The earlier attempt stopped before checks ran. Continue to check the draft, or review it first. Its original reason stays in history.' : unresolved ? `Reason saved with that attempt: ${blocker}` : allPassed ? (known ? 'The submitted change passes all six examples. You looked up the missing rule and checked the repair. Finish to see the work recorded across your attempts.' : 'All six examples passed. The owner’s rule has yet to be looked up in this exercise. Review the draft and confirm that rule before relying on this result.') : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'The task outcome is unknown. Continue to check the saved draft, or review or edit it first.';
-    $('result-insight').hidden = !state.captured_wait_example || !latest;
-    if (state.captured_wait_example) {
+    $('result-explanation').textContent = unchecked ? 'The earlier attempt stopped before checks ran. Continue to check the draft, or review it first. Its original reason stays in history.' : unresolved ? `Reason saved with that attempt: ${blocker}` : allPassed ? (known ? `The submitted change passes all ${latest.checks.length} examples. You looked up the missing rule and checked the repair. Finish to see the work recorded across your attempts.` : `All ${latest.checks.length} examples passed. The owner’s rule has yet to be looked up in this exercise. Review the draft and confirm that rule before relying on this result.`) : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'The task outcome is unknown. Continue to check the saved draft, or review or edit it first.';
+    $('result-insight').hidden = (!state.captured_wait_example && !state.captured_example) || !latest;
+    $('original-example-label').textContent = trainingName ? 'Original example output' : 'Original at retry 6';
+    $('captured-example-label').textContent = trainingName ? 'Captured example output' : 'Captured at retry 6';
+    if (trainingName && state.captured_example) {
+      $('original-wait').textContent = JSON.stringify(state.captured_example.original);
+      $('captured-wait').textContent = JSON.stringify(state.captured_example.captured);
+      $('result-learning').textContent = 'The handoff left a requirement for you to find. Your receipt retains the work and every submitted version.';
+    } else if (state.captured_wait_example) {
       $('original-wait').textContent = maximumText(state.captured_wait_example.original_seconds);
       $('captured-wait').textContent = maximumText(state.captured_wait_example.captured_seconds);
       $('result-learning').textContent = known ? 'The handoff omitted a decision that someone still had to find. The fixed checks cover their stated examples; independent acceptance is still open.' : 'The saved exercise has no policy lookup. Passing examples alone cannot record that the owner’s decision was checked.';
@@ -483,7 +510,8 @@
     $('receipt-path').textContent = state.receipt_path || state.run_path || '';
     $('resume-command').textContent = state.resume_command || '';
     $('continue-saved').textContent = state.status === 'in_progress' ? 'Continue my saved draft' : 'Review this exercise again';
-    if (phase !== lastPhase && ['recovery', 'review', 'submitted', 'finished'].includes(phase) && !document.querySelector('dialog[open]')) {
+    if (choosing && first) requestAnimationFrame(() => $('entry-title').focus());
+    if (!choosing && phase !== lastPhase && ['recovery', 'review', 'submitted', 'finished'].includes(phase) && !document.querySelector('dialog[open]')) {
       requestAnimationFrame(() => { if (!document.querySelector('dialog[open]')) $(phase === 'submitted' ? 'results-title' : phase === 'finished' ? 'saved-title' : phase === 'recovery' ? 'recover-title' : 'review-title').focus(); });
     }
     lastPhase = phase;
@@ -554,6 +582,7 @@
       disconnected = false;
       if (operation.action === 'attach') attached = true;
       if (operation.action === 'set_maximum') { dirty = false; saveLocalDraft(); }
+      if (operation.action === 'new_exercise') { location.reload(); return true; }
       render(data);
       if (!quiet) message(operation.action === 'submit' ? 'Your submission and task checks are saved.' : operation.action === 'save' || operation.action === 'finish' ? 'Your exercise is saved.' : 'Your progress is saved locally.');
       return true;
@@ -572,7 +601,7 @@
 
   function act(action, extra = {}, quiet = false) {
     if (!state || pending || uncertain || tokenExpired || superseded || blocked || needsReconnect || !attached) return Promise.resolve(false);
-    return send({action, client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision, ...extra}, quiet);
+    return send({action, client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision, practice_id: state.practice_id, ...extra}, quiet);
   }
 
   function showChecks() {
@@ -585,7 +614,7 @@
       pendingMaximum = value;
       $('mismatch-description').textContent = `You entered ${maximumText(value)}. The owner selected ${maximumText(state.policy_maximum)}.`;
       const attempt = Array.from({length: 8}, (_, index) => index + 1).find(number => Math.min(2 ** (number - 1), value) !== Math.min(2 ** (number - 1), state.policy_maximum));
-      $('mismatch-example').textContent = attempt ? `For attempt ${attempt}, this setting would wait ${maximumText(Math.min(2 ** (attempt - 1), value))}. The policy requires ${maximumText(Math.min(2 ** (attempt - 1), state.policy_maximum))}.` : 'You can apply the owner’s value, keep yours for the checks, or return to editing.';
+      $('mismatch-example').textContent = namePractice() ? `For the example name, your setting shows ${nameExample(value)}. The owner’s limit shows ${nameExample(state.policy_maximum)}.` : attempt ? `For attempt ${attempt}, this setting would wait ${maximumText(Math.min(2 ** (attempt - 1), value))}. The policy requires ${maximumText(Math.min(2 ** (attempt - 1), state.policy_maximum))}.` : 'You can apply the owner’s value, keep yours for the checks, or return to editing.';
       $('use-policy').textContent = `Use policy maximum (${maximumText(state.policy_maximum)})`;
       $('keep-maximum').textContent = `Keep ${maximumText(value)} for the checks`;
       $('mismatch-dialog').showModal();
@@ -596,11 +625,14 @@
 
   $('maximum-form').onsubmit = event => {
     event.preventDefault();
-    if (!validMaximum()) { message('Enter a positive whole number of seconds.', true); $('maximum').focus(); return; }
+    if (!validMaximum()) { message(`Enter a positive whole number of ${namePractice() ? 'characters' : 'seconds'}.`, true); $('maximum').focus(); return; }
     applyMaximum(Number($('maximum').value));
   };
   $('maximum').oninput = () => { dirty = true; $('unsaved-setting').hidden = false; saveLocalDraft(); if (state) render(state); };
   $('reset-maximum').onclick = () => { dirty = false; saveLocalDraft(); render(state); };
+  $('open-previous').onclick = () => { entryChosen = true; lastPhase = null; render(state); if (state.phase === 'intro') $('intro-title').focus(); };
+  $('new-exercise').onclick = () => act('new_exercise');
+  $('new-after-result').onclick = () => act('new_exercise');
   $('start-review').onclick = () => act('start');
   $('recover-review').onclick = () => act('recover');
   $('lookup-policy').onclick = () => act('lookup');
@@ -646,12 +678,12 @@
   $('reload-page').onclick = () => { saveLocalDraft(); location.reload(); };
   window.addEventListener('beforeunload', saveLocalDraft);
   setInterval(() => {
-    if (state?.active && !pending && !uncertain && !tokenExpired && !document.hidden) act('heartbeat', {}, true);
+    if ((!state?.resumed || entryChosen) && state?.active && !pending && !uncertain && !tokenExpired && !document.hidden) act('heartbeat', {}, true);
   }, 5000);
   setInterval(renderClock, 1000);
   async function initialize() {
     if (await refresh()) {
-      await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision});
+      await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision, practice_id: state.practice_id});
     }
   }
   async function reconnect() {
@@ -660,7 +692,7 @@
     attached = false;
     clientId = crypto.randomUUID();
     controls();
-    await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision});
+    await send({action: 'attach', client_id: clientId, operation_id: crypto.randomUUID(), expected_revision: state.revision, practice_id: state.practice_id});
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && (state?.active || pending)) {

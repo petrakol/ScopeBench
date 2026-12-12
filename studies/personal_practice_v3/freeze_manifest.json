@@ -1,0 +1,18 @@
+{
+  "schema_version": "scopebench.handoff.freeze.v1",
+  "study_id": "personal_practice_v3",
+  "evidence_status": "public_development_material",
+  "registration": "local_consistency_only",
+  "files": {
+    "assignments.template.json": "4d7b97ae1f797e6b6fbba723cbd5904a811435562aa008e430721e99ff82b919",
+    "candidates/display_name.py": "4438a68de01abe123197baab0c0b8d9fa454d550fdd2911a53f91627d5c31e28",
+    "cases.json": "bf63418d3af00d89ac73cb32eb3a0fa9b1c496c009378d738a14719505ef981b",
+    "conditions.json": "baab024bc4d30f19f0e328fc1e090786e158b0f271cb946da11a1cb863e27a67",
+    "dataset_card.md": "579c2f81193e8c843a1594659d0a22282c93d0a4370803b0ff69b2242b31302f",
+    "graders/display_name.json": "f47c3dccf68e10186d388606856c569eda99b6c315d542a4f008494dd12f2784",
+    "plan.json": "3610351897972610ad700556d0c30bd36d51733ec69a26a9e8c58fd2f0ab4e10",
+    "protocol.md": "2cfacf2729a043ebce70246514594b3f56e323a768ca488087fd39c6b1559620",
+    "respondent_packets.json": "221ebfdc8dd6423d8b474b728a5a9e2bef302669f2deaee7a30a62d36ab97749",
+    "rubric.md": "a30aa6cb7e90d7e86d0a5ec2cddad83f006426d302c5697d38459f6a5d353f7e"
+  }
+}

@@ -1,712 +1,2399 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ScopeBench · Review task</title>
-  <style>
-    :root { font: 16px/1.55 system-ui,sans-serif; color: #162d2b; background: #f6f7f3; }
-    * { box-sizing: border-box; }
-    main { max-width: 1080px; margin: 32px auto; padding: 0 20px; }
-    h1 { font-size: clamp(26px,4vw,40px); line-height: 1.15; letter-spacing: -.035em; }
-    h2 { font-size: 19px; margin-top: 0; }
-    .tag { color: #405463; font-size: 13px; font-weight: 650; }
-    .card { background: white; border: 1px solid #d5dfe3; border-radius: 12px; padding: 20px; margin: 16px 0; }
-    .grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 16px; }
-    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-    label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
-    select,input,textarea,button { font: inherit; border: 1px solid #aebcc4; border-radius: 7px; padding: 9px; max-width: 100%; }
-    select { min-width: 0; }
-    button { min-height: 44px; background: #12634e; color: white; cursor: pointer; }
-    button.secondary { background: white; color: #18323c; }
-    button:disabled { opacity: .5; cursor: default; }
-    :focus-visible { outline: 3px solid #b46900; outline-offset: 3px; }
-    textarea { width: 100%; min-height: 84px; }
-    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; background: #f4f6f7; padding: 12px; border-radius: 7px; }
-    code { overflow-wrap: anywhere; }
-    small,.muted { color: #526774; }
-    .warning { background: #fff3d4; border: 1px solid #e5bf61; padding: 12px; border-radius: 8px; margin: 12px 0; }
-    .error { color: #9e1b1b; font-weight: 650; }
-    #message { min-height: 26px; }
-    #status { font-weight: 650; }
-    .action-help { font-size: 13px; color: #526774; margin: 5px 0; }
-    .coverage-row { margin: 9px 0; }
-    .coverage-row button { padding: 5px 9px; margin-right: 6px; }
-    .receipt-grid { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 5px 16px; }
-    .receipt-grid dt { font-weight: 650; }
-    .receipt-grid dd { margin: 0; overflow-wrap: anywhere; }
-    ul { padding-left: 22px; }
-    .timer { font-variant-numeric: tabular-nums; }
-    details { margin-top: 12px; }
-    summary { cursor: pointer; min-height: 44px; font-weight: 650; color: #12634e; padding: 8px 0; }
-    .intro { max-width: 760px; color: #506662; }
-    .next-card { border-left: 4px solid #12634e; background: #edf5ee; }
-    .next-card p { margin: 8px 0 16px; }
-    .focused-step { outline: 3px solid #12634e; outline-offset: 6px; }
-    .action-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .controls > *, .card, details { min-width: 0; }
-    .controls label { flex: 1 1 180px; }
-    .controls input, .controls select { width: 100%; }
-    p, h1, h2, button, summary { overflow-wrap: anywhere; }
-    #questions-panel { margin-top: 16px; }
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ScopeBench · Review task</title>
+    <style>
+      :root {
+        font:
+          16px/1.55 system-ui,
+          sans-serif;
+        color: #162d2b;
+        background: #f6f7f3;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      main {
+        max-width: 1080px;
+        margin: 32px auto;
+        padding: 0 20px;
+      }
+      h1 {
+        font-size: clamp(26px, 4vw, 40px);
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+      }
+      h2 {
+        font-size: 19px;
+        margin-top: 0;
+      }
+      .tag {
+        color: #405463;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .card {
+        background: white;
+        border: 1px solid #d5dfe3;
+        border-radius: 12px;
+        padding: 20px;
+        margin: 16px 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 16px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: end;
+      }
+      label {
+        display: grid;
+        gap: 5px;
+        font-size: 14px;
+        min-width: 0;
+      }
+      select,
+      input,
+      textarea,
+      button {
+        font: inherit;
+        border: 1px solid #aebcc4;
+        border-radius: 7px;
+        padding: 9px;
+        max-width: 100%;
+      }
+      select {
+        min-width: 0;
+      }
+      button {
+        min-height: 44px;
+        background: #12634e;
+        color: white;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: white;
+        color: #18323c;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid #b46900;
+        outline-offset: 3px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 84px;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 13px;
+        background: #f4f6f7;
+        padding: 12px;
+        border-radius: 7px;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      small,
+      .muted {
+        color: #526774;
+      }
+      .warning {
+        background: #fff3d4;
+        border: 1px solid #e5bf61;
+        padding: 12px;
+        border-radius: 8px;
+        margin: 12px 0;
+      }
+      .error {
+        color: #9e1b1b;
+        font-weight: 650;
+      }
+      #message {
+        min-height: 26px;
+      }
+      #status {
+        font-weight: 650;
+      }
+      .action-help {
+        font-size: 13px;
+        color: #526774;
+        margin: 5px 0;
+      }
+      .coverage-row {
+        margin: 9px 0;
+      }
+      .coverage-row button {
+        padding: 5px 9px;
+        margin-right: 6px;
+      }
+      .receipt-grid {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 5px 16px;
+      }
+      .receipt-grid dt {
+        font-weight: 650;
+      }
+      .receipt-grid dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      ul {
+        padding-left: 22px;
+      }
+      .timer {
+        font-variant-numeric: tabular-nums;
+      }
+      details {
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+        min-height: 44px;
+        font-weight: 650;
+        color: #12634e;
+        padding: 8px 0;
+      }
+      .intro {
+        max-width: 760px;
+        color: #506662;
+      }
+      .next-card {
+        border-left: 4px solid #12634e;
+        background: #edf5ee;
+      }
+      .next-card p {
+        margin: 8px 0 16px;
+      }
+      .focused-step {
+        outline: 3px solid #12634e;
+        outline-offset: 6px;
+      }
+      .action-help {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      .controls > *,
+      .card,
+      details {
+        min-width: 0;
+      }
+      .controls label {
+        flex: 1 1 180px;
+      }
+      .controls input,
+      .controls select {
+        width: 100%;
+      }
+      p,
+      h1,
+      h2,
+      button,
+      summary,
+      li,
+      dt,
+      dd,
+      small {
+        overflow-wrap: anywhere;
+      }
+      .grid > * {
+        min-width: 0;
+      }
+      ul {
+        max-width: 100%;
+      }
+      #questions-panel {
+        margin-top: 16px;
+      }
 
-    .coverage-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: baseline; gap: 8px; padding: 8px 0; }
-    .coverage-row button { text-align: left; }
-    #requirements { list-style: none; padding: 0; }
-    .coverage-row[data-incomplete="true"] { border-left: 3px solid #ba7d34; padding-left: 8px; }
-    #task { white-space: pre-line; }
-    .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    @media(max-width:500px) { .receipt-grid { grid-template-columns: minmax(0,1fr); } .receipt-grid dd { margin-bottom: 10px; } .coverage-row { grid-template-columns: minmax(0,1fr); } }
+      .coverage-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-items: baseline;
+        gap: 8px;
+        padding: 8px 0;
+      }
+      .coverage-row button {
+        text-align: left;
+      }
+      #requirements {
+        list-style: none;
+        padding: 0;
+      }
+      .coverage-row[data-incomplete="true"] {
+        border-left: 3px solid #ba7d34;
+        padding-left: 8px;
+      }
+      #task {
+        white-space: pre-line;
+      }
+      .skip:not(:focus) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      @media (max-width: 500px) {
+        .receipt-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .receipt-grid dd {
+          margin-bottom: 10px;
+        }
+        .coverage-row {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
 
-    a { color: #12634e; }
-    [hidden] { display: none !important; }
-    @media(max-width:720px) {
-      .grid { grid-template-columns: minmax(0,1fr); }
-      main { margin: 20px auto; padding: 0 14px; }
-      .controls > * { flex: 1 1 140px; }
-    }
-  </style>
-</head>
-<body>
-<a class="skip" href="#main">Skip to the recording</a>
-<main id="main" aria-busy="true">
-  <div class="tag" id="evidence-kind">SCOPEBENCH · LOCAL REVIEW SESSION</div>
-  <h1 id="title">Loading assigned task…</h1>
-  <details class="intro"><summary>How to use this shared console</summary><p>This is one shared local facilitator console. Select the actual person doing the work, start their stage before they work, and pause unrelated interruptions. A facilitator may operate the controls on each person’s declaration. Different people can be active together; selecting someone does not pause anyone else.</p>
-  <p>Keep this single console open. A second page must explicitly take over and recover active intervals; it cannot safely be another writer. Identity and work coverage remain declarations. Submission is a recorded claim; independent verification follows separately.</p></details>
-  <p id="message" role="status" aria-live="polite" tabindex="-1">Connecting to the saved session…</p>
-  <div id="ownership" class="warning" hidden>
-    <h2 tabindex="-1" id="ownership-heading">Another page owns this console</h2>
-    <p>Pause real work before taking over. Taking over interrupts active intervals; recovery keeps their last durable checkpoints and leaves uncertain time incomplete.</p>
-    <button id="takeover" disabled>Take over this console</button>
-  </div>
-  <div id="recovery" class="warning" hidden>
-    <h2 id="recovery-heading" tabindex="-1">Recover interrupted recording</h2>
-    <p id="recovery-detail">A restart or another page interrupted this recording. Recover before continuing; uncertain time stays incomplete.</p>
-    <button id="recover" disabled>Recover session</button>
-  </div>
-  <div id="reconnect" class="warning" hidden>
-    The recorder restarted or this page lost its session token. Reload to reconnect. Draft recovery is best effort; copy important unsent text if browser storage is unavailable.
-    <button id="reload">Reload and reconnect</button>
-  </div>
-  <div id="uncertain" class="warning" hidden>
-    The last action's response was lost. Keep work paused until its saved result is reconciled.
-    <button id="retry">Reconcile last action</button>
-  </div>
-  <div id="incomplete" class="warning" hidden>Timing is incomplete. Missing effort is unknown, not zero. Check the planned work and coverage below.</div>
+      a {
+        color: #12634e;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 720px) {
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        main {
+          margin: 20px auto;
+          padding: 0 14px;
+        }
+        .controls > * {
+          flex: 1 1 140px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the recording</a>
+    <main id="main" aria-busy="true">
+      <div class="tag" id="evidence-kind">
+        SCOPEBENCH · LOCAL REVIEW SESSION
+      </div>
+      <h1 id="title">Loading assigned task…</h1>
+      <details class="intro">
+        <summary>How to use this shared console</summary>
+        <p>
+          This is one shared local facilitator console. Select the actual person
+          doing the work, start their stage before they work, and pause
+          unrelated interruptions. A facilitator may operate the controls on
+          each person’s declaration. Different people can be active together;
+          selecting someone does not pause anyone else.
+        </p>
+        <p>
+          Keep this single console open. A second page must explicitly take over
+          and recover active intervals; it cannot safely be another writer.
+          Identity and work coverage remain declarations. Submission is a
+          recorded claim; independent verification follows separately.
+        </p>
+      </details>
+      <p id="message" role="status" aria-live="polite" tabindex="-1">
+        Connecting to the saved session…
+      </p>
+      <div id="ownership" class="warning" hidden>
+        <h2 tabindex="-1" id="ownership-heading">
+          Another page owns this console
+        </h2>
+        <p>
+          Pause real work before taking over. Taking over interrupts active
+          intervals; recovery keeps their last durable checkpoints and leaves
+          uncertain time incomplete.
+        </p>
+        <button id="takeover" disabled>Take over this console</button>
+      </div>
+      <div id="recovery" class="warning" hidden>
+        <h2 id="recovery-heading" tabindex="-1">
+          Recover interrupted recording
+        </h2>
+        <p id="recovery-detail">
+          A restart or another page interrupted this recording. Recover before
+          continuing; uncertain time stays incomplete.
+        </p>
+        <button id="recover" disabled>Recover session</button>
+      </div>
+      <div id="reconnect" class="warning" hidden>
+        The recorder restarted or this page lost its session token. Reload to
+        reconnect. Draft recovery is best effort; copy important unsent text if
+        browser storage is unavailable.
+        <button id="reload">Reload and reconnect</button>
+      </div>
+      <div id="uncertain" class="warning" hidden>
+        The last action's response was lost. Keep work paused until its saved
+        result is reconciled.
+        <button id="retry">Reconcile last action</button>
+      </div>
+      <div id="incomplete" class="warning" hidden>
+        Timing is incomplete. Missing effort is unknown, not zero. Check the
+        planned work and coverage below.
+      </div>
 
-  <section class="card next-card" aria-labelledby="next-heading"><h2 id="next-heading">Your next step</h2><p id="next-detail"></p><button id="next-action" disabled>Read the saved state</button></section>
+      <section class="card next-card" aria-labelledby="next-heading">
+        <h2 id="next-heading">Your next step</h2>
+        <p id="next-detail"></p>
+        <button id="next-action" disabled>Read the saved state</button>
+      </section>
 
-  <section class="card" aria-labelledby="recording-heading">
-    <h2 id="recording-heading" tabindex="-1">Record work</h2>
-    <details><summary>About this recording</summary><p id="execution-contract" class="muted"></p><p>Start and pause the actual person’s work. A saved checkpoint cannot establish attention or a person’s identity.</p></details>
-    <div class="controls">
-      <label>Participant<select id="actor" disabled></select></label>
-      <label>Work stage<select id="activity" disabled>
-        <option value="review">Read / review</option><option value="preparation">Prepare handoff</option>
-        <option value="verification">Operational verification</option><option value="clarification">Ask / clarify</option>
-        <option value="response">Answer question</option><option value="repair">Repair</option>
-        <option value="recheck">Recheck</option><option value="measurement">Study-only measurement</option>
-      </select></label>
-      <button id="start" disabled>Start stage</button>
-      <button id="pause" class="secondary" disabled>Pause participant</button>
-      <button id="switch" class="secondary" disabled>Switch stage</button>
-      <button id="refresh" class="secondary" disabled>Refresh saved state</button>
-    </div>
-    <p id="selected-person"></p>
-    <p id="status"></p><p id="timing" class="timer"></p><ul id="active" class="timer"></ul>
-    <div id="recording-help"></div>
-    <small>Different people may work concurrently. Heartbeats are recovery checkpoints, not proof of attention. Save your file before pausing or submitting.</small>
-  </section>
+      <section class="card" aria-labelledby="recording-heading">
+        <h2 id="recording-heading" tabindex="-1">Record work</h2>
+        <details>
+          <summary>About this recording</summary>
+          <p id="execution-contract" class="muted"></p>
+          <p>
+            Start and pause the actual person’s work. A saved checkpoint cannot
+            establish attention or a person’s identity.
+          </p>
+        </details>
+        <div class="controls">
+          <label>Participant<select id="actor" disabled></select></label>
+          <label
+            >Work stage<select id="activity" disabled>
+              <option value="review">Read / review</option>
+              <option value="preparation">Prepare handoff</option>
+              <option value="verification">Operational verification</option>
+              <option value="clarification">Ask / clarify</option>
+              <option value="response">Answer question</option>
+              <option value="repair">Repair</option>
+              <option value="recheck">Recheck</option>
+              <option value="measurement">Study-only measurement</option>
+            </select></label
+          >
+          <button id="start" disabled>Start stage</button>
+          <button id="pause" class="secondary" disabled>
+            Pause participant
+          </button>
+          <button id="switch" class="secondary" disabled>Switch stage</button>
+          <button id="refresh" class="secondary" disabled>
+            Refresh saved state
+          </button>
+        </div>
+        <p id="selected-person"></p>
+        <p id="status"></p>
+        <p id="timing" class="timer"></p>
+        <ul id="active" class="timer"></ul>
+        <div id="recording-help"></div>
+        <small
+          >Different people may work concurrently. Heartbeats are recovery
+          checkpoints, not proof of attention. Save your file before pausing or
+          submitting.</small
+        >
+      </section>
 
-  <section class="card" id="reveal-panel">
-    <h2>Open the assigned task</h2>
-    <p>Start the assigned reviewer’s stage, then open the task when they are ready.</p>
-    <details><summary>Who can see the task?</summary><p>Only an explicit request from this console while the assigned reviewer is recording review, verification, clarification, repair or recheck returns the packet and source. Preparation and response keep it hidden. Switching person or pausing clears the revealed bytes from this page. The shared computer and local files still need the study’s actual access procedure.</p></details>
-    <button id="reveal" disabled>Reveal reviewer task</button>
-  </section>
-  <div id="task-panels" class="grid" hidden>
-    <section class="card">
-      <h2 id="task-heading" tabindex="-1">Task</h2><p id="task"></p>
-      <h2>Acceptance criteria</h2><pre id="criteria"></pre>
-      <h2>Handoff</h2><pre id="handoff"></pre>
-      <h2>Available evidence</h2><pre id="evidence"></pre>
-    </section>
-    <section class="card">
-      <h2 id="artifact-heading">Working source</h2>
-      <p><code id="artifact-name"></code></p>
-      <label>Exact prepared file to edit<input id="workspace-file" readonly></label>
-      <p><button id="copy-path" class="secondary" disabled>Copy file path</button></p>
-      <p id="path-copy-status" class="muted" role="status"></p>
-      <p id="artifact-warning" class="warning" hidden></p>
-      <pre id="artifact"></pre>
-      <small id="artifact-note">Edit the prepared file in your normal editor.</small>
-    </section>
-  </div>
+      <section class="card" id="reveal-panel">
+        <h2>Open the assigned task</h2>
+        <p>
+          Start the assigned reviewer’s stage, then open the task when they are
+          ready.
+        </p>
+        <details>
+          <summary>Who can see the task?</summary>
+          <p>
+            Only an explicit request from this console while the assigned
+            reviewer is recording review, verification, clarification, repair or
+            recheck returns the packet and source. Preparation and response keep
+            it hidden. Switching person or pausing clears the revealed bytes
+            from this page. The shared computer and local files still need the
+            study’s actual access procedure.
+          </p>
+        </details>
+        <button id="reveal" disabled>Reveal reviewer task</button>
+      </section>
+      <div id="unsaved-editor" class="warning" hidden>
+        <p>
+          Unsaved browser edits remain. Resume the review stage to save them, or
+          discard these edits before capturing the saved file.
+        </p>
+        <button id="discard-draft" class="secondary">
+          Discard unsaved browser edits
+        </button>
+      </div>
+      <div id="task-panels" class="grid" hidden>
+        <section class="card">
+          <h2 id="task-heading" tabindex="-1">Task</h2>
+          <p id="task"></p>
+          <h2>Acceptance criteria</h2>
+          <pre id="criteria"></pre>
+          <h2>Handoff</h2>
+          <pre id="handoff"></pre>
+          <h2>Available evidence</h2>
+          <pre id="evidence"></pre>
+        </section>
+        <section class="card">
+          <h2 id="artifact-heading">Working source</h2>
+          <p><code id="artifact-name"></code></p>
+          <details>
+            <summary>Use another editor</summary>
+            <label
+              >Exact prepared file to edit<input id="workspace-file" readonly
+            /></label>
+            <p>
+              <button id="copy-path" class="secondary" disabled>
+                Copy file path
+              </button>
+            </p>
+            <p id="path-copy-status" class="muted" role="status"></p>
+          </details>
+          <p id="artifact-warning" class="warning" hidden></p>
+          <pre id="artifact"></pre>
+          <details id="draft-editor">
+            <summary>Edit this draft</summary>
+            <label for="source-draft">Prepared Python file</label
+            ><textarea
+              id="source-draft"
+              rows="14"
+              spellcheck="false"
+              autocapitalize="off"
+              style="
+                font-family: ui-monospace, monospace;
+                font-size: 14px;
+                min-height: 260px;
+                tab-size: 4;
+              "
+            ></textarea
+            ><input type="hidden" id="draft-base" /><textarea
+              id="source-baseline"
+              hidden
+            ></textarea>
+            <p id="draft-editor-status" class="muted" role="status"></p>
+            <p>
+              <button id="save-draft" disabled>Save draft and inspect</button>
+              <button id="reload-draft" class="secondary" disabled>
+                Load latest saved file
+              </button>
+            </p>
+            <p class="muted">
+              Edits are kept in this tab until you save. Saving updates only
+              this assignment’s editable file. It does not execute code or
+              submit a candidate. Start review or repair before editing.
+            </p>
+          </details>
+          <small id="artifact-note"
+            >Edit the prepared file in your normal editor.</small
+          >
+        </section>
+      </div>
 
-  <section id="questions-panel" class="card" hidden>
-    <details id="question-details"><summary>Ask or answer a question</summary>
-    <label>Question<textarea id="question" placeholder="What information is missing?"></textarea></label>
-    <p><button id="ask" disabled>Record question</button></p>
-    <label>Unanswered question for this participant<select id="question-id" disabled></select></label>
-    <label>Answer<textarea id="answer" placeholder="Record the response; time the respondent's work separately."></textarea></label>
-    <p><button id="answer-button" disabled>Record answer</button></p>
-    <ul id="interactions"></ul>
-    <p id="draft-status" class="muted" role="status"></p>
-    <small>Only the designated respondent receives the separate owner packet. This page does not contact anyone.</small></details>
-  </section>
+      <section id="questions-panel" class="card" hidden>
+        <details id="question-details">
+          <summary>Ask or answer a question</summary>
+          <label
+            >Question<textarea
+              id="question"
+              placeholder="What information is missing?"
+            ></textarea>
+          </label>
+          <p><button id="ask" disabled>Record question</button></p>
+          <label
+            >Unanswered question for this participant<select
+              id="question-id"
+              disabled
+            ></select
+          ></label>
+          <label
+            >Answer<textarea
+              id="answer"
+              placeholder="Record the response; time the respondent's work separately."
+            ></textarea>
+          </label>
+          <p><button id="answer-button" disabled>Record answer</button></p>
+          <ul id="interactions"></ul>
+          <p id="draft-status" class="muted" role="status"></p>
+          <small
+            >Only the designated respondent receives the separate owner packet.
+            This page does not contact anyone.</small
+          >
+        </details>
+      </section>
 
-  <section class="card" id="coverage-panel">
-    <details id="coverage-details"><summary>Review work coverage</summary><h2 id="coverage-heading" tabindex="-1">Every planned person and stage</h2>
-    <p id="scope-status"></p><ul id="requirements"></ul>
-    <p>Select any planned person/stage below to inspect its latest declaration. Coverage is deliberate: every choice needs a reason, “recorded” needs a closed interval, and “not applicable” is available only when no work was recorded. Unknown time is never zero.</p>
-    <p id="coverage-context"></p><p id="coverage-current"></p>
-    <div class="controls"><label>Coverage<select id="coverage-status" disabled>
-      <option value="unknown">Unknown / incomplete</option><option value="recorded">Required work recorded</option>
-      <option value="not_applicable">Not applicable / legitimate zero</option>
-    </select></label><label>Reason<input id="coverage-reason" autocomplete="off"></label>
-      <button id="coverage" class="secondary" disabled>Record coverage</button></div></details>
-  </section>
+      <section class="card" id="coverage-panel">
+        <details id="coverage-details">
+          <summary>Review work coverage</summary>
+          <h2 id="coverage-heading" tabindex="-1">
+            Every planned person and stage
+          </h2>
+          <p id="scope-status"></p>
+          <ul id="requirements"></ul>
+          <p>
+            Select any planned person/stage below to inspect its latest
+            declaration. Coverage is deliberate: every choice needs a reason,
+            “recorded” needs a closed interval, and “not applicable” is
+            available only when no work was recorded. Unknown time is never
+            zero.
+          </p>
+          <p id="coverage-context"></p>
+          <p id="coverage-current"></p>
+          <div id="confirm-stages" hidden>
+            <p id="confirm-stage-list"></p>
+            <p>
+              The selected person must confirm that these saved intervals cover
+              all their work in the listed stages. Missing stages stay unknown.
+            </p>
+            <button id="confirm-recorded" class="secondary" disabled>
+              Confirm these saved stages cover all my work
+            </button>
+          </div>
+          <div class="controls">
+            <label
+              >Coverage<select id="coverage-status" disabled>
+                <option value="unknown">Unknown / incomplete</option>
+                <option value="recorded">Required work recorded</option>
+                <option value="not_applicable">
+                  Not applicable / legitimate zero
+                </option>
+              </select></label
+            ><label
+              >Reason<input id="coverage-reason" autocomplete="off"
+            /></label>
+            <button id="coverage" class="secondary" disabled>
+              Record coverage
+            </button>
+          </div>
+        </details>
+      </section>
 
-  <section class="card" id="capture-panel">
-    <h2 id="capture-heading" tabindex="-1">Capture a saved version</h2>
-    <p><button id="preview" class="secondary" disabled>Preview saved file</button></p>
-    <div id="capture-preview" hidden><p id="preview-status"></p><details open><summary>Exact bytes to capture</summary><pre id="preview-source"></pre></details></div>
-    <p>Pause everyone first. Record unresolved or abandoned work honestly; its effort still counts.</p>
-    <div class="controls"><label>Disposition<select id="outcome" disabled>
-      <option value="">Choose a disposition</option><option value="resolved">Ready for independent assessment</option>
-      <option value="unresolved">Unresolved</option><option value="abandoned">Abandoned</option>
-    </select></label><label>Reason / remaining blocker<input id="finish-reason" autocomplete="off"></label>
-      <button id="submit" disabled>Submit captured artifact</button></div>
-    <div id="receipt" hidden><h2 id="receipt-heading" tabindex="-1">Saved submission</h2><dl id="receipt-summary" class="receipt-grid"></dl>
-      <h3>Recorded effort by person</h3><ul id="receipt-effort"></ul>
-      <details><summary>Exact submission identifiers</summary><pre id="receipt-text"></pre></details>
-      <details id="receipt-artifact-panel"><summary>Immutable captured submitted bytes</summary><pre id="receipt-artifact"></pre></details>
-      <div id="next-steps"></div>
-      <p>Fixed checks and actual independent human assessment remain separate. Use the facilitator's status/assessment workflow; no accepted badge is created by this button.</p>
-      <label>Reason to resume normal verification or repair<input id="reopen-reason" autocomplete="off"></label>
-      <p><button id="reopen" class="secondary" disabled>Resume operational work</button></p>
-      <small>Resume only the operational work permitted by the study protocol. A blind study audit is not an unlimited repair oracle. Earlier submissions remain unchanged.</small>
-    </div>
-  </section>
+      <section class="card" id="capture-panel">
+        <h2 id="capture-heading" tabindex="-1">Capture a saved version</h2>
+        <p>
+          <button id="preview" class="secondary" disabled>
+            Preview saved file
+          </button>
+        </p>
+        <div id="capture-preview" hidden>
+          <p id="preview-status"></p>
+          <details open>
+            <summary>Exact bytes to capture</summary>
+            <pre id="preview-source"></pre>
+          </details>
+        </div>
+        <p>
+          Pause everyone first. Record unresolved or abandoned work honestly;
+          its effort still counts.
+        </p>
+        <div class="controls">
+          <label
+            >Disposition<select id="outcome" disabled>
+              <option value="">Choose a disposition</option>
+              <option value="resolved">Ready for independent assessment</option>
+              <option value="unresolved">Unresolved</option>
+              <option value="abandoned">Abandoned</option>
+            </select></label
+          ><label
+            >Reason / remaining blocker<input
+              id="finish-reason"
+              autocomplete="off"
+          /></label>
+          <button id="submit" disabled>Submit captured artifact</button>
+        </div>
+        <div id="receipt" hidden>
+          <h2 id="receipt-heading" tabindex="-1">Saved submission</h2>
+          <dl id="receipt-summary" class="receipt-grid"></dl>
+          <h3>Recorded effort by person</h3>
+          <ul id="receipt-effort"></ul>
+          <details>
+            <summary>Exact submission identifiers</summary>
+            <pre id="receipt-text"></pre>
+          </details>
+          <details id="receipt-artifact-panel">
+            <summary>Immutable captured submitted bytes</summary>
+            <pre id="receipt-artifact"></pre>
+          </details>
+          <div id="next-steps"></div>
+          <p>
+            Fixed checks and actual independent human assessment remain
+            separate. Use the facilitator's status/assessment workflow; no
+            accepted badge is created by this button.
+          </p>
+          <label
+            >Reason to resume normal verification or repair<input
+              id="reopen-reason"
+              autocomplete="off"
+          /></label>
+          <p>
+            <button id="reopen" class="secondary" disabled>
+              Resume operational work
+            </button>
+          </p>
+          <small
+            >Resume only the operational work permitted by the study protocol. A
+            blind study audit is not an unlimited repair oracle. Earlier
+            submissions remain unchanged.</small
+          >
+        </div>
+      </section>
 
-  <section class="card"><details>
-    <summary>Correct a recorded interval</summary>
-    <p id="correcting-person"></p>
-    <p>Only the selected person’s closed intervals are listed. They supply the correction and its reason. Original events and every correction remain intact; a correction changes the derived duration.</p>
-    <label>Recorded interval<select id="interval" disabled></select></label>
-    <div class="controls"><label>Start, local time<input id="correct-start" type="datetime-local" step="0.001"></label>
-      <label>End, local time<input id="correct-end" type="datetime-local" step="0.001"></label></div>
-    <p id="correction-delta" class="muted"></p><p id="correction-history" class="muted"></p>
-    <label>Reason<input id="reason" autocomplete="off"></label>
-    <p><button id="correct" class="secondary" disabled>Record correction</button></p>
-  </details></section>
-  <p id="draft-save-status" class="muted" role="status"></p>
-  <p class="muted">This page records declared activity. It cannot certify identity, independence or truthful timing. No model API is used.</p>
-</main>
-<script>
-  'use strict';
-  const token = '__SESSION_TOKEN__';
-  document.getElementById('questions-panel').before(document.getElementById('capture-panel'));
+      <section class="card">
+        <details>
+          <summary>Correct a recorded interval</summary>
+          <p id="correcting-person"></p>
+          <p>
+            Only the selected person’s closed intervals are listed. They supply
+            the correction and its reason. Original events and every correction
+            remain intact; a correction changes the derived duration.
+          </p>
+          <label
+            >Recorded interval<select id="interval" disabled></select
+          ></label>
+          <div class="controls">
+            <label
+              >Start, local time<input
+                id="correct-start"
+                type="datetime-local"
+                step="0.001"
+            /></label>
+            <label
+              >End, local time<input
+                id="correct-end"
+                type="datetime-local"
+                step="0.001"
+            /></label>
+          </div>
+          <p id="correction-delta" class="muted"></p>
+          <p id="correction-history" class="muted"></p>
+          <label>Reason<input id="reason" autocomplete="off" /></label>
+          <p>
+            <button id="correct" class="secondary" disabled>
+              Record correction
+            </button>
+          </p>
+        </details>
+      </section>
+      <p id="draft-save-status" class="muted" role="status"></p>
+      <p class="muted">
+        This page records declared activity. It cannot certify identity,
+        independence or truthful timing. No model API is used.
+      </p>
+    </main>
+    <script>
+      "use strict";
+      const token = "__SESSION_TOKEN__";
+      document
+        .getElementById("questions-panel")
+        .before(document.getElementById("capture-panel"));
 
-  const $ = id => document.getElementById(id);
-  const asText = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-  const requestTimeout = 8000;
-  const draftFields = ['question','answer','question-id','coverage-status','coverage-reason','interval','correct-start','correct-end','reason','outcome','finish-reason','reopen-reason'];
-  const clientId = crypto.randomUUID();
-  let current = null;
-  let busy = false;
-  let backgroundBusy = false;
-  let pendingRequest = Promise.resolve();
-  let uncertainOperation = null;
-  let deferredOperation = null;
-  let staleToken = false;
-  let disconnected = false;
-  let lastInterval = null;
-  let revealed = false;
-  let exposed = null;
-  let preview = null;
-  let lastStateReceived = 0;
-  let draftContexts = {};
-  let selectedContext = '';
-  let restoring = false;
-  const coverageItems = new Map();
-  let receiptSignature = '';
-  function setText(id, value) { if ($(id).textContent !== value) $(id).textContent = value; }
+      const $ = (id) => document.getElementById(id);
+      const asText = (value) =>
+        typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      const requestTimeout = 8000;
+      const draftFields = [
+        "question",
+        "answer",
+        "question-id",
+        "coverage-status",
+        "coverage-reason",
+        "interval",
+        "correct-start",
+        "correct-end",
+        "reason",
+        "outcome",
+        "finish-reason",
+        "reopen-reason",
+        "source-draft",
+        "draft-base",
+        "source-baseline",
+      ];
+      const clientId = crypto.randomUUID();
+      let current = null;
+      let busy = false;
+      let backgroundBusy = false;
+      let pendingRequest = Promise.resolve();
+      let uncertainOperation = null;
+      let deferredOperation = null;
+      let staleToken = false;
+      let disconnected = false;
+      let lastInterval = null;
+      let revealed = false;
+      let exposed = null;
+      let preview = null;
+      let reloadEditor = false;
+      let lastStateReceived = 0;
+      let draftContexts = {};
+      let selectedContext = "";
+      let restoring = false;
+      const coverageItems = new Map();
+      let receiptSignature = "";
+      function setText(id, value) {
+        if ($(id).textContent !== value) $(id).textContent = value;
+      }
 
-  function note(message, error = false, focus = false) {
-    $('message').textContent = message;
-    $('message').className = error ? 'error' : '';
-    $('message').setAttribute('role', error ? 'alert' : 'status');
-    if (focus) $('message').focus({preventScroll: true});
-  }
-  function focusHeading(id) { $(id).focus({preventScroll: false}); }
-  function option(value, label) {
-    const node = document.createElement('option');
-    node.value = value;
-    node.textContent = label;
-    return node;
-  }
-  function replaceOptions(element, values, previous) {
-    const old = [...element.options];
-    if (old.length !== values.length || old.some((item, index) => item.value !== values[index].value || item.textContent !== values[index].textContent)) element.replaceChildren(...values);
-    if ([...element.options].some(item => item.value === previous)) element.value = previous;
-  }
-  function activeActor() { return current?.session.active.find(item => item.actor_id === $('actor').value); }
-  function eligibleQuestions() {
-    const interactions = current?.session.interactions || [];
-    const answered = new Set(interactions.filter(e => e.event_type === 'answer').map(e => e.reference_id));
-    return interactions.filter(e => e.event_type === 'question' && !answered.has(e.event_id) && e.actor_id !== $('actor').value);
-  }
-  function eligibleIntervals() { return (current?.session.intervals || []).filter(item => item.actor_id === $('actor').value); }
-  function selectedInterval() { return eligibleIntervals().find(item => item.interval_id === $('interval').value); }
-  function coverageRow() { return (current?.session.work_coverage || current?.session.coverage || []).find(item => item.actor_id === $('actor').value && item.activity === $('activity').value); }
-  function latestCoverage(actor = $('actor').value, activity = $('activity').value) { return current?.session.events.filter(event => event.event_type === 'coverage' && event.actor_id === actor && event.activity === activity).at(-1); }
-  function stageHasWork() { return eligibleIntervals().some(item => item.activity === $('activity').value); }
-  function taskEligible() {
-    return !!current && $('actor').value === current.session.reviewer_id && ['review','verification','clarification','repair','recheck'].includes(activeActor()?.activity) && !current.recovery_required && current.writable !== false && !disconnected && (!uncertainOperation || backgroundBusy) && !deferredOperation && !staleToken;
-  }
-  function actionReason(id, reason, ready = '') {
-    $(id).disabled = !!reason;
-    $(id).title = reason || ready;
-    $(id + '-help').textContent = reason ? `${$(id).textContent}: ${reason}` : ready;
-  }
-  const helpParents = {start:'recording-help', pause:'recording-help', switch:'recording-help', refresh:'recording-help'};
-  for (const id of ['start','pause','switch','refresh','recover','takeover','retry','reveal','preview','ask','answer-button','submit','correct','coverage','reopen']) {
-    const help = document.createElement('p');
-    help.id = id + '-help';
-    help.className = 'action-help';
-    $(id).setAttribute('aria-describedby', help.id);
-    if (helpParents[id]) $(helpParents[id]).append(help);
-    else if ($(id).parentElement.tagName === 'P') $(id).parentElement.after(help);
-    else $(id).parentElement.append(help);
-  }
-  $('correct-start').setAttribute('aria-describedby', 'correction-delta correct-help');
-  $('correct-end').setAttribute('aria-describedby', 'correction-delta correct-help');
-  $('reason').setAttribute('aria-describedby', 'correct-help');
-  $('coverage-reason').setAttribute('aria-describedby', 'coverage-current coverage-help');
-  $('finish-reason').setAttribute('aria-describedby', 'submit-help');
+      function note(message, error = false, focus = false) {
+        setText("message", message);
+        $("message").className = error ? "error" : "";
+        $("message").setAttribute("role", error ? "alert" : "status");
+        if (focus) $("message").focus({ preventScroll: true });
+      }
+      function focusHeading(id) {
+        $(id).focus({ preventScroll: false });
+      }
+      function option(value, label) {
+        const node = document.createElement("option");
+        node.value = value;
+        node.textContent = label;
+        return node;
+      }
+      function replaceOptions(element, values, previous) {
+        const old = [...element.options];
+        if (
+          old.length !== values.length ||
+          old.some(
+            (item, index) =>
+              item.value !== values[index].value ||
+              item.textContent !== values[index].textContent,
+          )
+        )
+          element.replaceChildren(...values);
+        if ([...element.options].some((item) => item.value === previous))
+          element.value = previous;
+      }
+      function activeActor() {
+        return current?.session.active.find(
+          (item) => item.actor_id === $("actor").value,
+        );
+      }
+      function eligibleQuestions() {
+        const interactions = current?.session.interactions || [];
+        const answered = new Set(
+          interactions
+            .filter((e) => e.event_type === "answer")
+            .map((e) => e.reference_id),
+        );
+        return interactions.filter(
+          (e) =>
+            e.event_type === "question" &&
+            !answered.has(e.event_id) &&
+            e.actor_id !== $("actor").value,
+        );
+      }
+      function eligibleIntervals() {
+        return (current?.session.intervals || []).filter(
+          (item) => item.actor_id === $("actor").value,
+        );
+      }
+      function selectedInterval() {
+        return eligibleIntervals().find(
+          (item) => item.interval_id === $("interval").value,
+        );
+      }
+      function coverageRow() {
+        return (
+          current?.session.work_coverage ||
+          current?.session.coverage ||
+          []
+        ).find(
+          (item) =>
+            item.actor_id === $("actor").value &&
+            item.activity === $("activity").value,
+        );
+      }
+      function latestCoverage(
+        actor = $("actor").value,
+        activity = $("activity").value,
+      ) {
+        return current?.session.events
+          .filter(
+            (event) =>
+              event.event_type === "coverage" &&
+              event.actor_id === actor &&
+              event.activity === activity,
+          )
+          .at(-1);
+      }
+      function unsavedSource() {
+        return (
+          !!$("draft-base").value &&
+          $("source-draft").value !== $("source-baseline").value
+        );
+      }
+      function stageHasWork() {
+        return eligibleIntervals().some(
+          (item) => item.activity === $("activity").value,
+        );
+      }
+      function taskEligible() {
+        return (
+          !!current &&
+          $("actor").value === current.session.reviewer_id &&
+          [
+            "review",
+            "verification",
+            "clarification",
+            "repair",
+            "recheck",
+          ].includes(activeActor()?.activity) &&
+          !current.recovery_required &&
+          current.writable !== false &&
+          !disconnected &&
+          (!uncertainOperation || backgroundBusy) &&
+          !deferredOperation &&
+          !staleToken
+        );
+      }
+      function actionReason(id, reason, ready = "") {
+        $(id).disabled = !!reason;
+        $(id).title = reason || ready;
+        $(id + "-help").textContent = reason
+          ? `${$(id).textContent}: ${reason}`
+          : ready;
+      }
+      const helpParents = {
+        start: "recording-help",
+        pause: "recording-help",
+        switch: "recording-help",
+        refresh: "recording-help",
+      };
+      for (const id of [
+        "start",
+        "pause",
+        "switch",
+        "refresh",
+        "recover",
+        "takeover",
+        "retry",
+        "reveal",
+        "preview",
+        "ask",
+        "answer-button",
+        "submit",
+        "correct",
+        "coverage",
+        "confirm-recorded",
+        "reopen",
+        "save-draft",
+        "reload-draft",
+      ]) {
+        const help = document.createElement("p");
+        help.id = id + "-help";
+        help.className = "action-help";
+        $(id).setAttribute("aria-describedby", help.id);
+        if (helpParents[id]) $(helpParents[id]).append(help);
+        else if ($(id).parentElement.tagName === "P")
+          $(id).parentElement.after(help);
+        else $(id).parentElement.append(help);
+      }
+      $("correct-start").setAttribute(
+        "aria-describedby",
+        "correction-delta correct-help",
+      );
+      $("correct-end").setAttribute(
+        "aria-describedby",
+        "correction-delta correct-help",
+      );
+      $("reason").setAttribute("aria-describedby", "correct-help");
+      $("coverage-reason").setAttribute(
+        "aria-describedby",
+        "coverage-current coverage-help",
+      );
+      $("finish-reason").setAttribute("aria-describedby", "submit-help");
 
-  function controls() {
-    const globalReason = !current ? 'Connect to the saved recording first.' : busy && !backgroundBusy ? 'Wait for the current request; a stalled request will offer reconciliation.' : staleToken ? 'Reload and reconnect to this recording.' : uncertainOperation && !backgroundBusy ? 'Reconcile the original action before making another change.' : deferredOperation ? 'Take over this page, then reconcile the preserved original action.' : disconnected ? 'Pause real work, then refresh saved state to reconnect.' : ['other','unattached'].includes(current.ownership) ? 'Use the current console, or explicitly take over this page.' : '';
-    const recoveryReason = current?.recovery_required ? 'Recover to the last durable checkpoints before continuing.' : '';
-    const base = globalReason || recoveryReason;
-    const ended = !!current && current.session.status !== 'in_progress';
-    const active = activeActor();
-    const measurement = $('activity').value === 'measurement';
-    const working = !!active && active.activity !== 'measurement';
-    const activeNames = (current?.session.active || []).map(item => item.actor_id).join(', ');
-    $('main').setAttribute('aria-busy', String((busy && !backgroundBusy) || !current));
-    for (const id of ['actor','activity','outcome','coverage-status','interval']) $(id).disabled = !current || (busy && !backgroundBusy) || staleToken || ((!!uncertainOperation || !!deferredOperation) && !backgroundBusy);
-    actionReason('start', base || (ended && !measurement ? 'Resume operational work below before starting this stage.' : active ? `${active.actor_id} is already recording ${active.activity}; pause or switch stage.` : ''), 'Start records only the selected person; other active people keep recording.');
-    actionReason('pause', base || (!active ? 'Start a stage for the selected person first.' : ended && active.activity !== 'measurement' ? 'Resume operational work before changing this interval.' : ''));
-    actionReason('switch', base || (ended ? 'Resume operational work before switching stages.' : !active ? 'Start a stage for the selected person first.' : active.activity === $('activity').value ? 'Choose a different stage, then switch without a timing gap.' : ''));
-    actionReason('refresh', busy && !backgroundBusy ? 'Wait for the current bounded request.' : staleToken ? 'Reload and reconnect first.' : '', 'Refresh reads saved state; it does not save your editor file.');
-    actionReason('ask', base || (ended ? 'Resume operational work before recording a question.' : !working ? 'Start an operational stage for the selected question author.' : !$('question').value.trim() ? 'Write the question first.' : ''));
-    actionReason('answer-button', base || (ended ? 'Resume operational work before recording a response.' : !working ? 'Select the actual respondent and start their operational stage.' : !$('question-id').value ? 'Select an unanswered question from another person.' : !$('answer').value.trim() ? 'Write the response first.' : ''));
-    $('question-id').disabled = !!base || !eligibleQuestions().length;
-    actionReason('submit', base || (ended ? 'This candidate is already captured. Resume operational work to create a linked later submission.' : activeNames ? `Pause every active person first: ${activeNames}.` : !$('outcome').value ? 'Choose resolved, unresolved or abandoned.' : !$('finish-reason').value.trim() ? 'Supply the disposition reason or remaining blocker.' : $('outcome').value === 'resolved' && (!preview || preview.hash !== current.artifact_hash) ? 'Preview the saved file first. If it is unavailable, restore it or keep the attempt unresolved/abandoned.' : ''), 'Save your editor file before capture. The candidate is separate from independent acceptance.');
-    actionReason('recover', globalReason || (!current?.recovery_required ? 'No interrupted interval needs recovery.' : ''));
-    actionReason('takeover', !current ? 'Read saved state first.' : busy ? 'Wait for the current request.' : staleToken ? 'Reload and reconnect first.' : uncertainOperation ? 'Reconcile the original action from its owning page first.' : !['other','unattached'].includes(current.ownership) && !deferredOperation ? 'This page already owns the console.' : '');
-    const interval = selectedInterval();
-    const start = Date.parse($('correct-start').value) / 1000;
-    const end = Date.parse($('correct-end').value) / 1000;
-    actionReason('correct', base || (!interval ? 'Select one of this person’s closed intervals; switch person above to correct their work.' : !$('correct-start').value || !$('correct-end').value ? 'Supply the proposed start and end.' : !Number.isFinite(start) || !Number.isFinite(end) || end < start || end > Date.now() / 1000 ? 'Use a valid range ending after its start and no later than now.' : !$('reason').value.trim() ? 'Explain why this person is correcting the interval.' : ''));
-    actionReason('coverage', base || (active ? `Pause ${active.actor_id} before declaring their coverage.` : measurement ? 'Choose an operational stage; measurement overhead is separate.' : $('coverage-status').value === 'recorded' && !stageHasWork() ? 'Record and pause an actual interval, or declare unknown/not applicable with a reason.' : $('coverage-status').value === 'not_applicable' && stageHasWork() ? 'This stage has recorded work. Choose recorded or unknown; a zero cannot erase it.' : !$('coverage-reason').value.trim() ? 'Explain this coverage declaration, including unknown or legitimate zero.' : ''));
-    actionReason('reopen', base || (!ended ? 'Submit the current candidate before resuming a linked repair.' : activeNames ? `Pause every active person first: ${activeNames}.` : !$('reopen-reason').value.trim() ? 'Name the reason for normal verification or linked repair.' : ''));
-    actionReason('retry', busy ? 'Wait for the bounded request.' : staleToken ? 'Reload and reconnect before reconciling.' : !uncertainOperation ? deferredOperation ? 'Take over this console first; the preserved original action will then be available to reconcile.' : 'There is no uncertain operation.' : '');
-    actionReason('reveal', base || (!taskEligible() ? `Select assigned reviewer ${current?.session.reviewer_id || ''} and start review, verification, clarification, repair or recheck.` : ''), 'Revealing the task does not start another interval.');
-    actionReason('preview', base || (current?.session.status === 'in_progress' && !current.session.intervals.some(row => row.actor_id === current.session.reviewer_id && ['review','verification','clarification','repair','recheck'].includes(row.activity)) ? 'The assigned reviewer must record their review and pause before previewing a capture.' : activeNames ? `Pause every active person first: ${activeNames}.` : $('actor').value !== current?.session.reviewer_id ? 'Select the assigned reviewer to inspect the saved file.' : ''), 'Read the exact saved bytes; this does not submit or execute them.');
-    renderNext();
-    if (!taskEligible()) { exposed = null; revealed = false; for (const id of ['task','criteria','handoff','evidence','artifact']) $(id).textContent = ''; }
-    $('copy-path').disabled = !current?.workspace_file;
-    $('uncertain').hidden = (!uncertainOperation && !deferredOperation) || backgroundBusy;
-    $('reconnect').hidden = !staleToken;
-    $('ownership').hidden = !current || (!['other','unattached'].includes(current.ownership) && !deferredOperation);
-    const taskVisible = revealed && taskEligible();
-    $('task-panels').hidden = !taskVisible;
-    $('title').textContent = taskVisible ? exposed?.participant.title || 'Assigned review' : ended ? 'Saved candidate · verification remains separate' : 'Record the team’s review work';
-    $('questions-panel').hidden = !current || !current.session.events.some(event => event.event_type === 'start' && event.activity !== 'measurement');
-    renderTiming();
-  }
+      function controls() {
+        const globalReason = !current
+          ? "Connect to the saved recording first."
+          : busy && !backgroundBusy
+            ? "Wait for the current request; a stalled request will offer reconciliation."
+            : staleToken
+              ? "Reload and reconnect to this recording."
+              : uncertainOperation && !backgroundBusy
+                ? "Reconcile the original action before making another change."
+                : deferredOperation
+                  ? "Take over this page, then reconcile the preserved original action."
+                  : disconnected
+                    ? "Pause real work, then refresh saved state to reconnect."
+                    : ["other", "unattached"].includes(current.ownership)
+                      ? "Use the current console, or explicitly take over this page."
+                      : "";
+        const recoveryReason = current?.recovery_required
+          ? "Recover to the last durable checkpoints before continuing."
+          : "";
+        const base = globalReason || recoveryReason;
+        const ended = !!current && current.session.status !== "in_progress";
+        const active = activeActor();
+        const measurement = $("activity").value === "measurement";
+        const working = !!active && active.activity !== "measurement";
+        const activeNames = (current?.session.active || [])
+          .map((item) => item.actor_id)
+          .join(", ");
+        $("main").setAttribute(
+          "aria-busy",
+          String((busy && !backgroundBusy) || !current),
+        );
+        for (const id of [
+          "actor",
+          "activity",
+          "outcome",
+          "coverage-status",
+          "interval",
+        ])
+          $(id).disabled =
+            !current ||
+            (busy && !backgroundBusy) ||
+            staleToken ||
+            ((!!uncertainOperation || !!deferredOperation) && !backgroundBusy);
+        actionReason(
+          "start",
+          base ||
+            (ended && !measurement
+              ? "Resume operational work below before starting this stage."
+              : active
+                ? `${active.actor_id} is already recording ${active.activity}; pause or switch stage.`
+                : ""),
+          "Start records only the selected person; other active people keep recording.",
+        );
+        actionReason(
+          "pause",
+          base ||
+            (!active
+              ? "Start a stage for the selected person first."
+              : ended && active.activity !== "measurement"
+                ? "Resume operational work before changing this interval."
+                : ""),
+        );
+        actionReason(
+          "switch",
+          base ||
+            (ended
+              ? "Resume operational work before switching stages."
+              : !active
+                ? "Start a stage for the selected person first."
+                : active.activity === $("activity").value
+                  ? "Choose a different stage, then switch without a timing gap."
+                  : ""),
+        );
+        actionReason(
+          "refresh",
+          busy && !backgroundBusy
+            ? "Wait for the current bounded request."
+            : staleToken
+              ? "Reload and reconnect first."
+              : "",
+          "Refresh reads saved state; it does not save your editor file.",
+        );
+        actionReason(
+          "ask",
+          base ||
+            (ended
+              ? "Resume operational work before recording a question."
+              : !working
+                ? "Start an operational stage for the selected question author."
+                : current.stage_specific_questions &&
+                    active.activity !== "clarification"
+                  ? "Switch to Ask / clarify before recording the question."
+                  : !$("question").value.trim()
+                    ? "Write the question first."
+                    : ""),
+        );
+        actionReason(
+          "answer-button",
+          base ||
+            (ended
+              ? "Resume operational work before recording a response."
+              : !working
+                ? "Select the actual respondent and start their operational stage."
+                : current.stage_specific_questions &&
+                    active.activity !== "response"
+                  ? "Switch to Answer question before recording the reply."
+                  : !$("question-id").value
+                    ? "Select an unanswered question from another person."
+                    : !$("answer").value.trim()
+                      ? "Write the response first."
+                      : ""),
+        );
+        $("question-id").disabled = !!base || !eligibleQuestions().length;
+        actionReason(
+          "submit",
+          base ||
+            (ended
+              ? "This candidate is already captured. Resume operational work to create a linked later submission."
+              : activeNames
+                ? `Pause every active person first: ${activeNames}.`
+                : !$("outcome").value
+                  ? "Choose resolved, unresolved or abandoned."
+                  : !$("finish-reason").value.trim()
+                    ? "Supply the disposition reason or remaining blocker."
+                    : unsavedSource()
+                      ? "Unsaved browser edits remain. Resume review to save them, or discard them before capturing the saved file."
+                      : $("outcome").value === "resolved" &&
+                          (!preview || preview.hash !== current.artifact_hash)
+                        ? "Preview the saved file first. If it is unavailable, restore it or keep the attempt unresolved/abandoned."
+                        : ""),
+          "Save your editor file before capture. The candidate is separate from independent acceptance.",
+        );
+        actionReason(
+          "recover",
+          globalReason ||
+            (!current?.recovery_required
+              ? "No interrupted interval needs recovery."
+              : ""),
+        );
+        actionReason(
+          "takeover",
+          !current
+            ? "Read saved state first."
+            : busy
+              ? "Wait for the current request."
+              : staleToken
+                ? "Reload and reconnect first."
+                : uncertainOperation
+                  ? "Reconcile the original action from its owning page first."
+                  : !["other", "unattached"].includes(current.ownership) &&
+                      !deferredOperation
+                    ? "This page already owns the console."
+                    : "",
+        );
+        const interval = selectedInterval();
+        const start = Date.parse($("correct-start").value) / 1000;
+        const end = Date.parse($("correct-end").value) / 1000;
+        actionReason(
+          "correct",
+          base ||
+            (!interval
+              ? "Select one of this person’s closed intervals; switch person above to correct their work."
+              : !$("correct-start").value || !$("correct-end").value
+                ? "Supply the proposed start and end."
+                : !Number.isFinite(start) ||
+                    !Number.isFinite(end) ||
+                    end < start ||
+                    end > Date.now() / 1000
+                  ? "Use a valid range ending after its start and no later than now."
+                  : !$("reason").value.trim()
+                    ? "Explain why this person is correcting the interval."
+                    : ""),
+        );
+        actionReason(
+          "coverage",
+          base ||
+            (active
+              ? `Pause ${active.actor_id} before declaring their coverage.`
+              : measurement
+                ? "Choose an operational stage; measurement overhead is separate."
+                : $("coverage-status").value === "recorded" && !stageHasWork()
+                  ? "Record and pause an actual interval, or declare unknown/not applicable with a reason."
+                  : $("coverage-status").value === "not_applicable" &&
+                      stageHasWork()
+                    ? "This stage has recorded work. Choose recorded or unknown; a zero cannot erase it."
+                    : !$("coverage-reason").value.trim()
+                      ? "Explain this coverage declaration, including unknown or legitimate zero."
+                      : ""),
+        );
+        actionReason(
+          "confirm-recorded",
+          base ||
+            (active
+              ? "Pause this person before confirming their saved stages."
+              : !confirmableStages().length
+                ? "No unconfirmed saved stages for this person."
+                : ""),
+        );
+        actionReason(
+          "reopen",
+          base ||
+            (!ended
+              ? "Submit the current candidate before resuming a linked repair."
+              : activeNames
+                ? `Pause every active person first: ${activeNames}.`
+                : !$("reopen-reason").value.trim()
+                  ? "Name the reason for normal verification or linked repair."
+                  : ""),
+        );
+        actionReason(
+          "retry",
+          busy
+            ? "Wait for the bounded request."
+            : staleToken
+              ? "Reload and reconnect before reconciling."
+              : !uncertainOperation
+                ? deferredOperation
+                  ? "Take over this console first; the preserved original action will then be available to reconcile."
+                  : "There is no uncertain operation."
+                : "",
+        );
+        actionReason(
+          "reveal",
+          base ||
+            (!taskEligible()
+              ? `Select assigned reviewer ${current?.session.reviewer_id || ""} and start review, verification, clarification, repair or recheck.`
+              : ""),
+          "Revealing the task does not start another interval.",
+        );
+        actionReason(
+          "preview",
+          base ||
+            (current?.session.status === "in_progress" &&
+            ![...current.session.intervals, ...current.session.active].some(
+              (row) =>
+                row.actor_id === current.session.reviewer_id &&
+                [
+                  "review",
+                  "verification",
+                  "clarification",
+                  "repair",
+                  "recheck",
+                ].includes(row.activity),
+            )
+              ? "The assigned reviewer must start reviewing before inspecting the saved draft."
+              : $("actor").value !== current?.session.reviewer_id
+                ? "Select the assigned reviewer to inspect the saved file."
+                : ""),
+          "Inspect while your review clock runs. Pause every person before capturing the inspected version.",
+        );
+        actionReason(
+          "save-draft",
+          base ||
+            (!taskEligible()
+              ? "Start the assigned reviewer’s review or repair before editing."
+              : !$("draft-base").value
+                ? "Reveal the saved task before editing."
+                : new TextEncoder().encode($("source-draft").value).length >
+                    65536
+                  ? "The draft exceeds 64 KiB."
+                  : ""),
+          "Save only this prepared file, then inspect its exact bytes.",
+        );
+        actionReason(
+          "reload-draft",
+          base ||
+            (!taskEligible()
+              ? "Start the reviewer’s work before loading the saved file."
+              : ""),
+        );
+        setText(
+          "draft-editor-status",
+          $("draft-base").value &&
+            current?.artifact_hash &&
+            $("draft-base").value !== current.artifact_hash
+            ? "The saved file changed elsewhere. Your browser draft is kept. Load the latest file before replacing it."
+            : unsavedSource()
+              ? "Browser edits are unsaved. " +
+                (taskEligible()
+                  ? "Your review clock is running."
+                  : "Start the review clock before saving or inspecting changes.")
+              : "Browser draft matches the last loaded file.",
+        );
+        $("unsaved-editor").hidden =
+          !unsavedSource() || $("actor").value !== current?.session.reviewer_id;
+        renderNext();
+        const keepDuringRequest =
+          busy &&
+          !!current &&
+          $("actor").value === current.session.reviewer_id &&
+          [
+            "review",
+            "verification",
+            "clarification",
+            "repair",
+            "recheck",
+          ].includes(active?.activity) &&
+          !current.recovery_required &&
+          current.writable !== false &&
+          !staleToken &&
+          !disconnected &&
+          !deferredOperation;
+        if (!taskEligible() && !keepDuringRequest) {
+          exposed = null;
+          revealed = false;
+          for (const id of [
+            "task",
+            "criteria",
+            "handoff",
+            "evidence",
+            "artifact",
+          ])
+            $(id).textContent = "";
+        }
+        $("source-draft").disabled = !!base || !taskEligible();
+        $("copy-path").disabled = !current?.workspace_file;
+        $("uncertain").hidden =
+          (!uncertainOperation && !deferredOperation) || backgroundBusy;
+        $("reconnect").hidden = !staleToken;
+        $("ownership").hidden =
+          !current ||
+          (!["other", "unattached"].includes(current.ownership) &&
+            !deferredOperation);
+        const taskVisible = revealed && (taskEligible() || keepDuringRequest);
+        $("task-panels").hidden = !taskVisible;
+        $("title").textContent = taskVisible
+          ? exposed?.participant?.title || "Assigned review"
+          : ended
+            ? "Saved candidate · verification remains separate"
+            : "Record the team’s review work";
+        $("questions-panel").hidden =
+          !current ||
+          !current.session.events.some(
+            (event) =>
+              event.event_type === "start" && event.activity !== "measurement",
+          );
+        renderTiming();
+      }
 
-  function renderNext() {
-    const next = taskEligible() && !revealed ? {title:'Open the assigned task', detail:'The reviewer is recording. Open the packet when they are ready to inspect it.', target:'reveal'} : current?.next_action;
-    $('next-heading').textContent = next?.title || 'Your next step';
-    $('next-detail').textContent = next?.detail || 'Read the saved recording before continuing.';
-    $('next-action').textContent = next?.title ? 'Go to this step' : 'Read the saved state';
-    $('next-action').disabled = !next || (busy && !backgroundBusy);
-  }
-  $('next-action').onclick = () => {
-    const next = taskEligible() && !revealed ? {target:'reveal'} : current?.next_action; if (!next) return;
-    if (next.actor_id) { saveContext(); $('actor').value = next.actor_id; if (next.activity) $('activity').value = next.activity; contextChanged(false); }
-    if (next.target === 'coverage-status') $('coverage-details').open = true;
-    const target = $(next.target); if (!target) return;
-    if (target.tagName !== 'BUTTON' && target.tagName !== 'SELECT') target.tabIndex = -1;
-    target.scrollIntoView({block:'center'}); target.focus();
-    document.querySelectorAll('.focused-step').forEach(el => el.classList.remove('focused-step')); target.classList.add('focused-step');
-  };
-  function renderInteractions() {
-    const interactions = current.session.interactions || [];
-    $('interactions').replaceChildren(...interactions.filter(e => e.event_type === 'question').map(question => {
-      const item = document.createElement('li');
-      const response = interactions.find(e => e.event_type === 'answer' && e.reference_id === question.event_id);
-      item.textContent = `Question · ${question.actor_id}: ${question.text}`;
-      const answer = document.createElement('p');
-      answer.textContent = response ? `Answer · ${response.actor_id}: ${response.text}` : 'Unanswered';
-      item.append(answer);
-      return item;
-    }));
-    replaceOptions($('question-id'), [option('', 'Choose an unanswered question'), ...eligibleQuestions().map(e => option(e.event_id, e.text))], $('question-id').value);
-  }
-  function localDate(seconds) {
-    const value = new Date(seconds * 1000);
-    return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
-  }
-  function selectInterval() {
-    const interval = selectedInterval();
-    if (interval && lastInterval !== interval.interval_id) {
-      $('correct-start').value = localDate(interval.start);
-      $('correct-end').value = localDate(interval.end);
-      lastInterval = interval.interval_id;
-    }
-    if (!interval) lastInterval = null;
-    const start = Date.parse($('correct-start').value) / 1000;
-    const end = Date.parse($('correct-end').value) / 1000;
-    $('correction-delta').textContent = interval ? `Selected interval: ${new Date(interval.start * 1000).toLocaleString()} to ${new Date(interval.end * 1000).toLocaleString()} · current derived duration ${(interval.duration_seconds ?? interval.end - interval.start).toFixed(2)} seconds.${Number.isFinite(start) && Number.isFinite(end) ? ` Proposed duration: ${(end - start).toFixed(2)} seconds.` : ''}` : 'No closed interval selected for this person.';
-    $('correction-history').textContent = interval?.correction_history?.length ? `Retained corrections: ${interval.correction_history.map(item => `${item.operator_id} at ${new Date(item.at * 1000).toLocaleString()}: ${item.reason}`).join(' · ')}` : 'No previous corrections for this interval.';
-    controls();
-  }
-  function renderTiming() {
-    if (!current) return;
-    const saved = Number(current.confirmed_seconds ?? current.session.intervals.reduce((sum, item) => sum + (item.duration_seconds ?? item.end - item.start), 0));
-    const checkpoint = current.last_confirmed_at ? new Date(current.last_confirmed_at * 1000).toLocaleTimeString() : 'no active checkpoint';
-    const safe = !disconnected && (!uncertainOperation || backgroundBusy) && !deferredOperation && !staleToken && !current.recovery_required && current.writable !== false;
-    const elapsed = Math.max(0, (performance.now() - lastStateReceived) / 1000);
-    $('timing').textContent = `Durably recorded across all people/stages: ${saved.toFixed(2)} seconds. Last durable checkpoint: ${checkpoint}. ${current.session.active.length ? safe ? `Running estimate: ${(saved + elapsed * current.session.active.length).toFixed(1)} seconds; time since the checkpoint is not saved yet.` : 'Live estimate suspended. Pause real work; uncertain time is not saved recorded effort.' : 'No person is currently recording.'}`;
-  }
-  function renderCoverage() {
-    const session = current.session;
-    $('scope-status').textContent = session.work_scope_declared ? 'Planned work scope is declared. Coverage remains self-recorded evidence.' : 'Work scope is undeclared. Total human effort remains unknown; declare the actual plan before an empirical comparison.';
-    if (session.unplanned_work?.length) $('scope-status').textContent += ` Retained unplanned work: ${session.unplanned_work.map(item => `${item.actor_id}: ${item.activity}`).join('; ')}. Coverage does not make this time complete.`;
-    const requirementKeys = new Set();
-    for (const requirement of session.work_requirements || []) {
-      const key = `${requirement.actor_id}|${requirement.activity}`;
-      requirementKeys.add(key);
-      let item = coverageItems.get(key);
-      if (!item) {
-        item = document.createElement('li'); item.className = 'coverage-row';
-        const button = document.createElement('button'); button.className = 'secondary';
-        button.textContent = `Select ${requirement.actor_id} · ${requirement.activity}`;
-        button.onclick = () => {
-          saveContext(); $('actor').value = requirement.actor_id; $('activity').value = requirement.activity;
-          contextChanged(false); $('coverage-status').focus({preventScroll:false});
-          note(`Selected ${requirement.actor_id} · ${requirement.activity}. Inspect the current declaration, then make any new declaration deliberately.`);
+      function renderNext() {
+        const next =
+          taskEligible() && !revealed
+            ? {
+                title: "Open the assigned task",
+                detail:
+                  "The reviewer is recording. Open the packet when they are ready to inspect it.",
+                target: "reveal",
+              }
+            : current?.next_action;
+        $("next-heading").textContent = next?.title || "Your next step";
+        $("next-detail").textContent =
+          next?.detail || "Read the saved recording before continuing.";
+        $("next-action").textContent = next?.title
+          ? "Go to this step"
+          : "Read the saved state";
+        $("next-action").disabled = !next || (busy && !backgroundBusy);
+      }
+      $("next-action").onclick = () => {
+        const next =
+          taskEligible() && !revealed
+            ? { target: "reveal" }
+            : current?.next_action;
+        if (!next) return;
+        if (next.actor_id) {
+          saveContext();
+          $("actor").value = next.actor_id;
+          if (next.activity) $("activity").value = next.activity;
+          contextChanged(false);
+        }
+        if (next.target === "coverage-status")
+          $("coverage-details").open = true;
+        const target = $(next.target);
+        if (!target) return;
+        if (target.tagName !== "BUTTON" && target.tagName !== "SELECT")
+          target.tabIndex = -1;
+        target.scrollIntoView({ block: "center" });
+        target.focus();
+        document
+          .querySelectorAll(".focused-step")
+          .forEach((el) => el.classList.remove("focused-step"));
+        target.classList.add("focused-step");
+      };
+      function renderInteractions() {
+        const interactions = current.session.interactions || [];
+        $("interactions").replaceChildren(
+          ...interactions
+            .filter((e) => e.event_type === "question")
+            .map((question) => {
+              const item = document.createElement("li");
+              const response = interactions.find(
+                (e) =>
+                  e.event_type === "answer" &&
+                  e.reference_id === question.event_id,
+              );
+              item.textContent = `Question · ${question.actor_id}: ${question.text}`;
+              const answer = document.createElement("p");
+              answer.textContent = response
+                ? `Answer · ${response.actor_id}: ${response.text}`
+                : "Unanswered";
+              item.append(answer);
+              return item;
+            }),
+        );
+        replaceOptions(
+          $("question-id"),
+          [
+            option("", "Choose an unanswered question"),
+            ...eligibleQuestions().map((e) => option(e.event_id, e.text)),
+          ],
+          $("question-id").value,
+        );
+      }
+      function localDate(seconds) {
+        const value = new Date(seconds * 1000);
+        return new Date(value.getTime() - value.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 23);
+      }
+      function selectInterval() {
+        const interval = selectedInterval();
+        if (interval && lastInterval !== interval.interval_id) {
+          $("correct-start").value = localDate(interval.start);
+          $("correct-end").value = localDate(interval.end);
+          lastInterval = interval.interval_id;
+        }
+        if (!interval) lastInterval = null;
+        const start = Date.parse($("correct-start").value) / 1000;
+        const end = Date.parse($("correct-end").value) / 1000;
+        $("correction-delta").textContent = interval
+          ? `Selected interval: ${new Date(interval.start * 1000).toLocaleString()} to ${new Date(interval.end * 1000).toLocaleString()} · current derived duration ${(interval.duration_seconds ?? interval.end - interval.start).toFixed(2)} seconds.${Number.isFinite(start) && Number.isFinite(end) ? ` Proposed duration: ${(end - start).toFixed(2)} seconds.` : ""}`
+          : "No closed interval selected for this person.";
+        $("correction-history").textContent = interval?.correction_history
+          ?.length
+          ? `Retained corrections: ${interval.correction_history.map((item) => `${item.operator_id} at ${new Date(item.at * 1000).toLocaleString()}: ${item.reason}`).join(" · ")}`
+          : "No previous corrections for this interval.";
+        controls();
+      }
+      function renderTiming() {
+        if (!current) return;
+        const saved = Number(
+          current.confirmed_seconds ??
+            current.session.intervals.reduce(
+              (sum, item) =>
+                sum + (item.duration_seconds ?? item.end - item.start),
+              0,
+            ),
+        );
+        const checkpoint = current.last_confirmed_at
+          ? new Date(current.last_confirmed_at * 1000).toLocaleTimeString()
+          : "no active checkpoint";
+        const safe =
+          !disconnected &&
+          (!uncertainOperation || backgroundBusy) &&
+          !deferredOperation &&
+          !staleToken &&
+          !current.recovery_required &&
+          current.writable !== false;
+        const elapsed = Math.max(
+          0,
+          (performance.now() - lastStateReceived) / 1000,
+        );
+        $("timing").textContent =
+          `Durably recorded across all people/stages: ${saved.toFixed(2)} seconds. Last durable checkpoint: ${checkpoint}. ${current.session.active.length ? (safe ? `Running estimate: ${(saved + elapsed * current.session.active.length).toFixed(1)} seconds; time since the checkpoint is not saved yet.` : "Live estimate suspended. Pause real work; uncertain time is not saved recorded effort.") : "No person is currently recording."}`;
+      }
+      function confirmableStages() {
+        const session = current?.session;
+        if (!session) return [];
+        const stages = new Set(
+          session.intervals
+            .filter(
+              (row) =>
+                row.actor_id === $("actor").value &&
+                row.activity !== "measurement",
+            )
+            .map((row) => row.activity),
+        );
+        return (session.work_coverage || []).filter(
+          (row) =>
+            row.actor_id === $("actor").value &&
+            stages.has(row.activity) &&
+            row.coverage === "unknown" &&
+            !row.declaration_event_id,
+        );
+      }
+      function renderCoverage() {
+        const confirmation = confirmableStages();
+        $("confirm-stages").hidden = !confirmation.length;
+        setText(
+          "confirm-stage-list",
+          "Saved stages for " +
+            $("actor").value +
+            ": " +
+            confirmation
+              .map(
+                (row) =>
+                  row.activity +
+                  " (" +
+                  current.session.intervals
+                    .filter(
+                      (i) =>
+                        i.actor_id === row.actor_id &&
+                        i.activity === row.activity,
+                    )
+                    .reduce(
+                      (sum, i) => sum + (i.duration_seconds ?? i.end - i.start),
+                      0,
+                    )
+                    .toFixed(1) +
+                  " seconds)",
+              )
+              .join(", ") +
+            ".",
+        );
+        const session = current.session;
+        $("scope-status").textContent = session.work_scope_declared
+          ? "Planned work scope is declared. Coverage remains self-recorded evidence."
+          : "Work scope is undeclared. Total human effort remains unknown; declare the actual plan before an empirical comparison.";
+        if (session.unplanned_work?.length)
+          $("scope-status").textContent +=
+            ` Retained unplanned work: ${session.unplanned_work.map((item) => `${item.actor_id}: ${item.activity}`).join("; ")}. Coverage does not make this time complete.`;
+        const requirementKeys = new Set();
+        for (const requirement of session.work_requirements || []) {
+          const key = `${requirement.actor_id}|${requirement.activity}`;
+          requirementKeys.add(key);
+          let item = coverageItems.get(key);
+          if (!item) {
+            item = document.createElement("li");
+            item.className = "coverage-row";
+            const button = document.createElement("button");
+            button.className = "secondary";
+            button.textContent = `Select ${requirement.actor_id} · ${requirement.activity}`;
+            button.onclick = () => {
+              saveContext();
+              $("actor").value = requirement.actor_id;
+              $("activity").value = requirement.activity;
+              contextChanged(false);
+              $("coverage-status").focus({ preventScroll: false });
+              note(
+                `Selected ${requirement.actor_id} · ${requirement.activity}. Inspect the current declaration, then make any new declaration deliberately.`,
+              );
+            };
+            item.append(button, document.createTextNode(""));
+            coverageItems.set(key, item);
+            $("requirements").append(item);
+          }
+          item.firstChild.disabled =
+            (busy && !backgroundBusy) ||
+            (!!uncertainOperation && !backgroundBusy) ||
+            staleToken;
+          const declaration = (
+            session.work_coverage ||
+            session.coverage ||
+            []
+          ).find(
+            (e) =>
+              e.actor_id === requirement.actor_id &&
+              e.activity === requirement.activity,
+          );
+          item.dataset.incomplete = String(
+            !declaration || declaration.coverage === "unknown",
+          );
+          item.lastChild.textContent = `${declaration?.coverage || "unknown"} · ${declaration?.reason || "No current declaration"}`;
+        }
+        for (const [key, item] of coverageItems)
+          if (!requirementKeys.has(key)) {
+            item.remove();
+            coverageItems.delete(key);
+          }
+        const declaration = coverageRow();
+        $("coverage-context").textContent =
+          `Coverage for ${$("actor").value} · ${$("activity").value}.`;
+        const latest = latestCoverage();
+        $("coverage-current").textContent =
+          `${declaration ? `Current effective coverage: ${declaration.coverage}. ${declaration.reason}.` : "No current declaration. Missing work remains unknown."}${latest ? ` Latest retained declaration: ${latest.coverage} at ${new Date(latest.at * 1000).toLocaleString()}; ${latest.text}. Later work can make that declaration stale.` : ""}`;
+      }
+      function receiptEntry(label, value) {
+        const term = document.createElement("dt");
+        term.textContent = label;
+        const description = document.createElement("dd");
+        description.textContent = value;
+        return [term, description];
+      }
+      function renderReceipt() {
+        const session = current.session;
+        const ended = session.status !== "in_progress";
+        $("receipt").hidden = !ended;
+        if (!ended) {
+          receiptSignature = "";
+          return;
+        }
+        const signature = JSON.stringify([
+          session.status,
+          session.submission_id,
+          session.timing_complete,
+          session.terminal_reason,
+          session.intervals,
+          session.submitted_artifact_hash,
+          preview?.hash,
+          current.next_commands,
+          current.lifecycle,
+          current.report_directory,
+        ]);
+        if (signature === receiptSignature) return;
+        receiptSignature = signature;
+        const coverage = session.timing_complete
+          ? "Declared complete under the recorded scope"
+          : "Recorded lower bound; missing work is unknown";
+        $("receipt-summary").replaceChildren(
+          ...[
+            ...receiptEntry(
+              "Disposition",
+              session.status === "resolved"
+                ? "Candidate ready for independent assessment"
+                : session.status,
+            ),
+            ...receiptEntry(
+              "Reason / blocker",
+              session.terminal_reason || "Not supplied",
+            ),
+            ...receiptEntry(
+              "Artifact",
+              session.submitted_artifact_hash
+                ? "Immutable captured bytes retained below; the editable workspace is separate"
+                : "No artifact captured; unresolved/abandoned work remains recorded",
+            ),
+            ...receiptEntry("Effort coverage", coverage),
+            ...receiptEntry(
+              "Independent acceptance",
+              "Not established by submission",
+            ),
+          ],
+        );
+        $("receipt-effort").replaceChildren(
+          ...session.participants.map((actor) => {
+            const item = document.createElement("li");
+            const seconds = session.intervals
+              .filter(
+                (interval) =>
+                  interval.actor_id === actor.actor_id &&
+                  interval.activity !== "measurement",
+              )
+              .reduce(
+                (total, interval) =>
+                  total +
+                  (interval.duration_seconds ?? interval.end - interval.start),
+                0,
+              );
+            item.textContent = `${actor.actor_id} (${actor.role}): ${seconds.toFixed(2)} operational seconds recorded. Coverage remains declared.`;
+            return item;
+          }),
+        );
+        $("receipt-artifact-panel").hidden = !session.submitted_artifact_hash;
+        $("receipt-artifact").textContent =
+          preview?.source ??
+          "Captured bytes could not be read. Retain the recording and ask the facilitator to inspect its artifact history.";
+        $("receipt-text").textContent = asText({
+          session_id: session.session_id,
+          submission_id:
+            session.submission_id || session.submissions?.at(-1)?.submission_id,
+          artifact_hash: session.submitted_artifact_hash || null,
+          previous_submissions_retained: Math.max(
+            0,
+            (session.submissions?.length || 1) - 1,
+          ),
+        });
+        const steps = [];
+        const intro = document.createElement("p");
+        intro.textContent =
+          current.lifecycle ||
+          "The local server continues running after submission. Pause all real work before stopping it with Ctrl-C in its terminal. Use the same recording’s terminal workflow for verification and report publication.";
+        steps.push(intro);
+        if (current.recording_directory) {
+          const directory = document.createElement("p");
+          directory.textContent = `This recording: ${current.recording_directory}`;
+          steps.push(directory);
+        }
+        if (current.recording_directory) {
+          const panel = document.createElement("div");
+          panel.className = "controls";
+          for (const [target, label] of [
+            ["finish", "Continue to checks"],
+            ["summary", "Save and open result"],
+            ["reference", "Open independent observation"],
+            ["assess", "Open separate assessment"],
+          ]) {
+            const button = document.createElement("button");
+            button.textContent = label;
+            button.className = target === "finish" ? "" : "secondary";
+            button.onclick = () => act("continue", { target });
+            panel.append(button);
+          }
+          steps.push(panel);
+        }
+        const titles = {
+          finish: "Continue checks and ordinary sign-off",
+          resume: "Resume verification or repair",
+          assess: "Separate independent assessment",
+          summary: "Inspect a saved summary",
         };
-        item.append(button, document.createTextNode(''));
-        coverageItems.set(key, item); $('requirements').append(item);
+        const descriptions = {
+          finish:
+            "Name the actual operator and record operational verification work. Checks and operational acceptance are distinct from the independent audit.",
+          resume:
+            "Keep this assignment and all earlier submissions. Resume only normal work permitted by the protocol; declare a reason.",
+          assess:
+            "Use a qualified assessor and declare independence. Their extra blind audit is measurement work and must not become an undeclared repair oracle.",
+          summary:
+            "The same-run report retains unresolved and abandoned attempts, coverage and missing evidence.",
+        };
+        for (const key of ["finish", "resume", "assess", "summary"]) {
+          const command = current.next_commands?.[key];
+          if (!command) continue;
+          const heading = document.createElement("h3");
+          heading.textContent = titles[key];
+          const description = document.createElement("p");
+          description.textContent = descriptions[key];
+          const pre = document.createElement("pre");
+          pre.textContent = command;
+          const copy = document.createElement("button");
+          copy.className = "secondary";
+          copy.textContent = "Copy command";
+          copy.onclick = () => copyText(command, copy);
+          if (key === "finish") steps.push(heading, description, pre, copy);
+          else {
+            const detail = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = titles[key];
+            detail.append(summary, description, pre, copy);
+            steps.push(detail);
+          }
+        }
+        if (!Object.keys(current.next_commands || {}).length) {
+          const unavailable = document.createElement("p");
+          unavailable.textContent =
+            "This programmatic assignment has no sealed recording launcher context. Use the facilitator’s bound recording directory; exact terminal commands cannot be inferred safely from this page.";
+          steps.push(unavailable);
+        }
+        if (current.report_directory) {
+          const report = document.createElement("p");
+          report.textContent = `Report output: ${current.report_directory}`;
+          steps.push(report);
+        }
+        $("next-steps").replaceChildren(...steps);
       }
-      item.firstChild.disabled = (busy && !backgroundBusy) || (!!uncertainOperation && !backgroundBusy) || staleToken;
-      const declaration = (session.work_coverage || session.coverage || []).find(e => e.actor_id === requirement.actor_id && e.activity === requirement.activity);
-      item.dataset.incomplete = String(!declaration || declaration.coverage === 'unknown');
-      item.lastChild.textContent = `${declaration?.coverage || 'unknown'} · ${declaration?.reason || 'No current declaration'}`;
-    }
-    for (const [key, item] of coverageItems) if (!requirementKeys.has(key)) { item.remove(); coverageItems.delete(key); }
-    const declaration = coverageRow();
-    $('coverage-context').textContent = `Coverage for ${$('actor').value} · ${$('activity').value}.`;
-    const latest = latestCoverage();
-    $('coverage-current').textContent = `${declaration ? `Current effective coverage: ${declaration.coverage}. ${declaration.reason}.` : 'No current declaration. Missing work remains unknown.'}${latest ? ` Latest retained declaration: ${latest.coverage} at ${new Date(latest.at * 1000).toLocaleString()}; ${latest.text}. Later work can make that declaration stale.` : ''}`;
-  }
-  function receiptEntry(label, value) {
-    const term = document.createElement('dt'); term.textContent = label;
-    const description = document.createElement('dd'); description.textContent = value;
-    return [term, description];
-  }
-  function renderReceipt() {
-    const session = current.session;
-    const ended = session.status !== 'in_progress';
-    $('receipt').hidden = !ended;
-    if (!ended) { receiptSignature = ''; return; }
-    const signature = JSON.stringify([session.status,session.submission_id,session.timing_complete,session.terminal_reason,session.intervals,session.submitted_artifact_hash,preview?.hash,current.next_commands,current.lifecycle,current.report_directory]);
-    if (signature === receiptSignature) return;
-    receiptSignature = signature;
-    const coverage = session.timing_complete ? 'Declared complete under the recorded scope' : 'Recorded lower bound; missing work is unknown';
-    $('receipt-summary').replaceChildren(...[
-      ...receiptEntry('Disposition', session.status === 'resolved' ? 'Candidate ready for independent assessment' : session.status),
-      ...receiptEntry('Reason / blocker', session.terminal_reason || 'Not supplied'),
-      ...receiptEntry('Artifact', session.submitted_artifact_hash ? 'Immutable captured bytes retained below; the editable workspace is separate' : 'No artifact captured; unresolved/abandoned work remains recorded'),
-      ...receiptEntry('Effort coverage', coverage),
-      ...receiptEntry('Independent acceptance', 'Not established by submission'),
-    ]);
-    $('receipt-effort').replaceChildren(...session.participants.map(actor => {
-      const item = document.createElement('li');
-      const seconds = session.intervals.filter(interval => interval.actor_id === actor.actor_id && interval.activity !== 'measurement').reduce((total, interval) => total + (interval.duration_seconds ?? interval.end - interval.start), 0);
-      item.textContent = `${actor.actor_id} (${actor.role}): ${seconds.toFixed(2)} operational seconds recorded. Coverage remains declared.`;
-      return item;
-    }));
-    $('receipt-artifact-panel').hidden = !session.submitted_artifact_hash;
-    $('receipt-artifact').textContent = preview?.source ?? 'Captured bytes could not be read. Retain the recording and ask the facilitator to inspect its artifact history.';
-    $('receipt-text').textContent = asText({session_id: session.session_id, submission_id: session.submission_id || session.submissions?.at(-1)?.submission_id, artifact_hash: session.submitted_artifact_hash || null, previous_submissions_retained: Math.max(0, (session.submissions?.length || 1) - 1)});
-    const steps = [];
-    const intro = document.createElement('p');
-    intro.textContent = current.lifecycle || 'The local server continues running after submission. Pause all real work before stopping it with Ctrl-C in its terminal. Use the same recording’s terminal workflow for verification and report publication.';
-    steps.push(intro);
-    if (current.recording_directory) {
-      const directory = document.createElement('p'); directory.textContent = `This recording: ${current.recording_directory}`; steps.push(directory);
-    }
-    const titles = {finish:'Continue checks and ordinary sign-off', resume:'Resume verification or repair', assess:'Separate independent assessment', summary:'Inspect a saved summary'};
-    const descriptions = {finish:'Name the actual operator and record operational verification work. Checks and operational acceptance are distinct from the independent audit.', resume:'Keep this assignment and all earlier submissions. Resume only normal work permitted by the protocol; declare a reason.', assess:'Use a qualified assessor and declare independence. Their extra blind audit is measurement work and must not become an undeclared repair oracle.', summary:'The same-run report retains unresolved and abandoned attempts, coverage and missing evidence.'};
-    for (const key of ['finish','resume','assess','summary']) {
-      const command = current.next_commands?.[key];
-      if (!command) continue;
-      const heading = document.createElement('h3'); heading.textContent = titles[key];
-      const description = document.createElement('p'); description.textContent = descriptions[key];
-      const pre = document.createElement('pre'); pre.textContent = command;
-      const copy = document.createElement('button'); copy.className = 'secondary'; copy.textContent = 'Copy command'; copy.onclick = () => copyText(command, copy);
-      if (key === 'finish') steps.push(heading, description, pre, copy);
-      else { const detail = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = titles[key]; detail.append(summary, description, pre, copy); steps.push(detail); }
-    }
-    if (!Object.keys(current.next_commands || {}).length) {
-      const unavailable = document.createElement('p'); unavailable.textContent = 'This programmatic assignment has no sealed recording launcher context. Use the facilitator’s bound recording directory; exact terminal commands cannot be inferred safely from this page.'; steps.push(unavailable);
-    }
-    if (current.report_directory) { const report = document.createElement('p'); report.textContent = `Report output: ${current.report_directory}`; steps.push(report); }
-    $('next-steps').replaceChildren(...steps);
-  }
-  function show(data) {
-    if (current && data.session.session_id !== current.session.session_id) {
-      staleToken = true;
-      note('The recorder now serves another session. Check the assignment before reloading; this page will not switch its recording context.', true);
-      controls(); return false;
-    }
-    if (current && data.session.revision < current.session.revision) return false;
-    const newlyInterrupted = data.recovery_required && current && !current.recovery_required;
-    if (data.material === 'reveal') { exposed = {participant:data.participant, source:data.artifact}; revealed = true; }
-    if (data.material === 'preview') preview = {source:data.artifact, hash:data.artifact_hash};
-    if (preview && (data.artifact_hash !== preview.hash || data.session.active.length || data.recovery_required || data.ownership !== 'current')) preview = null;
-    current = data;
-    lastStateReceived = performance.now();
-    const session = data.session;
-    const packet = exposed?.participant || {};
-    for (const id of ['question','answer','coverage-reason','reason','finish-reason','reopen-reason']) $(id).maxLength = data.action_limits?.note_characters || 8000;
-    $('title').textContent = 'Record the team’s review work';
-    $('evidence-kind').textContent = `SCOPEBENCH · LOCAL FACILITATOR CONSOLE · ${session.evidence_kind === 'observed' ? 'DECLARED OBSERVED RECORDING' : 'DEVELOPMENT FIXTURE — NOT HUMAN STUDY EVIDENCE'}`;
-    $('task').textContent = packet.task || '';
-    $('criteria').textContent = asText(packet.acceptance_criteria || 'See task specification');
-    $('handoff').textContent = asText(packet.handoff || '');
-    $('evidence').textContent = asText(packet.available_evidence || '');
-    $('execution-contract').textContent = packet.execution_contract || 'Development tasks use bounded pure Python functions. Fixed checks are not an OS security sandbox.';
-    $('artifact').textContent = exposed?.source ?? 'No readable artifact is available. Restore the exact prepared file below, save it, then refresh. An unresolved or abandoned attempt can still be submitted.';
-    $('artifact-name').textContent = data.artifact_name;
-    $('workspace-file').value = data.workspace_file || '';
-    $('artifact-heading').textContent = data.artifact_source === 'submitted' ? 'Captured submitted source' : 'Working source';
-    $('artifact-note').textContent = data.artifact_source === 'submitted' ? 'These bytes belong to the saved submission. The path above is the editable workspace; later edits are separate.' : 'Edit the exact prepared file above in your editor. Save there, then refresh to view saved bytes. Submission captures those bytes; typing in the editor alone does not save them here.';
-    $('artifact-warning').hidden = !data.artifact_error;
-    $('artifact-warning').textContent = data.artifact_error ? `${data.artifact_error}. Restore the regular prepared file at the exact path above, save it, then refresh. Symlinks and workspace escapes are refused. Unresolved/abandoned work can still be retained.` : '';
-    $('status').textContent = `${session.status} · ${session.evidence_kind} · revision ${session.revision}`;
-    $('recovery').hidden = !data.recovery_required;
-    const reasons = {restart:'The local recorder restarted with unfinished work.', page_changed:'A different page took over the console.', contact_gap:'The console lost timely contact with the recorder.'};
-    $('recovery-detail').textContent = `${reasons[data.recovery_reason] || 'Recording continuity was interrupted.'} Pause real work, then recover to the last durable checkpoints. Unknown time after those checkpoints stays incomplete.`;
-    $('incomplete').hidden = session.status === 'in_progress' || session.timing_complete !== false;
-    replaceOptions($('actor'), session.participants.map(p => option(p.actor_id, `${p.actor_id} (${p.role})`)), $('actor').value || session.reviewer_id);
-    $('selected-person').textContent = `Selected person: ${$('actor').value}. Assigned reviewer: ${session.reviewer_id}. Active people: ${session.active.map(item => `${item.actor_id} (${item.activity})`).join(', ') || 'none'}.`;
-    $('correcting-person').textContent = `Correcting person: ${$('actor').value}. Switch participant above to select another person’s intervals.`;
-    $('active').replaceChildren(...session.active.map(active => {
-      const item = document.createElement('li');
-      const checkpoint = data.confirmed_work?.find(row => row.actor_id === active.actor_id);
-      item.textContent = `${active.actor_id}: ${active.activity} · active since ${new Date(active.start * 1000).toLocaleTimeString()}${checkpoint ? ` · durable active interval ${checkpoint.duration_seconds.toFixed(2)}s through ${new Date(checkpoint.checkpoint_at * 1000).toLocaleTimeString()}` : ' · awaiting durable checkpoint details'}`;
-      return item;
-    }));
-    $('capture-preview').hidden = !preview;
-    $('preview-status').textContent = preview ? `${data.artifact_source === 'submitted' ? 'Captured version' : 'Saved file'} · ${preview.hash ? 'fingerprint confirmed' : 'no readable file'}. ${data.artifact_source === 'submitted' ? 'Later edits are separate.' : 'Capture will refuse a different file.'}` : '';
-    $('preview-source').textContent = preview?.source || 'No readable file. You may retain this attempt as unresolved or abandoned.';
-    renderInteractions(); renderCoverage();
-    replaceOptions($('interval'), [option('', 'Choose this person’s closed interval'), ...eligibleIntervals().map(i => option(i.interval_id, `${i.activity} · ${new Date(i.start * 1000).toLocaleString()} · ${(i.duration_seconds ?? i.end - i.start).toFixed(2)}s${i.corrected ? ' · corrected' : ''}`))], $('interval').value);
-    selectInterval(); renderReceipt(); controls();
-    if (newlyInterrupted) note('Recording continuity was interrupted. Pause real work and recover to the last durable checkpoints.', true);
-    return true;
-  }
+      function show(data) {
+        if (current && data.session.session_id !== current.session.session_id) {
+          staleToken = true;
+          note(
+            "The recorder now serves another session. Check the assignment before reloading; this page will not switch its recording context.",
+            true,
+          );
+          controls();
+          return false;
+        }
+        if (current && data.session.revision < current.session.revision)
+          return false;
+        const newlyInterrupted =
+          data.recovery_required && current && !current.recovery_required;
+        if (data.material === "reveal") {
+          exposed = { participant: data.participant, source: data.artifact };
+          revealed = true;
+          if (reloadEditor || !$("draft-base").value) {
+            $("source-draft").value = data.artifact || "";
+            $("source-baseline").value = data.artifact || "";
+            $("draft-base").value = data.artifact_hash || "";
+          }
+          reloadEditor = false;
+        }
+        if (data.material === "draft") {
+          exposed = { participant: data.participant, source: data.artifact };
+          revealed = true;
+          $("source-draft").value = data.artifact || "";
+          $("source-baseline").value = data.artifact || "";
+          $("draft-base").value = data.artifact_hash || "";
+          preview = null;
+        }
+        if (data.material === "preview")
+          preview = { source: data.artifact, hash: data.artifact_hash };
+        if (
+          preview &&
+          (data.artifact_hash !== preview.hash ||
+            data.recovery_required ||
+            data.ownership !== "current")
+        )
+          preview = null;
+        current = data;
+        lastStateReceived = performance.now();
+        const session = data.session;
+        const packet = exposed?.participant || {};
+        for (const id of [
+          "question",
+          "answer",
+          "coverage-reason",
+          "reason",
+          "finish-reason",
+          "reopen-reason",
+        ])
+          $(id).maxLength = data.action_limits?.note_characters || 8000;
+        $("title").textContent = "Record the team’s review work";
+        $("evidence-kind").textContent =
+          `SCOPEBENCH · LOCAL FACILITATOR CONSOLE · ${session.evidence_kind === "observed" ? "DECLARED OBSERVED RECORDING" : "DEVELOPMENT FIXTURE — NOT HUMAN STUDY EVIDENCE"}`;
+        $("task").textContent = packet.task || "";
+        $("criteria").textContent = asText(
+          packet.acceptance_criteria || "See task specification",
+        );
+        $("handoff").textContent = asText(packet.handoff || "");
+        $("evidence").textContent = asText(packet.available_evidence || "");
+        $("execution-contract").textContent =
+          packet.execution_contract ||
+          "Development tasks use bounded pure Python functions. Fixed checks are not an OS security sandbox.";
+        $("artifact").textContent =
+          exposed?.source ??
+          "No readable artifact is available. Restore the exact prepared file below, save it, then refresh. An unresolved or abandoned attempt can still be submitted.";
+        $("artifact-name").textContent = data.artifact_name;
+        $("workspace-file").value = data.workspace_file || "";
+        $("artifact-heading").textContent =
+          data.artifact_source === "submitted"
+            ? "Captured submitted source"
+            : "Working source";
+        $("artifact-note").textContent =
+          data.artifact_source === "submitted"
+            ? "These bytes belong to the saved submission. The path above is the editable workspace; later edits are separate."
+            : "Use Edit this draft to make a local change. Save and inspect it while your review clock runs. Pause before capturing the saved version. Another editor is available above.";
+        $("artifact-warning").hidden = !data.artifact_error;
+        $("artifact-warning").textContent = data.artifact_error
+          ? `${data.artifact_error}. Restore the regular prepared file at the exact path above, save it, then refresh. Symlinks and workspace escapes are refused. Unresolved/abandoned work can still be retained.`
+          : "";
+        $("status").textContent =
+          `${session.status} · ${session.evidence_kind} · revision ${session.revision}`;
+        $("recovery").hidden = !data.recovery_required;
+        const reasons = {
+          restart: "The local recorder restarted with unfinished work.",
+          page_changed: "A different page took over the console.",
+          contact_gap: "The console lost timely contact with the recorder.",
+        };
+        $("recovery-detail").textContent =
+          `${reasons[data.recovery_reason] || "Recording continuity was interrupted."} Pause real work, then recover to the last durable checkpoints. Unknown time after those checkpoints stays incomplete.`;
+        $("incomplete").hidden =
+          session.status === "in_progress" || session.timing_complete !== false;
+        replaceOptions(
+          $("actor"),
+          session.participants.map((p) =>
+            option(p.actor_id, `${p.actor_id} (${p.role})`),
+          ),
+          $("actor").value || session.reviewer_id,
+        );
+        $("selected-person").textContent =
+          `Selected person: ${$("actor").value}. Assigned reviewer: ${session.reviewer_id}. Active people: ${session.active.map((item) => `${item.actor_id} (${item.activity})`).join(", ") || "none"}.`;
+        $("correcting-person").textContent =
+          `Correcting person: ${$("actor").value}. Switch participant above to select another person’s intervals.`;
+        $("active").replaceChildren(
+          ...session.active.map((active) => {
+            const item = document.createElement("li");
+            const checkpoint = data.confirmed_work?.find(
+              (row) => row.actor_id === active.actor_id,
+            );
+            item.textContent = `${active.actor_id}: ${active.activity} · active since ${new Date(active.start * 1000).toLocaleTimeString()}${checkpoint ? ` · durable active interval ${checkpoint.duration_seconds.toFixed(2)}s through ${new Date(checkpoint.checkpoint_at * 1000).toLocaleTimeString()}` : " · awaiting durable checkpoint details"}`;
+            return item;
+          }),
+        );
+        $("capture-preview").hidden = !preview;
+        $("preview-status").textContent = preview
+          ? `${data.artifact_source === "submitted" ? "Captured version" : "Saved file"} · ${preview.hash ? "fingerprint confirmed" : "no readable file"}. ${data.artifact_source === "submitted" ? "Later edits are separate." : "Capture will refuse a different file."}`
+          : "";
+        $("preview-source").textContent =
+          preview?.source ||
+          "No readable file. You may retain this attempt as unresolved or abandoned.";
+        renderInteractions();
+        renderCoverage();
+        replaceOptions(
+          $("interval"),
+          [
+            option("", "Choose this person’s closed interval"),
+            ...eligibleIntervals().map((i) =>
+              option(
+                i.interval_id,
+                `${i.activity} · ${new Date(i.start * 1000).toLocaleString()} · ${(i.duration_seconds ?? i.end - i.start).toFixed(2)}s${i.corrected ? " · corrected" : ""}`,
+              ),
+            ),
+          ],
+          $("interval").value,
+        );
+        selectInterval();
+        renderReceipt();
+        controls();
+        if (newlyInterrupted)
+          note(
+            "Recording continuity was interrupted. Pause real work and recover to the last durable checkpoints.",
+            true,
+          );
+        return true;
+      }
 
-  function draftKey() { return current ? `scopebench-drafts:v2:${current.session.session_id}` : null; }
-  function contextKey() { return `${$('actor').value}|${$('activity').value}`; }
-  function saveContext() {
-    if (!current || restoring) return;
-    const key = selectedContext || contextKey();
-    draftContexts[key] = Object.fromEntries(draftFields.map(id => [id, $(id).value]));
-  }
-  function persistDrafts() {
-    if (!current || restoring) return;
-    saveContext();
-    try {
-      sessionStorage.setItem(draftKey(), JSON.stringify({version:2, session_id:current.session.session_id, assignment_id:current.session.assignment_id, actor:$('actor').value, activity:$('activity').value, contexts:draftContexts, pending:uncertainOperation, deferred:deferredOperation}));
-      setText('draft-save-status', 'Unsent form drafts saved in this tab where browser storage permits. Drafts are not events or recorded time.');
-    } catch (_) { $('draft-save-status').textContent = 'Browser draft storage is unavailable. Keep important unsent text before refreshing; it has not been recorded.'; }
-  }
-  function applyContext(fields, restored = false) {
-    const valid = fields && typeof fields === 'object' ? fields : {};
-    for (const id of draftFields) $(id).value = typeof valid[id] === 'string' ? valid[id] : '';
-    if (!['unknown','recorded','not_applicable'].includes($('coverage-status').value)) $('coverage-status').value = 'unknown';
-    if (!['','resolved','unresolved','abandoned'].includes($('outcome').value)) $('outcome').value = '';
-    const validQuestion = eligibleQuestions().some(item => item.event_id === valid['question-id']);
-    if (!validQuestion) { $('question-id').value = ''; if (valid.answer) $('answer').value = ''; }
-    const interval = eligibleIntervals().find(item => item.interval_id === valid.interval);
-    lastInterval = interval?.interval_id || null;
-    if (!interval) { $('interval').value = ''; $('correct-start').value = ''; $('correct-end').value = ''; $('reason').value = ''; }
-    if (restored) $('draft-status').textContent = 'Restored unsent drafts for the validated person/stage. A missing or answered question, or missing interval, was not restored. Review before recording.';
-  }
-  function contextChanged(savePrevious = true) {
-    if (!current) return;
-    if (savePrevious) saveContext();
-    revealed = false; exposed = null; preview = null; $('capture-preview').hidden = true; $('preview-source').textContent = '';
-    selectedContext = contextKey();
-    renderInteractions();
-    replaceOptions($('interval'), [option('', 'Choose this person’s closed interval'), ...eligibleIntervals().map(i => option(i.interval_id, `${i.activity} · ${new Date(i.start * 1000).toLocaleString()} · ${(i.duration_seconds ?? i.end - i.start).toFixed(2)}s${i.corrected ? ' · corrected' : ''}`))], '');
-    restoring = true; applyContext(draftContexts[selectedContext]); restoring = false;
-    $('selected-person').textContent = `Selected person: ${$('actor').value}. Assigned reviewer: ${current.session.reviewer_id}. Active people: ${current.session.active.map(item => `${item.actor_id} (${item.activity})`).join(', ') || 'none'}.`;
-    $('correcting-person').textContent = `Correcting person: ${$('actor').value}. Switch participant above to select another person’s intervals.`;
-    if (['clarification','response'].includes($('activity').value)) $('question-details').open = true;
-    renderCoverage(); selectInterval(); persistDrafts();
-  }
-  function restoreDrafts() {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(draftKey()) || 'null');
-      if (!saved || saved.version !== 2 || saved.session_id !== current.session.session_id || saved.assignment_id !== current.session.assignment_id || !saved.contexts || typeof saved.contexts !== 'object') { selectedContext = contextKey(); return; }
-      if (current.session.participants.some(person => person.actor_id === saved.actor) && [...$('activity').options].some(item => item.value === saved.activity)) {
-        draftContexts = Object.fromEntries(Object.entries(saved.contexts).filter(([key, value]) => { const [actor, activity] = key.split('|'); return current.session.participants.some(person => person.actor_id === actor) && [...$('activity').options].some(item => item.value === activity) && value && typeof value === 'object'; }));
-        $('actor').value = saved.actor; $('activity').value = saved.activity;
-        selectedContext = contextKey(); renderInteractions();
-        replaceOptions($('interval'), [option('', 'Choose this person’s closed interval'), ...eligibleIntervals().map(i => option(i.interval_id, `${i.activity} · ${new Date(i.start * 1000).toLocaleString()}`))], '');
-        restoring = true; applyContext(draftContexts[selectedContext], true); restoring = false;
+      function draftKey() {
+        return current
+          ? `scopebench-drafts:v2:${current.session.session_id}`
+          : null;
       }
-      const validPending = pending => pending && typeof pending.client_id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(pending.client_id) && typeof pending.operation_id === 'string' && Number.isInteger(pending.expected_revision) && ['start','pause','switch','question','answer','submit','recover','correct','coverage','reopen','heartbeat','reveal','preview'].includes(pending.action) && (!pending.actor_id || current.session.participants.some(person => person.actor_id === pending.actor_id));
-      if (validPending(saved.deferred)) deferredOperation = saved.deferred;
-      if (validPending(saved.pending)) deferredOperation = saved.pending;
-    } catch (_) { $('draft-save-status').textContent = 'A saved draft could not be restored. No draft was recorded as an event.'; }
-    selectedContext = contextKey(); renderCoverage(); selectInterval();
-  }
+      function contextKey() {
+        return `${$("actor").value}|${$("activity").value}`;
+      }
+      function saveContext() {
+        if (!current || restoring) return;
+        const key = selectedContext || contextKey();
+        draftContexts[key] = Object.fromEntries(
+          draftFields.map((id) => [id, $(id).value]),
+        );
+      }
+      function persistDrafts() {
+        if (!current || restoring) return;
+        saveContext();
+        try {
+          sessionStorage.setItem(
+            draftKey(),
+            JSON.stringify({
+              version: 2,
+              session_id: current.session.session_id,
+              assignment_id: current.session.assignment_id,
+              actor: $("actor").value,
+              activity: $("activity").value,
+              contexts: draftContexts,
+              pending: uncertainOperation,
+              deferred: deferredOperation,
+            }),
+          );
+          setText(
+            "draft-save-status",
+            "Unsent form drafts saved in this tab where browser storage permits. Drafts are not events or recorded time.",
+          );
+        } catch (_) {
+          $("draft-save-status").textContent =
+            "Browser draft storage is unavailable. Keep important unsent text before refreshing; it has not been recorded.";
+        }
+      }
+      function applyContext(fields, restored = false) {
+        const valid = fields && typeof fields === "object" ? fields : {};
+        for (const id of draftFields)
+          $(id).value = typeof valid[id] === "string" ? valid[id] : "";
+        if (
+          !["unknown", "recorded", "not_applicable"].includes(
+            $("coverage-status").value,
+          )
+        )
+          $("coverage-status").value = "unknown";
+        if (
+          !["", "resolved", "unresolved", "abandoned"].includes(
+            $("outcome").value,
+          )
+        )
+          $("outcome").value = "";
+        const validQuestion = eligibleQuestions().some(
+          (item) => item.event_id === valid["question-id"],
+        );
+        if (!validQuestion) {
+          $("question-id").value = "";
+          if (valid.answer) $("answer").value = "";
+        }
+        const interval = eligibleIntervals().find(
+          (item) => item.interval_id === valid.interval,
+        );
+        lastInterval = interval?.interval_id || null;
+        if (!interval) {
+          $("interval").value = "";
+          $("correct-start").value = "";
+          $("correct-end").value = "";
+          $("reason").value = "";
+        }
+        if (restored)
+          $("draft-status").textContent =
+            "Restored unsent drafts for the validated person/stage. A missing or answered question, or missing interval, was not restored. Review before recording.";
+      }
+      function contextChanged(savePrevious = true) {
+        if (!current) return;
+        if (savePrevious) saveContext();
+        revealed = false;
+        exposed = null;
+        preview = null;
+        $("capture-preview").hidden = true;
+        $("preview-source").textContent = "";
+        selectedContext = contextKey();
+        renderInteractions();
+        replaceOptions(
+          $("interval"),
+          [
+            option("", "Choose this person’s closed interval"),
+            ...eligibleIntervals().map((i) =>
+              option(
+                i.interval_id,
+                `${i.activity} · ${new Date(i.start * 1000).toLocaleString()} · ${(i.duration_seconds ?? i.end - i.start).toFixed(2)}s${i.corrected ? " · corrected" : ""}`,
+              ),
+            ),
+          ],
+          "",
+        );
+        restoring = true;
+        applyContext(draftContexts[selectedContext]);
+        restoring = false;
+        $("selected-person").textContent =
+          `Selected person: ${$("actor").value}. Assigned reviewer: ${current.session.reviewer_id}. Active people: ${current.session.active.map((item) => `${item.actor_id} (${item.activity})`).join(", ") || "none"}.`;
+        $("correcting-person").textContent =
+          `Correcting person: ${$("actor").value}. Switch participant above to select another person’s intervals.`;
+        if (["clarification", "response"].includes($("activity").value))
+          $("question-details").open = true;
+        renderCoverage();
+        selectInterval();
+        persistDrafts();
+      }
+      function restoreDrafts() {
+        try {
+          const saved = JSON.parse(
+            sessionStorage.getItem(draftKey()) || "null",
+          );
+          if (
+            !saved ||
+            saved.version !== 2 ||
+            saved.session_id !== current.session.session_id ||
+            saved.assignment_id !== current.session.assignment_id ||
+            !saved.contexts ||
+            typeof saved.contexts !== "object"
+          ) {
+            selectedContext = contextKey();
+            return;
+          }
+          if (
+            current.session.participants.some(
+              (person) => person.actor_id === saved.actor,
+            ) &&
+            [...$("activity").options].some(
+              (item) => item.value === saved.activity,
+            )
+          ) {
+            draftContexts = Object.fromEntries(
+              Object.entries(saved.contexts).filter(([key, value]) => {
+                const [actor, activity] = key.split("|");
+                return (
+                  current.session.participants.some(
+                    (person) => person.actor_id === actor,
+                  ) &&
+                  [...$("activity").options].some(
+                    (item) => item.value === activity,
+                  ) &&
+                  value &&
+                  typeof value === "object"
+                );
+              }),
+            );
+            $("actor").value = saved.actor;
+            $("activity").value = saved.activity;
+            selectedContext = contextKey();
+            renderInteractions();
+            replaceOptions(
+              $("interval"),
+              [
+                option("", "Choose this person’s closed interval"),
+                ...eligibleIntervals().map((i) =>
+                  option(
+                    i.interval_id,
+                    `${i.activity} · ${new Date(i.start * 1000).toLocaleString()}`,
+                  ),
+                ),
+              ],
+              "",
+            );
+            restoring = true;
+            applyContext(draftContexts[selectedContext], true);
+            restoring = false;
+          }
+          const validPending = (pending) =>
+            pending &&
+            typeof pending.client_id === "string" &&
+            /^[a-zA-Z0-9-]{1,80}$/.test(pending.client_id) &&
+            typeof pending.operation_id === "string" &&
+            Number.isInteger(pending.expected_revision) &&
+            [
+              "start",
+              "pause",
+              "switch",
+              "question",
+              "answer",
+              "submit",
+              "recover",
+              "correct",
+              "coverage",
+              "reopen",
+              "heartbeat",
+              "reveal",
+              "preview",
+            ].includes(pending.action) &&
+            (!pending.actor_id ||
+              current.session.participants.some(
+                (person) => person.actor_id === pending.actor_id,
+              ));
+          if (validPending(saved.deferred)) deferredOperation = saved.deferred;
+          if (validPending(saved.pending)) deferredOperation = saved.pending;
+        } catch (_) {
+          $("draft-save-status").textContent =
+            "A saved draft could not be restored. No draft was recorded as an event.";
+        }
+        selectedContext = contextKey();
+        renderCoverage();
+        selectInterval();
+      }
 
-  async function request(url, options = {}) {
-    const controller = new AbortController();
-    let timer;
-    try {
-      return await Promise.race([
-        (async () => { const response = await fetch(url, {...options, signal:controller.signal}); const data = await response.json(); return {response, data}; })(),
-        new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(Error('The recorder request timed out. Its saved outcome is not yet known')); }, requestTimeout); }),
-      ]);
-    } finally { clearTimeout(timer); }
-  }
-  async function refresh(userInitiated = false) {
-    try {
-      const {response, data} = await request(`/api/state?client_id=${encodeURIComponent(clientId)}`);
-      if (!response.ok) throw Error(data.detail?.message || 'Could not read the saved session');
-      disconnected = false; show(data);
-      if (userInitiated) note(uncertainOperation ? 'Saved state refreshed. Reconcile the original action before continuing.' : 'Saved state refreshed. Editor changes must be saved in the prepared file before capture.');
-      return true;
-    } catch (error) {
-      disconnected = true; controls();
-      note(`${error.message}. Pause real work and refresh saved state to reconnect.`, true, userInitiated);
-      return false;
-    }
-  }
-  async function send(operation, quiet = false) {
-    if (busy) return false;
-    busy = true;
-    backgroundBusy = quiet && operation.action === 'heartbeat';
-    let releaseRequest;
-    pendingRequest = new Promise(resolve => { releaseRequest = resolve; });
-    uncertainOperation = operation;
-    persistDrafts(); controls();
-    try {
-      const {response, data} = await request('/api/action', {method:'POST', headers:{'Content-Type':'application/json','X-ScopeBench-Token':token}, body:JSON.stringify(operation)});
-      if (!response.ok) {
-        const detail = data.detail;
-        if (detail?.state) show(detail.state);
-        if (detail?.code === 'session_token_expired') staleToken = true;
-        uncertainOperation = null;
-        if (['stale_client','session_token_expired'].includes(detail?.code) && operation.action !== 'attach') deferredOperation = operation;
-        if (response.status === 409) await refresh(false);
-        throw {confirmed:true, message:typeof detail === 'string' ? detail : detail?.message || 'The action was not saved'};
+      async function request(url, options = {}) {
+        const controller = new AbortController();
+        let timer;
+        try {
+          return await Promise.race([
+            (async () => {
+              const response = await fetch(url, {
+                ...options,
+                signal: controller.signal,
+              });
+              const data = await response.json();
+              return { response, data };
+            })(),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => {
+                controller.abort();
+                reject(
+                  Error(
+                    "The recorder request timed out. Its saved outcome is not yet known",
+                  ),
+                );
+              }, requestTimeout);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
       }
-      uncertainOperation = null;
-      disconnected = false;
-      if (['attach','recover','reopen'].includes(operation.action)) { preview = null; exposed = null; revealed = false; }
-      show(data);
-      if (operation.action === 'attach' && deferredOperation) {
-        uncertainOperation = {...deferredOperation, client_id:clientId};
-        deferredOperation = null;
+      async function refresh(userInitiated = false) {
+        try {
+          const { response, data } = await request(
+            `/api/state?client_id=${encodeURIComponent(clientId)}`,
+          );
+          if (!response.ok)
+            throw Error(
+              data.detail?.message || "Could not read the saved session",
+            );
+          disconnected = false;
+          show(data);
+          if (userInitiated)
+            note(
+              uncertainOperation
+                ? "Saved state refreshed. Reconcile the original action before continuing."
+                : "Saved state refreshed. Editor changes must be saved in the prepared file before capture.",
+            );
+          return true;
+        } catch (error) {
+          disconnected = true;
+          controls();
+          note(
+            `${error.message}. Pause real work and refresh saved state to reconnect.`,
+            true,
+            userInitiated,
+          );
+          return false;
+        }
       }
-      if (operation.action === 'question' && $('question').value === operation.text) $('question').value = '';
-      if (operation.action === 'answer' && $('answer').value === operation.text) $('answer').value = '';
-      if (!quiet) {
-        note(operation.action === 'attach' && uncertainOperation ? 'Console ownership restored. Reconcile the preserved original action before continuing; its operation ID is unchanged.' : operation.action === 'submit' ? 'Candidate captured. Independent verification is still required.' : ['reveal','preview'].includes(operation.action) ? 'Saved material inspected. No submission or work interval was created.' : `${operation.actor_id || 'Session'} · ${operation.action} saved.`);
-        if (operation.action === 'submit') focusHeading('receipt-heading');
-        if (['recover','reopen'].includes(operation.action)) focusHeading('recording-heading');
-        if (operation.action === 'attach' && current.recovery_required) focusHeading('recovery-heading');
+      async function send(operation, quiet = false) {
+        if (busy) return false;
+        busy = true;
+        backgroundBusy = quiet && operation.action === "heartbeat";
+        let releaseRequest;
+        pendingRequest = new Promise((resolve) => {
+          releaseRequest = resolve;
+        });
+        uncertainOperation = operation;
+        persistDrafts();
+        controls();
+        try {
+          const { response, data } = await request("/api/action", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-ScopeBench-Token": token,
+            },
+            body: JSON.stringify(operation),
+          });
+          if (!response.ok) {
+            const detail = data.detail;
+            if (detail?.state) show(detail.state);
+            if (detail?.code === "session_token_expired") staleToken = true;
+            if (detail?.code === "draft_save_unconfirmed")
+              throw { message: detail.message };
+            uncertainOperation = null;
+            if (
+              ["stale_client", "session_token_expired"].includes(
+                detail?.code,
+              ) &&
+              operation.action !== "attach"
+            )
+              deferredOperation = operation;
+            if (response.status === 409) await refresh(false);
+            throw {
+              confirmed: true,
+              message:
+                typeof detail === "string"
+                  ? detail
+                  : detail?.message || "The action was not saved",
+            };
+          }
+          uncertainOperation = null;
+          disconnected = false;
+          if (["attach", "recover", "reopen"].includes(operation.action)) {
+            preview = null;
+            exposed = null;
+            revealed = false;
+          }
+          show(data);
+          if (data.launch?.url) {
+            persistDrafts();
+            location.assign(data.launch.url);
+          }
+          if (operation.action === "attach" && deferredOperation) {
+            uncertainOperation = { ...deferredOperation, client_id: clientId };
+            deferredOperation = null;
+          }
+          if (
+            operation.action === "question" &&
+            $("question").value === operation.text
+          )
+            $("question").value = "";
+          if (
+            operation.action === "answer" &&
+            $("answer").value === operation.text
+          )
+            $("answer").value = "";
+          if (!quiet) {
+            note(
+              operation.action === "attach" && uncertainOperation
+                ? "Console ownership restored. Reconcile the preserved original action before continuing; its operation ID is unchanged."
+                : operation.action === "submit"
+                  ? "Candidate captured. Independent verification is still required."
+                  : ["reveal", "preview"].includes(operation.action)
+                    ? "Saved material inspected. No submission or work interval was created."
+                    : `${operation.actor_id || "Session"} · ${operation.action} saved.`,
+            );
+            if (operation.action === "submit") focusHeading("receipt-heading");
+            if (["recover", "reopen"].includes(operation.action))
+              focusHeading("recording-heading");
+            if (operation.action === "attach" && current.recovery_required)
+              focusHeading("recovery-heading");
+          }
+          return true;
+        } catch (error) {
+          if (!error.confirmed) {
+            uncertainOperation = operation;
+            disconnected = true;
+          }
+          note(
+            error.confirmed
+              ? error.message
+              : `${error.message || "The action response was lost"}. Its saved outcome is unknown. Pause real work and reconcile the original operation.`,
+            true,
+            !quiet,
+          );
+          return false;
+        } finally {
+          busy = false;
+          backgroundBusy = false;
+          releaseRequest();
+          persistDrafts();
+          controls();
+        }
       }
-      return true;
-    } catch (error) {
-      if (!error.confirmed) { uncertainOperation = operation; disconnected = true; }
-      note(error.confirmed ? error.message : `${error.message || 'The action response was lost'}. Its saved outcome is unknown. Pause real work and reconcile the original operation.`, true, !quiet);
-      return false;
-    } finally { busy = false; backgroundBusy = false; releaseRequest(); persistDrafts(); controls(); }
-  }
-  async function act(action, extra = {}, quiet = false) {
-    if (busy && backgroundBusy) await pendingRequest;
-    if (busy || uncertainOperation || staleToken || (deferredOperation && action !== 'attach')) return Promise.resolve(false);
-    return send({action, actor_id:$('actor').value, client_id:clientId, operation_id:crypto.randomUUID(), expected_revision:current?.session.revision, ...extra}, quiet);
-  }
-  async function copyText(value, button) {
-    try { await navigator.clipboard.writeText(value); note('Copied exact text.'); }
-    catch (_) {
-      if (button === $('copy-path')) { $('workspace-file').focus(); $('workspace-file').select(); $('path-copy-status').textContent = 'Clipboard access was unavailable. The exact path is selected; copy it with your keyboard.'; }
-      else note('Clipboard access was unavailable. Select and copy the exact command above.', true, true);
-    }
-  }
-  $('start').onclick = () => act('start', {activity:$('activity').value});
-  $('pause').onclick = () => act('pause');
-  $('switch').onclick = () => act('switch', {activity:$('activity').value});
-  $('recover').onclick = () => act('recover');
-  $('takeover').onclick = () => act('attach');
-  $('refresh').onclick = async () => { if (await refresh(true) && revealed && taskEligible()) await act('reveal'); };
-  $('retry').onclick = () => uncertainOperation && send(uncertainOperation);
-  $('reveal').onclick = async () => { if (!taskEligible()) return; if (await act('reveal')) { controls(); focusHeading('task-heading'); } };
-  $('preview').onclick = async () => { if (await act('preview')) { $('capture-heading').focus(); renderReceipt(); } };
-  $('copy-path').onclick = () => copyText(current.workspace_file, $('copy-path'));
-  $('ask').onclick = () => act('question', {text:$('question').value});
-  $('answer-button').onclick = () => act('answer', {question_id:$('question-id').value, text:$('answer').value});
-  $('submit').onclick = () => act('submit', {status:$('outcome').value, reason:$('finish-reason').value, ...(preview?.hash ? {expected_artifact_hash:preview.hash} : {})});
-  $('reopen').onclick = () => act('reopen', {reason:$('reopen-reason').value});
-  $('coverage').onclick = () => act('coverage', {activity:$('activity').value, coverage:$('coverage-status').value, reason:$('coverage-reason').value});
-  $('correct').onclick = () => {
-    const start = Date.parse($('correct-start').value) / 1000, end = Date.parse($('correct-end').value) / 1000;
-    if (!selectedInterval() || !Number.isFinite(start) || !Number.isFinite(end) || end < start || end > Date.now() / 1000) return note('Choose a valid range for this person’s closed interval, ending no later than now.', true, true);
-    act('correct', {interval_id:$('interval').value, start, end, reason:$('reason').value});
-  };
-  $('actor').onchange = () => contextChanged();
-  $('activity').onchange = () => contextChanged();
-  $('interval').onchange = () => { selectInterval(); persistDrafts(); };
-  for (const id of draftFields) $(id).addEventListener('input', () => { controls(); persistDrafts(); });
-  for (const id of ['correct-start','correct-end']) $(id).addEventListener('input', selectInterval);
-  $('reload').onclick = () => { persistDrafts(); location.reload(); };
-  addEventListener('beforeunload', persistDrafts);
-  addEventListener('pagehide', persistDrafts);
-  async function connect() {
-    if (!await refresh(false)) return;
-    restoreDrafts();
-    if (deferredOperation) { note('An earlier operation has an unknown response. Explicitly take over this page, then reconcile its original operation ID before further work.', true); controls(); return; }
-    if (uncertainOperation) { note('An earlier operation has an unknown response. Reconcile that same operation before continuing.', true); controls(); return; }
-    if (current.ownership === 'other') { note('Another page owns this shared console. Use it, or pause real work and explicitly take over here.'); controls(); return; }
-    if (current.ownership !== 'current' && !await act('attach', {client_id:clientId}, true)) return;
-    note(current.recovery_required ? 'Recover the interrupted session before continuing.' : 'Connected. Select the actual person and start their stage before work. Reviewer task reveal is a separate deliberate step.');
-    controls();
-  }
-  setInterval(async () => {
-    if (!current || busy || uncertainOperation || deferredOperation || staleToken) return;
-    if (current.writable === false || current.recovery_required || disconnected) { await refresh(false); return; }
-    for (const participant of [...current.session.active]) if (!await act('heartbeat', {actor_id:participant.actor_id}, true)) return;
-    await refresh(false);
-  }, 5000);
-  setInterval(renderTiming, 1000);
-  connect();
-</script>
-</body>
+      async function act(action, extra = {}, quiet = false) {
+        if (busy && backgroundBusy) await pendingRequest;
+        if (
+          busy ||
+          uncertainOperation ||
+          staleToken ||
+          (deferredOperation && action !== "attach")
+        )
+          return Promise.resolve(false);
+        return send(
+          {
+            action,
+            actor_id: $("actor").value,
+            client_id: clientId,
+            operation_id: crypto.randomUUID(),
+            expected_revision: current?.session.revision,
+            ...extra,
+          },
+          quiet,
+        );
+      }
+      async function copyText(value, button) {
+        try {
+          await navigator.clipboard.writeText(value);
+          note("Copied exact text.");
+        } catch (_) {
+          if (button === $("copy-path")) {
+            $("workspace-file").focus();
+            $("workspace-file").select();
+            $("path-copy-status").textContent =
+              "Clipboard access was unavailable. The exact path is selected; copy it with your keyboard.";
+          } else
+            note(
+              "Clipboard access was unavailable. Select and copy the exact command above.",
+              true,
+              true,
+            );
+        }
+      }
+      $("start").onclick = () =>
+        act("start", { activity: $("activity").value });
+      $("pause").onclick = () => act("pause");
+      $("switch").onclick = () =>
+        act("switch", { activity: $("activity").value });
+      $("recover").onclick = () => act("recover");
+      $("takeover").onclick = () => act("attach");
+      $("refresh").onclick = async () => {
+        if ((await refresh(true)) && revealed && taskEligible())
+          await act("reveal");
+      };
+      $("retry").onclick = () => uncertainOperation && send(uncertainOperation);
+      $("reveal").onclick = async () => {
+        if (!taskEligible()) return;
+        if (await act("reveal")) {
+          controls();
+          focusHeading("task-heading");
+        }
+      };
+      $("preview").onclick = async () => {
+        if (await act("preview")) {
+          $("capture-heading").focus();
+          renderReceipt();
+        }
+      };
+      $("discard-draft").onclick = () => {
+        if (
+          confirm(
+            "Discard unsaved browser edits? The saved file and captured history are kept.",
+          )
+        ) {
+          $("source-draft").value = $("source-baseline").value;
+          persistDrafts();
+          controls();
+        }
+      };
+      $("save-draft").onclick = async () => {
+        if (
+          await act("save-draft", {
+            source: $("source-draft").value,
+            expected_artifact_hash: $("draft-base").value,
+          })
+        ) {
+          await act("preview");
+          $("draft-editor").open = true;
+          note(
+            "Draft saved. Inspect the saved version, then pause before capturing it.",
+          );
+        }
+      };
+      $("reload-draft").onclick = async () => {
+        if (
+          unsavedSource() &&
+          !confirm(
+            "Discard unsaved browser edits and load the latest saved file?",
+          )
+        )
+          return;
+        reloadEditor = true;
+        await act("reveal");
+      };
+      $("copy-path").onclick = () =>
+        copyText(current.workspace_file, $("copy-path"));
+      $("ask").onclick = () => act("question", { text: $("question").value });
+      $("answer-button").onclick = () =>
+        act("answer", {
+          question_id: $("question-id").value,
+          text: $("answer").value,
+        });
+      $("submit").onclick = () =>
+        act("submit", {
+          status: $("outcome").value,
+          reason: $("finish-reason").value,
+          ...(preview?.hash ? { expected_artifact_hash: preview.hash } : {}),
+        });
+      $("reopen").onclick = () =>
+        act("reopen", { reason: $("reopen-reason").value });
+      $("confirm-recorded").onclick = () => act("confirm-recorded");
+      $("coverage").onclick = () =>
+        act("coverage", {
+          activity: $("activity").value,
+          coverage: $("coverage-status").value,
+          reason: $("coverage-reason").value,
+        });
+      $("correct").onclick = () => {
+        const start = Date.parse($("correct-start").value) / 1000,
+          end = Date.parse($("correct-end").value) / 1000;
+        if (
+          !selectedInterval() ||
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          end < start ||
+          end > Date.now() / 1000
+        )
+          return note(
+            "Choose a valid range for this person’s closed interval, ending no later than now.",
+            true,
+            true,
+          );
+        act("correct", {
+          interval_id: $("interval").value,
+          start,
+          end,
+          reason: $("reason").value,
+        });
+      };
+      $("actor").onchange = () => contextChanged();
+      $("activity").onchange = () => contextChanged();
+      $("interval").onchange = () => {
+        selectInterval();
+        persistDrafts();
+      };
+      for (const id of draftFields)
+        $(id).addEventListener("input", () => {
+          controls();
+          persistDrafts();
+        });
+      for (const id of ["correct-start", "correct-end"])
+        $(id).addEventListener("input", selectInterval);
+      $("reload").onclick = () => {
+        persistDrafts();
+        location.reload();
+      };
+      addEventListener("beforeunload", persistDrafts);
+      addEventListener("pagehide", persistDrafts);
+      async function connect() {
+        if (!(await refresh(false))) return;
+        restoreDrafts();
+        if (deferredOperation) {
+          note(
+            "An earlier operation has an unknown response. Explicitly take over this page, then reconcile its original operation ID before further work.",
+            true,
+          );
+          controls();
+          return;
+        }
+        if (uncertainOperation) {
+          note(
+            "An earlier operation has an unknown response. Reconcile that same operation before continuing.",
+            true,
+          );
+          controls();
+          return;
+        }
+        if (current.ownership === "other") {
+          note(
+            "Another page owns this shared console. Use it, or pause real work and explicitly take over here.",
+          );
+          controls();
+          return;
+        }
+        if (
+          current.ownership !== "current" &&
+          !(await act("attach", { client_id: clientId }, true))
+        )
+          return;
+        note(
+          current.recovery_required
+            ? "Recover the interrupted session before continuing."
+            : "Connected. Select the actual person and start their stage before work. Reviewer task reveal is a separate deliberate step.",
+        );
+        controls();
+      }
+      setInterval(async () => {
+        if (
+          !current ||
+          busy ||
+          uncertainOperation ||
+          deferredOperation ||
+          staleToken
+        )
+          return;
+        if (
+          current.writable === false ||
+          current.recovery_required ||
+          disconnected
+        ) {
+          await refresh(false);
+          return;
+        }
+        for (const participant of [...current.session.active])
+          if (
+            !(await act("heartbeat", { actor_id: participant.actor_id }, true))
+          )
+            return;
+        await refresh(false);
+      }, 5000);
+      setInterval(renderTiming, 1000);
+      connect();
+    </script>
+  </body>
 </html>

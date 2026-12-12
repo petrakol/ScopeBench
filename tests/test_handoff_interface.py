@@ -384,7 +384,7 @@ def test_offline_demo_is_fixture_only_and_replays_immutable_records(tmp_path):
     demo(out)
     report = replay_report(out)
     assert report["evidence_kind"] == "fixture"
-    assert report["schema_version"] == "scopebench.handoff.report.v4"
+    assert report["schema_version"] == "scopebench.handoff.report.v5"
     assert report["assigned_attempts"] == 3
     assert len(report["conditions"]) == 1
     condition = report["conditions"][0]
@@ -412,12 +412,13 @@ def test_replay_depends_on_analysis_source_not_collection_ui(tmp_path, monkeypat
     out = tmp_path / "demo"
     demo(out)
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+    assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v5"
     assert set(manifest["analysis_code"]) == {
         "analysis.py",
         "records.py",
         "outcomes.py",
         "assessment_attempts.py",
+        "policy_checks.py",
     }
     assert "review.html" in manifest["collection_code"]
     # A moved source directory with a changed page still has identical analysis.
@@ -1387,7 +1388,7 @@ def launched_review_server(directory):
 
         page = request("GET", "/")
         assert page.status == 200
-        token = re.search(r"const token = '([^']+)';", page.body).group(1)
+        token = re.search(r"\btoken\s*=\s*['\"]([A-Za-z0-9_-]+)['\"]", page.body).group(1)
 
         def send(action, **fields):
             state = json.loads(request("GET", "/api/state").body)
@@ -1468,9 +1469,12 @@ def test_real_http_material_is_deliberate_and_capture_matches_preview(local_http
     assert (http.directory / "session.json").read_bytes() == before
     hidden = json.loads(http.request("GET", "/api/state").body)
     assert hidden["participant"] == {} and hidden["artifact"] is None
-    assert http.send("preview", actor_id="reviewer").status == 400
+    active_preview = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert active_preview["artifact"] == material["artifact"]
+    assert (http.directory / "session.json").read_bytes() == before
     assert http.send("pause", actor_id="reviewer").status == 200
     preview = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert preview["artifact_hash"] == active_preview["artifact_hash"]
     assert preview["participant"] == {} and preview["artifact"]
     assert http.send("reveal", actor_id="reviewer").status == 400
     path = http.directory / "workspace/solution.py"
@@ -1544,3 +1548,266 @@ def test_next_step_names_recovery_work_preview_and_missing_coverage(tmp_path):
         ]
         == "recover"
     )
+
+
+def test_grouped_coverage_confirms_only_this_person_saved_stages(tmp_path):
+    directory = prepared(tmp_path, respondent="owner")
+    c, app = client(directory)
+    assert action(c, app, "start", actor_id="reviewer", activity="review").status_code == 200
+    assert action(c, app, "confirm-recorded", actor_id="reviewer").status_code == 400
+    assert action(c, app, "pause", actor_id="reviewer").status_code == 200
+    reply = action(c, app, "confirm-recorded", actor_id="reviewer")
+    assert reply.status_code == 200, reply.text
+    rows = reply.json()["session"]["work_coverage"]
+    assert next(r for r in rows if r["actor_id"] == "reviewer")["coverage"] == "recorded"
+    assert action(c, app, "confirm-recorded", actor_id="owner").status_code == 400
+    assert action(c, app, "confirm-recorded", actor_id="reviewer").status_code == 400
+    # An acknowledged unknown is deliberately retained rather than overwritten.
+    assert (
+        action(
+            c,
+            app,
+            "coverage",
+            actor_id="reviewer",
+            activity="review",
+            coverage="unknown",
+            reason="Part of my review was outside the recorder",
+        ).status_code
+        == 200
+    )
+    assert action(c, app, "confirm-recorded", actor_id="reviewer").status_code == 400
+    assert app.state.recorder.snapshot()["work_coverage"][0]["coverage"] == "unknown"
+
+
+def test_current_pilot_questions_keep_owner_and_stage_boundaries(tmp_path):
+    study = default_study_dir().with_name("software_handoff_pilot_v2")
+    directory = tmp_path / "work"
+    prepare_assignment(
+        study,
+        "retry_policy",
+        "ordinary",
+        "reviewer",
+        directory,
+        participants=[
+            {"actor_id": "reviewer", "role": "reviewer"},
+            {"actor_id": "owner", "role": "respondent"},
+            {"actor_id": "peer", "role": "maintainer"},
+        ],
+    )
+    c, app = client(directory)
+    assert action(c, app, "start", actor_id="reviewer", activity="review").status_code == 200
+    assert (
+        action(
+            c, app, "question", actor_id="reviewer", text="Which cap did the owner select?"
+        ).status_code
+        == 400
+    )
+    assert (
+        action(c, app, "switch", actor_id="reviewer", activity="clarification").status_code == 200
+    )
+    reply = action(c, app, "question", actor_id="reviewer", text="Which cap did the owner select?")
+    assert reply.status_code == 200
+    question = next(e for e in reply.json()["session"]["events"] if e["event_type"] == "question")[
+        "event_id"
+    ]
+    assert action(c, app, "start", actor_id="peer", activity="response").status_code == 200
+    assert (
+        action(
+            c, app, "answer", actor_id="peer", question_id=question, text="I think thirty."
+        ).status_code
+        == 400
+    )
+    assert action(c, app, "pause", actor_id="peer").status_code == 200
+    assert action(c, app, "start", actor_id="owner", activity="review").status_code == 200
+    assert (
+        action(
+            c, app, "answer", actor_id="owner", question_id=question, text="Thirty seconds."
+        ).status_code
+        == 400
+    )
+    assert action(c, app, "switch", actor_id="owner", activity="response").status_code == 200
+    assert (
+        action(
+            c, app, "answer", actor_id="owner", question_id=question, text="Thirty seconds."
+        ).status_code
+        == 200
+    )
+
+
+def test_recorder_result_and_follow_up_are_bound_and_retryable(tmp_path, monkeypatch):
+    from scopebench.handoffs.record import _recording_context
+    from scopebench.handoffs.workflow import initialize_run
+
+    directory = prepared(tmp_path)
+    initialize_run([directory / "assignment.json"], tmp_path / "run")
+    app = create_app(directory / "assignment.json", recording_context=_recording_context(tmp_path))
+    c = TestClient(app, base_url="http://127.0.0.1")
+    c.scopebench_client_id = uuid.uuid4().hex
+    c.scopebench_revision = app.state.recorder.snapshot()["revision"]
+    assert action(c, app, "attach").status_code == 200
+    assert action(c, app, "continue", target="finish").status_code == 400
+    assert action(c, app, "start", actor_id="reviewer", activity="review").status_code == 200
+    assert action(c, app, "pause", actor_id="reviewer").status_code == 200
+    assert (
+        action(
+            c, app, "submit", status="unresolved", reason="Need further verification"
+        ).status_code
+        == 200
+    )
+    calls = []
+    monkeypatch.setattr(
+        app.state.launcher,
+        "start",
+        lambda target, **kwargs: (
+            calls.append((target, kwargs)) or {"url": "http://127.0.0.1:50001/", "action": target}
+        ),
+    )
+    body = {
+        "action": "continue",
+        "target": "finish",
+        "operation_id": "continue-once",
+        "expected_revision": c.scopebench_revision,
+        "client_id": c.scopebench_client_id,
+    }
+    headers = {"X-ScopeBench-Token": app.state.token}
+    first = c.post("/api/action", json=body, headers=headers)
+    assert first.status_code == 200 and first.json()["launch"]["url"] == "http://127.0.0.1:50001/"
+    assert (
+        c.post("/api/action", json=body, headers=headers).json()["launch"] == first.json()["launch"]
+    )
+    assert calls == [("finish", {"directory": tmp_path})]
+    assert (
+        c.post("/api/action", json={**body, "target": "assess"}, headers=headers).status_code == 409
+    )
+    response = action(c, app, "continue", target="summary")
+    assert response.status_code == 200, response.text
+    url = response.json()["launch"]["url"]
+    page = c.get(url)
+    assert page.status_code == 200 and "ScopeBench" in page.text
+    evidence = c.get(url.removesuffix("summary.html") + "report/report.json")
+    assert (
+        evidence.status_code == 200 and evidence.json()["conditions"][0]["assigned_attempts"] == 1
+    )
+    assert (
+        c.get(url.removesuffix("summary.html") + "report/../work/assignment.json").status_code
+        == 404
+    )
+    assert (
+        c.get(url.removesuffix("summary.html") + "report/inputs/sessions.json").status_code == 200
+    )
+
+
+def test_real_http_browser_draft_save_inspect_pause_and_capture(local_http):
+    http = local_http
+    path = http.directory / "workspace/solution.py"
+    old = path.read_bytes()
+    initial_hash = hashlib.sha256(old).hexdigest()
+    draft = old.decode() + "\n# Reviewed draft for synthetic software acceptance.\n"
+    request = {"actor_id": "reviewer", "source": draft, "expected_artifact_hash": initial_hash}
+    assert http.send("save-draft", **request).status == 400
+    assert http.send("start", actor_id="reviewer", activity="review").status == 200
+    assert http.send("reveal", actor_id="reviewer").status == 200
+    assert http.send("save-draft", client_id="other-page", **request).status == 409
+    assert http.send("save-draft", **{**request, "source": "x" * 65537}).status == 400
+    saved = http.send("save-draft", **request)
+    assert saved.status == 200, saved.body
+    state = json.loads(saved.body)
+    assert state["material"] == "draft" and state["artifact"] == draft
+    assert state["participant"]["title"] and state["participant"]["task"]
+    assert path.read_text() == draft
+    active_preview = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert active_preview["artifact"] == draft
+    assert http.send("pause", actor_id="reviewer").status == 200
+    submitted = http.send(
+        "submit", status="resolved", expected_artifact_hash=active_preview["artifact_hash"]
+    )
+    assert submitted.status == 200, submitted.body
+    capture_hash = json.loads(submitted.body)["session"]["submitted_artifact_hash"]
+    captured = http.directory / "artifacts" / (capture_hash + ".py")
+    assert captured.read_text() == draft
+    path.write_text("# Later external editor change\n")
+    assert captured.read_text() == draft
+    assert http.send("save-draft", **request).status == 400
+    assert path.read_text() == "# Later external editor change\n"
+
+
+def test_draft_save_retains_partial_write_and_reconciles_exact_operation(tmp_path, monkeypatch):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    assert action(c, app, "start", actor_id="reviewer", activity="review").status_code == 200
+    path = directory / "workspace/solution.py"
+    original = path.read_bytes()
+    draft = original.decode() + "\n# Draft operation recovery\n"
+    body = {
+        "action": "save-draft",
+        "actor_id": "reviewer",
+        "source": draft,
+        "expected_artifact_hash": hashlib.sha256(original).hexdigest(),
+        "expected_revision": c.scopebench_revision,
+        "client_id": c.scopebench_client_id,
+        "operation_id": "draft-save-once",
+    }
+    headers = {"X-ScopeBench-Token": app.state.token}
+    append = app.state.recorder.append_batch
+
+    def lose_receipt(*args, **kwargs):
+        raise OSError("Synthetic interruption after workspace replacement")
+
+    monkeypatch.setattr(app.state.recorder, "append_batch", lose_receipt)
+    before = (directory / "session.json").read_bytes()
+    first = c.post("/api/action", json=body, headers=headers)
+    assert first.status_code == 503
+    assert first.json()["detail"]["code"] == "draft_save_unconfirmed"
+    assert path.read_text() == draft
+    assert (directory / "session.json").read_bytes() == before
+    monkeypatch.setattr(app.state.recorder, "append_batch", append)
+    reconciled = c.post("/api/action", json=body, headers=headers)
+    assert reconciled.status_code == 200, reconciled.text
+    after = (directory / "session.json").read_bytes()
+    assert c.post("/api/action", json=body, headers=headers).status_code == 200
+    assert (directory / "session.json").read_bytes() == after
+    # An external edit after the completed operation is never overwritten by retry.
+    path.write_text("# A later saved change\n")
+    assert c.post("/api/action", json=body, headers=headers).status_code == 200
+    assert path.read_text() == "# A later saved change\n"
+    assert len(list((directory / "draft-operations").iterdir())) == 1
+
+
+def test_draft_save_refuses_stale_hash_and_linked_workspace(tmp_path):
+    directory = prepared(tmp_path)
+    c, app = client(directory)
+    assert action(c, app, "start", actor_id="reviewer", activity="repair").status_code == 200
+    path = directory / "workspace/solution.py"
+    original = path.read_bytes()
+    fingerprint = hashlib.sha256(original).hexdigest()
+    path.write_text("# External save before browser write\n")
+    before = (directory / "session.json").read_bytes()
+    assert (
+        action(
+            c,
+            app,
+            "save-draft",
+            actor_id="reviewer",
+            source="def clamp(x): return x\n",
+            expected_artifact_hash=fingerprint,
+        ).status_code
+        == 409
+    )
+    assert path.read_text() == "# External save before browser write\n"
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(original)
+    path.unlink()
+    path.symlink_to(outside)
+    assert (
+        action(
+            c,
+            app,
+            "save-draft",
+            actor_id="reviewer",
+            source="changed\n",
+            expected_artifact_hash=fingerprint,
+        ).status_code
+        == 400
+    )
+    assert outside.read_bytes() == original
+    assert (directory / "session.json").read_bytes() == before

@@ -243,3 +243,47 @@ def test_summary_decision_keeps_denominator_and_unknowns_visible(tmp_path):
     assert "Unresolved / abandoned</td><td>1 / 0" in html
     assert "Prepare a timing-reference worksheet for this snapshot" not in html
     assert "workflow recommendation needs observed work" in html
+
+
+def test_summary_puts_person_time_quality_and_exact_snapshot_in_one_receipt(tmp_path):
+    evidence = tmp_path / "example"
+    cli.demo(evidence)
+    html = write_summary(evidence).read_text()
+    overview = html.split('<section class="decision"', 1)[1].split("</section>", 1)[0]
+    assert "All assigned human work" in overview
+    assert "Complete effort coverage" in overview and "Verified usable" in overview
+    assert "Unknown total" in overview and "Recorded at least" in overview
+    assert "Frozen snapshot" in overview
+    assert hashlib.sha256((evidence / "manifest.json").read_bytes()).hexdigest() in overview
+    assert "Assignment disposition" in overview
+    assert "Each assignment appears in one disposition" in overview
+    assert "do not establish which workflow to adopt" in overview
+
+
+def test_observed_summary_names_specific_missing_work_before_the_details(tmp_path):
+    missing = assignment(case="missing_review")
+    evidence = tmp_path / "report"
+    cli.write_report([missing], [], [], evidence)
+    html = write_summary(evidence).read_text()
+    assert 'id="decision-title">1 assigned review lacks a recording' in html
+    assert "Missing review</h3>" in html
+
+
+def test_unchanged_signoff_groups_artifact_without_erasing_submission_work(tmp_path):
+    from test_handoff_core import ARTIFACT
+
+    plan = assignment()
+    plan["work_requirements"].append({"actor_id": "p1", "activity": "verification"})
+    recorder = finished(tmp_path, plan)
+    recorder.reopen("p1", "Ordinary sign-off after checking unchanged captured code", at=164)
+    recorder.start("p1", "verification", at=170)
+    recorder.pause("p1", at=200)
+    recorder.declare_coverage("p1", "verification", "recorded", "Sign-off captured", at=201)
+    recorder.submit("resolved", ARTIFACT, at=202)
+    report = tmp_path / "report"
+    cli.write_report([plan], [recorder.snapshot()], [], report)
+    html = write_summary(report).read_text()
+    assert "2 submission events across 1 captured version" in html
+    assert "Captured version 1 · 2 submission events" in html
+    assert "Ordinary sign-off may add a submission event for unchanged code" in html
+    assert "1 min 30.0 s" in html

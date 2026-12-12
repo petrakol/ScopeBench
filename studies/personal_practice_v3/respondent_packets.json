@@ -1,0 +1,8 @@
+{
+  "display_name": {
+    "facts": [
+      "The selected maximum length is 24 characters."
+    ],
+    "instructions": "Provide only the selected maximum when asked. This is a supplied training fact."
+  }
+}

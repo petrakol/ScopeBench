@@ -12,6 +12,12 @@ from scopebench.cli import main
 from scopebench.handoffs import practice
 
 
+@pytest.fixture(autouse=True)
+def legacy_practice_default(monkeypatch):
+    """Keep the established v2 recovery contract exercised after the new v3 default."""
+    monkeypatch.setattr(practice, "DEFAULT_CASE", "retry_cap")
+
+
 def exercise(monkeypatch, tmp_path, *answers):
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     script = iter(answers)
@@ -770,3 +776,55 @@ def test_passing_guess_and_confirmed_policy_keep_the_same_captured_example(tmp_p
         finished = session.dispatch("save")
         data = json.loads(Path(finished["receipt_path"]).read_text())
         assert data["human_assessment"] == "unassessed" and data["team_effort_seconds"] is None
+
+
+def test_unrelated_v3_training_retains_failure_repair_and_reopen(tmp_path):
+    with practice.PracticeSession(tmp_path, exercise="display_name") as session:
+        initial = session.state()
+        assert session.assignment["study_id"] == "personal_practice_v3"
+        assert initial["task_kind"] == "display_name"
+        assert "retry" not in initial["source"] + initial["task"] + initial["handoff"]
+        assert "30 seconds" not in json.dumps(initial)
+        assert initial["policy_maximum"] is None
+        session.dispatch("start")
+        lookup = session.dispatch("lookup")
+        assert lookup["policy_maximum"] == 24
+        session.dispatch("set_maximum", maximum=1, confirm_mismatch=True)
+        failed = session.dispatch("submit", run_checks=True)
+        assert failed["latest_check"]["summary"] == "2 of 6 passed"
+        assert failed["captured_example"]["captured"] == "A"
+        session.dispatch("repair")
+        session.dispatch("set_maximum", maximum=24)
+        repaired = session.dispatch("submit", run_checks=True)
+        assert repaired["latest_check"]["summary"] == "6 of 6 passed"
+        assert len(repaired["attempts"]) == 2
+        assert repaired["attempts"][0]["check_status"] == "failed"
+        assert repaired["attempts"][1]["check_status"] == "passed"
+        final = session.dispatch("finish")
+        saved = json.loads(Path(final["receipt_path"]).read_text())
+        assert saved["schema_version"] == "scopebench.practice.v3"
+        assert saved["selected_limit"] == 24
+        assert "selected_cap_seconds" not in saved
+        assert saved["human_assessment"] == "unassessed"
+        assert saved["team_effort_seconds"] is None
+        run = session.run
+    with practice.PracticeSession(tmp_path, resume=run) as reopened:
+        assert reopened.state()["selected_maximum"] == 24
+        assert reopened.state()["latest_check"]["summary"] == "6 of 6 passed"
+        assert len(reopened.state()["attempts"]) == 2
+
+
+def test_v3_default_and_checkpoint_case_binding(tmp_path, monkeypatch):
+    monkeypatch.setattr(practice, "DEFAULT_CASE", "display_name")
+    with practice.PracticeSession(tmp_path) as session:
+        assert session.assignment["case_id"] == "display_name"
+        run = session.run
+    marker = json.loads((run / "practice.json").read_text())
+    assert marker["schema_version"] == "scopebench.practice.v3"
+    checkpoint = run / "checkpoints/00000001.json"
+    state = json.loads(checkpoint.read_text())
+    state["assignment"]["case_id"] = "retry_cap"
+    checkpoint.write_text(json.dumps(state))
+    with pytest.raises(ValueError):
+        with practice.PracticeSession(tmp_path, resume=run):
+            pass

@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STUDY_PACKS = ("software_handoff_v1", "software_handoff_pilot_v2")
+STUDY_PACKS = ("software_handoff_v1", "software_handoff_pilot_v2", "personal_practice_v3")
 
 
 def package_files() -> set[str]:
@@ -47,6 +47,9 @@ assert len(study['cases']) == 5
 pilot_dir = study_dir.parent / 'software_handoff_pilot_v2'
 pilot = load_study(pilot_dir)
 assert len(pilot['cases']) >= 3
+training = load_study(study_dir.parent / 'personal_practice_v3')
+assert training['study_id'] == 'personal_practice_v3'
+assert [case['case_id'] for case in training['cases']] == ['display_name']
 assert (package / 'handoffs/summary.html').is_file()
 for page in ('planning.html', 'reference.html', 'assessment.html'):
     assert (package / 'handoffs' / page).is_file()
@@ -214,8 +217,8 @@ with PracticeSession(parent) as session, running(session) as (request, action):
     assert original['phase'] == 'intro' and not original['active']
     assert action('attach')['revision'] == original['revision']
     assert action('start')['active']
-    assert action('lookup')['policy_maximum'] == 30
-    assert action('set_maximum', maximum=30)['selected_maximum'] == 30
+    assert action('lookup')['policy_maximum'] == 24
+    assert action('set_maximum', maximum=24)['selected_maximum'] == 24
     submitted = action('submit', run_checks=True)
     assert submitted['latest_check']['summary'] == '6 of 6 passed'
     assert len(submitted['attempts']) == 1
@@ -231,7 +234,7 @@ with PracticeSession(parent) as session, running(session) as (request, action):
 with PracticeSession(parent, resume=saved_run) as resumed, running(resumed, resumed=True) as (request, action):
     current = json.loads(request('GET', '/api/state'))
     assert current['resumed'] and not current['active']
-    assert current['selected_maximum'] == 30
+    assert current['selected_maximum'] == 24
     assert current['latest_check']['summary'] == '6 of 6 passed'
     assert len(current['attempts']) == 1 and current['receipt_path']
     assert action('attach')['phase'] == 'submitted'
@@ -343,7 +346,18 @@ def check_wheel(wheel: Path) -> None:
         for mode, answer, expected in (("practice", "", 2), ("record", "n\n", 0)):
             destination = root / f"unstarted-{mode}"
             result = subprocess.run(
-                [str(command), "handoff", mode, "--out", str(destination)],
+                [
+                    str(command),
+                    "handoff",
+                    mode,
+                    "--out",
+                    str(destination),
+                    *(
+                        ["--case", "clamp_correct", "--condition", "ordinary"]
+                        if mode == "record"
+                        else []
+                    ),
+                ],
                 input=answer,
                 text=True,
                 cwd=root,
@@ -386,9 +400,9 @@ def check_wheel(wheel: Path) -> None:
         run([str(command), "handoff", "demo", "--out", str(reports)], cwd=root, env=env)
         report = json.loads((reports / "report.json").read_text(encoding="utf-8"))
         assert report["evidence_kind"] == "fixture"
-        assert report["schema_version"] == "scopebench.handoff.report.v4"
+        assert report["schema_version"] == "scopebench.handoff.report.v5"
         manifest = json.loads((reports / "manifest.json").read_text(encoding="utf-8"))
-        assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v4"
+        assert manifest["schema_version"] == "scopebench.handoff.report_manifest.v5"
         assert manifest["captured_at"]
         assert json.loads((reports / "inputs/assessment_attempts.json").read_text()) == []
         assert report["assigned_attempts"] == 3

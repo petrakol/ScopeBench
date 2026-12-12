@@ -14,6 +14,7 @@ import re
 import secrets
 import socket
 import tempfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from .pilot import PILOT_TEXT_FIELDS, TOLERANCES, pilot_missing_decisions
 from .quickstart import open_local
-from .record import _command, _work_plan
+from .record import PLAN_SELECTION_SCHEMA, _command, _work_plan
 from .recorder import _locked
 from .storage import (
     atomic_bundle,
@@ -32,7 +33,8 @@ from .storage import (
     encoded_json,
     validate_run_parent,
 )
-from .study import default_study_dir, read_json
+from .study import default_study_dir, load_study, read_json
+from .workflow import provenance
 
 SCHEMA = "scopebench.pilot.worksheet.v1"
 TASKS = {"retry_clean", "retry_repair", "retry_policy"}
@@ -50,6 +52,7 @@ def initial_worksheet() -> dict:
         "people": [{"id": "", "role": "reviewer", "work": []}],
         **{key: "" for key in TEXT_KEYS},
         "workflow": "Partner API retry policy maintenance review",
+        "source_commit": provenance()["source_commit"] or "",
     }
 
 
@@ -130,9 +133,21 @@ def completed_plan(worksheet: dict, confirmed: object) -> dict:
             "The missing-policy task needs the reviewer to ask and a separate policy owner to answer."
         )
     missing = pilot_missing_decisions(pilot)
+    missing.extend(
+        key for key in ("pilot_size_and_reason", "training_and_task_exposure") if not pilot.get(key)
+    )
     if missing:
         raise ValueError("Complete these pilot decisions: " + ", ".join(missing))
-    return plan
+    study = load_study(default_study_dir().with_name("software_handoff_pilot_v2"))
+    plan["selection"] = {
+        "schema_version": PLAN_SELECTION_SCHEMA,
+        "study_id": study["study_id"],
+        "study_hash": study["study_hash"],
+        "case_id": value["task"],
+        "condition_id": value["condition"],
+        "reviewer_id": people[0]["id"].strip(),
+    }
+    return _work_plan(plan, people[0]["id"].strip())
 
 
 def _read_draft(directory: Path) -> dict:
@@ -192,7 +207,22 @@ def prepare(out: Path, resume: Path | None = None) -> Path:
 def create_app(directory: Path) -> FastAPI:
     directory = prepare(directory, resume=directory)
     token = secrets.token_urlsafe(32)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    from .workspace import LocalWorkspaces
+
+    workspace_root = (
+        directory.parent.parent if directory.parent.name == "pilot-plans" else directory.parent
+    )
+    launcher = LocalWorkspaces(workspace_root)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            launcher.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.launcher = launcher
     app.state.token = token
     app.state.directory = directory
 
@@ -244,6 +274,54 @@ def create_app(directory: Path) -> FastAPI:
     def get_state():
         with _locked(directory / "draft.json"):
             return state()
+
+    @app.post("/api/launch")
+    async def launch(request: Request):
+        try:
+            raw = await request.body()
+            if len(raw) > 1024:
+                raise ValueError("The launch request is too large.")
+
+            def unique(pairs):
+                result = {}
+                for key, child in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate launch fields are refused.")
+                    result[key] = child
+                return result
+
+            body = json.loads(raw, object_pairs_hook=unique)
+            if (
+                not isinstance(body, dict)
+                or set(body) != {"export_id", "confirmed"}
+                or body["confirmed"] is not True
+            ):
+                raise ValueError(
+                    "The assigned reviewer must choose to record this local assignment."
+                )
+            identifier = body["export_id"]
+            if not isinstance(identifier, str) or not re.fullmatch(
+                r"[A-Za-z0-9-]{1,80}", identifier
+            ):
+                raise ValueError("Choose a saved plan version.")
+            with _locked(directory / "draft.json"):
+                export = directory / "exports" / identifier
+                if (
+                    export.is_symlink()
+                    or (export / "plan.json").is_symlink()
+                    or (export / "receipt.json").is_symlink()
+                ):
+                    raise ValueError("Launch the original saved plan version.")
+                receipt = read_json(export / "receipt.json")
+                target = export / "plan.json"
+                if receipt["path"] != str(target) or receipt["operation"]["id"] != identifier:
+                    raise ValueError("The export receipt differs from this saved version.")
+                plan_value = _work_plan(read_json(target), receipt["reviewer_id"])
+                if plan_value.get("selection", {}).get("reviewer_id") != receipt["reviewer_id"]:
+                    raise ValueError("This older plan needs a new reviewed export before launch.")
+                return launcher.start("record", plan=target)
+        except (ValueError, KeyError, TypeError, UnicodeError, OSError, RuntimeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/action")
     async def action(request: Request):

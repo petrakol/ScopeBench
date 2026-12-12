@@ -1,0 +1,12 @@
+{
+  "schema_version": "scopebench.handoff.conditions.v1",
+  "conditions": [
+    {
+      "condition_id": "ordinary",
+      "description": "One personal orientation exercise."
+    }
+  ],
+  "controls": [
+    "This task is separate from the retry-policy study."
+  ]
+}

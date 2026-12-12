@@ -24,6 +24,7 @@ from .storage import validate_run_parent
 
 _FIELDS = {
     "attach": set(),
+    "new_exercise": set(),
     "start": set(),
     "recover": set(),
     "lookup": set(),
@@ -101,6 +102,7 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
     blocked = False
     attached_client: str | None = None
     last_contact: float | None = None
+    switched = False
 
     def state(result: dict | None = None) -> dict:
         value = dict(result if result is not None else session.state())
@@ -169,7 +171,7 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
 
     @app.post("/api/action")
     async def action(request: Request):
-        nonlocal blocked, attached_client, last_contact
+        nonlocal blocked, attached_client, last_contact, session, resumed, switched
         body = bytearray()
         async for part in request.stream():
             body.extend(part)
@@ -197,7 +199,7 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
             or type(revision) is not int
             or revision < 0
             or set(payload)
-            - {"action", "operation_id", "expected_revision", "client_id"}
+            - {"action", "operation_id", "expected_revision", "client_id", "practice_id"}
             - _FIELDS[name]
         ):
             return error("invalid_action", "Choose an available action from this page.", 400)
@@ -213,7 +215,7 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
             or not 1 <= values["maximum"] <= 999999999
             or type(values.get("confirm_mismatch", False)) is not bool
         ):
-            return error("invalid_maximum", "Enter a positive whole number of seconds.", 400)
+            return error("invalid_maximum", "Enter a positive whole-number limit.", 400)
         if name == "unresolved" and (
             not isinstance(values.get("reason"), str)
             or not values["reason"].strip()
@@ -258,6 +260,14 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
                             "stale_client", "Reload this page to reconnect to the exercise.", 409
                         )
                     return {**current, "operation_replayed": True}
+                if (switched or "practice_id" in payload) and payload.get("practice_id") != current[
+                    "practice_id"
+                ]:
+                    return error(
+                        "stale_exercise",
+                        "This page belongs to an earlier exercise. Reload to see the current exercise.",
+                        409,
+                    )
                 if revision != current["revision"]:
                     return error(
                         "stale_revision",
@@ -265,7 +275,11 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
                         "Refresh and review the current state before continuing.",
                         409,
                     )
-                if current["phase"] == "recovery" and name not in {"attach", "recover"}:
+                if current["phase"] == "recovery" and name not in {
+                    "attach",
+                    "recover",
+                    "new_exercise",
+                }:
                     return error(
                         "recovery_required",
                         "The page lost recording continuity. Recover the last saved checkpoint "
@@ -284,7 +298,23 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
                         "Apply that policy or explicitly choose to test your entered setting.",
                         409,
                     )
-                if name == "attach":
+                if name == "new_exercise":
+                    if current["active"]:
+                        return error(
+                            "pause_required",
+                            "Save or pause the current review before starting a separate exercise.",
+                            409,
+                        )
+                    replacement = PracticeSession(session.out)
+                    replacement.__enter__()
+                    previous = session
+                    session = replacement
+                    app.state.session = replacement
+                    resumed = False
+                    switched = True
+                    previous.close()
+                    result = state()
+                elif name == "attach":
                     attached_client = client
                     result = state()
                 else:
@@ -352,6 +382,7 @@ def browser_practice(
                 pass
             finally:
                 try:
+                    session = app.state.session
                     current = session.state()
                     if current["active"]:
                         session.require_recovery()
@@ -368,4 +399,5 @@ def browser_practice(
                         file=sys.stderr,
                     )
                 print(f"Resume this exercise: {resume_command(session.run)}", flush=True)
+                session.close()
     return 0

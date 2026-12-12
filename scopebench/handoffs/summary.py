@@ -119,7 +119,7 @@ def _snapshot_details(report_dir: Path, run_dir: Path | None) -> str:
     )
 
 
-def _overview(report: dict) -> str:
+def _overview(report: dict, report_dir: Path | None = None) -> str:
     """Present the decision boundary from canonical all-assignment counts."""
     assigned = report["assigned_attempts"]
     conditions = report["conditions"]
@@ -132,8 +132,20 @@ def _overview(report: dict) -> str:
         decision = "A worked accounting example"
         reason = "Authored times and outcomes explain the instrument. A workflow recommendation needs observed work and a frozen comparison method."
     else:
-        decision = "Review the evidence before choosing a workflow"
-        reason = "This snapshot describes recorded assignments. A handoff recommendation also needs a validated recorder, fair conditions and the predeclared quality, completion and uncertainty analysis."
+        incomplete = sum(not row["timing_complete"] for row in report["attempts"])
+        if missing:
+            decision = (
+                f"{missing} assigned review{'s lack' if missing != 1 else ' lacks'} a recording"
+            )
+        elif errors:
+            decision = f"{errors} assignment{'s have' if errors != 1 else ' has'} material errors"
+        elif unknown_quality:
+            decision = f"{unknown_quality} assignment{'s need' if unknown_quality != 1 else ' needs'} complete quality assessment"
+        elif incomplete:
+            decision = f"{incomplete} assignment{'s have' if incomplete != 1 else ' has'} unknown human effort"
+        else:
+            decision = "The recorded work has complete coverage and verified outcomes"
+        reason = "Resolve the affected assignments below. A workflow recommendation also needs a validated recorder, fair conditions and the predeclared quality, completion and uncertainty analysis."
     cards = "".join(
         f'<div class="metric"><span>{escape(label)}</span><strong>{escape(value)}</strong></div>'
         for label, value in [
@@ -148,11 +160,62 @@ def _overview(report: dict) -> str:
             ("Current error cases", str(errors)),
         ]
     )
+    formats = []
+    dispositions: dict[str, int] = defaultdict(int)
+    for row in report["attempts"]:
+        label = (
+            "Verified usable"
+            if row["verified_success"]
+            else row["status"].replace("_", " ").capitalize()
+        )
+        if row["status"] == "resolved" and not row["verified_success"]:
+            label = "Resolved, acceptance incomplete"
+        dispositions[label] += 1
+    for condition in conditions:
+        rows = [
+            row for row in report["attempts"] if row["condition_id"] == condition["condition_id"]
+        ]
+        total = condition["total_active_human_minutes"]
+        effort = _duration(total * 60) if total is not None else "Unknown total"
+        lower_bound = _duration(condition["observed_operational_seconds_lower_bound"])
+        coverage = sum(row["timing_complete"] for row in rows)
+        formats.append(
+            [
+                f'<a href="#format-{escape(condition["condition_id"], quote=True)}">{escape(condition["condition_id"])}</a>',
+                escape(effort) + f"<br><small>Recorded at least {escape(lower_bound)}</small>",
+                f"{condition['verified_completions']} / {condition['assigned_attempts']}",
+                f"{coverage} / {condition['assigned_attempts']}",
+                str(condition["material_error_cases"]),
+            ]
+        )
+    snapshot = ""
+    if report_dir is not None:
+        manifest = read_json(report_dir / "manifest.json")
+        snapshot = (
+            f'<p class="muted">Frozen snapshot {escape(manifest.get("captured_at") or "capture time unavailable")} · '
+            f"<code>{file_hash(report_dir / 'manifest.json')}</code></p>"
+        )
     return (
         f'<section class="decision" aria-labelledby="decision-title"><p class="eyebrow">{title}</p>'
         f'<h2 id="decision-title">{decision}</h2><p>{reason}</p>'
-        f'<div class="metrics">{cards}</div>'
-        '<p class="muted">Counts can overlap. A passing example, an accepted result and complete effort coverage answer different questions.</p></section>'
+        + _table(
+            [
+                "Handoff format",
+                "All assigned human work",
+                "Verified usable",
+                "Complete effort coverage",
+                "Current material errors",
+            ],
+            formats,
+        )
+        + '<p class="muted">Person-time includes preparation, review, questions, response, repair and operational sign-off. An unknown total remains unknown even when some work is recorded. Quality and effort must be considered together. These descriptive results do not establish which workflow to adopt.</p>'
+        + snapshot
+        + "<details><summary>Assignment disposition and additional quality flags</summary>"
+        + _table(
+            ["Disposition", "Assignments"], [[escape(k), str(v)] for k, v in dispositions.items()]
+        )
+        + '<p class="muted">Each assignment appears in one disposition. The quality flags below can overlap those dispositions.</p>'
+        + f'<div class="metrics">{cards}</div></details></section>'
     )
 
 
@@ -302,6 +365,19 @@ def render_summary(
                 "Assessment records with unknown effort",
                 str(condition["assessment_time_unknown_records"]),
             ],
+            [
+                "Assessment segments without verified scheduling",
+                str(condition.get("assessment_scheduling_unverified_records", 0)),
+            ],
+            [
+                "Reported assessment time before overlap uncertainty",
+                _duration(
+                    condition.get(
+                        "assessment_reported_seconds_sum",
+                        condition["assessment_seconds_lower_bound"],
+                    )
+                ),
+            ],
             ["Current material-error cases", str(condition["material_error_cases"])],
             ["Cases with incomplete quality assessment", str(condition["quality_unknown_cases"])],
         ]
@@ -332,15 +408,28 @@ def render_summary(
                 else "Unknown"
             )
             trail = []
+            versions: dict[str, list[dict]] = defaultdict(list)
             for submission in row["submissions"]:
-                code = (artifacts or {}).get(submission["submission_id"])
-                label = escape(submission["submission_id"])
-                if code is not None:
-                    label = _link(code, output, submission["submission_id"])
-                else:
-                    label += " · captured code unavailable in this report context"
+                versions[submission["artifact_hash"] or submission["submission_id"]].append(
+                    submission
+                )
+            for version_number, same_bytes in enumerate(versions.values(), 1):
+                first = same_bytes[0]
+                code = (artifacts or {}).get(first["submission_id"])
+                source_link = (
+                    _link(code, output, "Open captured code")
+                    if code is not None
+                    else "Captured code unavailable in this report context"
+                )
+                events = "".join(
+                    f"<li>{escape(item['submission_id'])} · {escape(item['status'])}"
+                    + (f" · {escape(item['reason'])}" if item.get("reason") else "")
+                    + "</li>"
+                    for item in same_bytes
+                )
                 trail.append(
-                    f"<li>{label}<br>Artifact <code>{escape(submission['artifact_hash'] or 'unavailable')}</code></li>"
+                    f"<li><strong>Captured version {version_number} · {len(same_bytes)} submission event{'s' if len(same_bytes) != 1 else ''}</strong>"
+                    f"<br>Artifact <code>{escape(first['artifact_hash'] or 'unavailable')}</code><br>{source_link}<ol>{events}</ol></li>"
                 )
             coverage = "".join(
                 f"<li>{escape(item['actor_id'])} · {escape(item['activity'])} · {escape(item['coverage'])}. {escape(item['reason'])}</li>"
@@ -373,7 +462,8 @@ def render_summary(
                 if record["assignment_id"] == row["assignment_id"]
             ]
             attempts.append(
-                f"<article><h3>{escape(row['case_id'])} · {escape(row['participant_id'])}</h3>"
+                f"<article><h3>{escape(row['case_id'].replace('_', ' ').capitalize())}</h3>"
+                f'<p class="muted">Reviewer {escape(row["participant_id"])} · {len(row["submissions"])} submission events across {len(versions)} captured version{"s" if len(versions) != 1 else ""}</p>'
                 f"<p>{escape(row['status'].replace('_', ' ').title())} · Recorded effort {_duration(row['observed_operational_seconds_lower_bound'])}</p>"
                 f"<p><strong>Next action</strong> {escape(_next_action(row, primary, fixture))}</p>"
                 + _table(
@@ -389,7 +479,7 @@ def render_summary(
                 + f"<details><summary>Work coverage and submitted evidence</summary><p>Work scope {'declared' if row['coverage_scope_declared'] else 'undeclared'}.</p>"
                 + (f"<ul>{coverage}</ul>" if coverage else "<p>Coverage declarations pending.</p>")
                 + (
-                    f"<p>Retained submissions</p><ul>{''.join(trail)}</ul>"
+                    f"<p>Retained submissions grouped by captured bytes. Ordinary sign-off may add a submission event for unchanged code. Its work and judgment remain separate.</p><ul>{''.join(trail)}</ul>"
                     if trail
                     else "<p>Submission pending.</p>"
                 )
@@ -412,7 +502,7 @@ def render_summary(
                 + (
                     "<h4>Study-only assessment work</h4>"
                     "<p>Segments retain incomplete and interrupted work. Multiple segments of "
-                    "one attempt are not independent judgments.</p>"
+                    "one attempt are not independent judgments. Historical segments without scheduling evidence retain their reported sum separately. Their conservative lower bound avoids counting uncertain concurrent work twice.</p>"
                     + _table(
                         [
                             "Attempt",
@@ -431,7 +521,7 @@ def render_summary(
                 + "</details></article>"
             )
         sections.append(
-            f"<section><h2>{escape(identity)}</h2>"
+            f'<section id="format-{escape(identity, quote=True)}"><h2>{escape(identity)}</h2>'
             + '<div class="condition-total"><p>Total operational effort</p><strong>'
             + escape(_duration(total * 60 if total is not None else None))
             + "</strong><p>Recorded work across every assignment · at least "
@@ -467,7 +557,7 @@ def render_summary(
         "sections": "".join(sections),
         "links": evidence,
         "snapshot": _snapshot_details(report_dir, run_dir),
-        "overview": _overview(report),
+        "overview": _overview(report, report_dir),
     }
     return Template(
         Path(__file__).with_name("summary.html").read_text(encoding="utf-8")

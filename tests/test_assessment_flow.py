@@ -85,7 +85,7 @@ def test_guided_verification_records_operator_work_and_new_candidate(tmp_path, m
     original_id = recorder.snapshot()["submission_id"]
     snapshots = []
     monkeypatch.setattr(flow, "_publish", lambda d: snapshots.append(d))
-    answers(monkeypatch, "yes", "reviewer", "", "yes")
+    answers(monkeypatch, "yes", "reviewer", "yes", "yes")
     assert flow.follow_up(directory, action="verify") == 0
     state = recorder.snapshot()
     assert len(state["submissions"]) == 2
@@ -206,7 +206,7 @@ def test_finished_flow_publishes_new_reports_and_keeps_old_bytes(tmp_path, monke
     directory, _ = recorded(tmp_path)
     before = publish_report(directory)
     original = {p.relative_to(before): p.read_bytes() for p in before.rglob("*") if p.is_file()}
-    answers(monkeypatch, "yes", "reviewer", "", "yes")
+    answers(monkeypatch, "yes", "reviewer", "yes", "yes")
     assert flow.follow_up(directory, action="verify") == 0
     answers(monkeypatch, *assessment_answers())
     assert flow.follow_up(directory, action="assess") == 0
@@ -551,7 +551,7 @@ def test_populated_v2_judgment_stays_intact_beside_new_attempt_correction(tmp_pa
 def test_finish_menu_and_verification_actor_typo_reprompt_locally(tmp_path, monkeypatch):
     directory, _ = recorded(tmp_path)
     monkeypatch.setattr(flow, "_publish", lambda _: None)
-    answers(monkeypatch, "wrong menu", "v", "yes", "typo", "reviewer", "", "yes")
+    answers(monkeypatch, "wrong menu", "v", "yes", "typo", "reviewer", "yes", "yes")
     assert flow.follow_up(directory) == 0
     assert len(run_records(directory / "run")[2]) == 2
 
@@ -732,7 +732,7 @@ def test_actual_terminal_fifth_criterion_typo_eof_and_exact_resume(tmp_path):
         *(path.parent for path in directory.glob("reports/*/report.json")),
     ]
     assert all(
-        replay_report(path)["schema_version"] == "scopebench.handoff.report.v4" for path in saved
+        replay_report(path)["schema_version"] == "scopebench.handoff.report.v5" for path in saved
     )
 
 
@@ -875,7 +875,17 @@ def test_browser_assessment_preserves_domain_judgment_and_explicit_start(tmp_pat
         assert recorder.path.read_bytes() == before
         assert browser_send(client, "attach").status_code == 200
         assert browser_send(client, "begin", mode="assess").status_code == 200
-        for value in assessment_answers():
+        script = assessment_answers()
+        for value in script[:3]:
+            browser_answer(client, value)
+        for offset in range(3, 9, 2):
+            browser_answer(
+                client, json.dumps({"choice": script[offset], "rationale": script[offset + 1]})
+            )
+        review = browser_state(client)["review"]
+        assert len(review) == 3 and review[0]["rationale"] == "criterion one checked"
+        assert review[0]["requirement"]
+        for value in script[9:]:
             browser_answer(client, value)
         final = browser_wait(client, done=True)
         assert final["result"] == 0
@@ -945,7 +955,12 @@ def test_browser_audit_contact_loss_keeps_findings_and_unknown_gap(tmp_path, mon
     try:
         browser_send(client, "attach")
         browser_send(client, "begin", mode="assess")
-        for value in ["yes", "assessor", "yes", "yes", "criterion one retained"]:
+        for value in [
+            "yes",
+            "assessor",
+            "yes",
+            json.dumps({"choice": "yes", "rationale": "criterion one retained"}),
+        ]:
             browser_answer(client, value)
         state = browser_wait(client)
         assert state["prompt"]["text"] == "Criterion satisfied? [yes/no/unknown] "
@@ -1005,7 +1020,7 @@ def test_browser_verified_submission_retains_inspection_and_signoff_work(tmp_pat
     try:
         browser_send(client, "attach")
         browser_send(client, "begin", mode="verify")
-        for value in ["reviewer", "yes", "", "yes"]:
+        for value in ["reviewer", "yes", "yes"]:
             browser_answer(client, value)
         assert browser_wait(client, done=True)["result"] == 0
         state = recorder.snapshot()
@@ -1019,3 +1034,142 @@ def test_browser_verified_submission_retains_inspection_and_signoff_work(tmp_pat
     finally:
         app.state.interaction.stop()
         client.close()
+
+
+def test_followup_choice_survives_polls_and_preserves_general_permissions(tmp_path, monkeypatch):
+    directory, _, app, client = browser_flow(tmp_path, monkeypatch)
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="assess")
+        browser_answer(client, "no")
+        assert browser_wait(client, done=True)["action"] == "assess"
+        assert browser_send(client, "choose").status_code == 200
+        for _ in range(5):
+            state = browser_state(client)
+            assert state["status"] == "ready"
+            assert state["allowed_actions"] == ["verify", "assess"]
+        assert browser_send(client, "begin", mode="verify").status_code == 200
+        assert browser_wait(client)["prompt"]["kind"] == "identifier"
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_assessor_only_entry_keeps_verification_unavailable(tmp_path, monkeypatch):
+    _, _, app, client = browser_flow(tmp_path, monkeypatch, action="assess")
+    try:
+        browser_send(client, "attach")
+        assert browser_state(client)["allowed_actions"] == ["assess"]
+        assert browser_send(client, "begin", mode="verify").status_code == 400
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_nonowning_page_cannot_read_private_assessor_work(tmp_path, monkeypatch):
+    _, _, app, client = browser_flow(tmp_path, monkeypatch, action="assess")
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="assess")
+        for value in ["yes", "assessor", "yes"]:
+            browser_answer(client, value)
+        state = browser_wait(client)
+        assert state["prompt"]["kind"] == "finding"
+        assert state["messages"]
+        other = browser_state(client, "page-b")
+        assert other["messages"] == [] and other["prompt"] is None
+        assert other["result"] is None and not other["has_report"]
+        assert client.get("/result", params={"client_id": "page-b"}).status_code == 409
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_pause_restores_unsubmitted_reason_without_publishing_a_finding(tmp_path, monkeypatch):
+    directory, _, app, client = browser_flow(tmp_path, monkeypatch, action="assess")
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="assess")
+        for value in ["yes", "assessor", "yes"]:
+            browser_answer(client, value)
+        state = browser_wait(client)
+        response = browser_send(
+            client,
+            "answer",
+            answer="cancel",
+            prompt_id=state["prompt"]["id"],
+            draft={"text": "unfinished private reasoning", "choice": "unknown"},
+        )
+        assert response.status_code == 200
+        browser_wait(client, done=True)
+        assert not list(directory.glob("assessments/*/finding-*.json"))
+        assert not run_records(directory / "run")[2]
+        browser_send(client, "choose")
+        browser_send(client, "begin", mode="assess")
+        for value in ["yes", "assessor"]:
+            browser_answer(client, value)
+        resumed = browser_wait(client)
+        assert resumed["prompt"]["draft"]["text"] == "unfinished private reasoning"
+        assert resumed["prompt"]["draft"]["choice"] == "unknown"
+        assert resumed["prompt"]["progress"] == {"current": 1, "total": 3}
+        browser_answer(client, json.dumps({"choice": "yes", "rationale": "completed review"}))
+        assert not (directory / "work/followup-input.json").exists()
+        finding = read_json(next(directory.glob("assessments/*/finding-1.json")))
+        assert finding["rationale"] == "completed review"
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_terminal_inspection_uses_same_active_boundary_as_browser(tmp_path, monkeypatch, capsys):
+    directory, recorder = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    entered = []
+
+    def reply(prompt):
+        entered.append(prompt)
+        output = capsys.readouterr().out
+        if len(entered) == 1:
+            assert "def clamp" not in output
+            assert not recorder.snapshot()["active"]
+            return "yes"
+        if len(entered) == 2:
+            assert "def clamp" not in output
+            return "reviewer"
+        assert "def clamp" in output
+        assert recorder.snapshot()["active"][0]["activity"] == "verification"
+        return "no"
+
+    monkeypatch.setattr("builtins.input", reply)
+    assert flow.follow_up(directory, action="verify") == 0
+    assert len(entered) == 3
+    assert not recorder.snapshot()["active"]
+    assert run_records(directory / "run")[2] == []
+    assert any(i["activity"] == "verification" for i in recorder.snapshot()["intervals"])
+
+
+def test_packet_exposes_only_blinded_clarification_before_submission(tmp_path):
+    from scopebench.handoffs.workflow import assessor_packet
+
+    directory, recorder = recorded(tmp_path)
+    assignment, session, artifact, first, _ = flow._context(directory)
+    recorder.reopen("reviewer", "record an unresolved policy question")
+    recorder.start("reviewer", "clarification")
+    recorder.question("reviewer", "Which maximum did the owner select?")
+    recorder.pause("reviewer")
+    recorder.submit("unresolved", first["artifact_hash"], reason="owner unavailable")
+    assignment, session, artifact, last, _ = flow._context(directory)
+    earlier = assessor_packet(
+        assignment, session, artifact, tmp_path / "early", submission_id=first["submission_id"]
+    )
+    packet = assessor_packet(
+        assignment, session, artifact, tmp_path / "later", submission_id=last["submission_id"]
+    )
+    assert earlier["clarifications"] == []
+    assert packet["schema_version"] == "scopebench.handoff.assessor_packet.v2"
+    assert packet["clarifications"] == [
+        {"question": "Which maximum did the owner select?", "answer": None, "respondent_role": None}
+    ]
+    assert not any(
+        key in packet["clarifications"][0] for key in ["actor_id", "reviewer_id", "condition_id"]
+    )

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopebench"
-version = "0.9.0"
+version = "0.10.0"
 description = "Measure human checking, clarification and repair through verified agent-work completion."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -88,4 +88,15 @@ scopebench = [
 
 "share/scopebench/studies/software_handoff_pilot_v2/requirements" = [
   "studies/software_handoff_pilot_v2/requirements/*.md",
+]
+
+"share/scopebench/studies/personal_practice_v3" = [
+  "studies/personal_practice_v3/*.json",
+  "studies/personal_practice_v3/*.md",
+]
+"share/scopebench/studies/personal_practice_v3/candidates" = [
+  "studies/personal_practice_v3/candidates/*.py",
+]
+"share/scopebench/studies/personal_practice_v3/graders" = [
+  "studies/personal_practice_v3/graders/*.json",
 ]
