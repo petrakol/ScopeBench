@@ -5,22 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ScopeBench · Review result</title>
   <style>
+    .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:1.3rem 0; }
+    .metric { padding:12px; background:#edf4ee; border-radius:9px; display:grid; gap:5px; }
+    .metric span { font-size:.85rem; } .metric strong { font-size:1.8rem; line-height:1.2; }
+    .eyebrow { text-transform:uppercase; font-size:.78rem; letter-spacing:.06em; color:#145e49; }
+    .muted { font-size:.9rem; color:#475b51; }
+    .condition-total { background:#143f34; color:white; padding:16px; border-radius:10px; }
+    .condition-total strong { font-size:2rem; line-height:1.2; } .condition-total p { font-size:.95rem; }
+    .skip:not(:focus) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    @media(max-width:600px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
     :root { color-scheme: light; font: 100%/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17292c; background: #f7f8f4; }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { max-width: 62rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 2.5rem) 4rem; }
+    main { max-width: 70rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 2.5rem) 4rem; }
     header { border-bottom: 1px solid #c7d2ca; padding-bottom: 1rem; }
     header b { font-size: 1.4rem; }
     h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; letter-spacing: -.03em; margin: 1rem 0; }
     h2 { font-size: 1.55rem; margin-top: 0; }
     h3 { font-size: 1.1rem; }
-    section { border: 1px solid #c7d2ca; border-radius: .5rem; background: white; margin: 2rem 0; padding: 1.2rem; }
+    section { border: 1px solid #c7d2ca; border-radius: 12px; background: white; margin: 2rem 0; padding: 1.2rem; }
     article { border-top: 1px solid #d6ded7; padding: 1rem 0; }
     p { margin: .6rem 0; }
     .notice { border-left: .25rem solid #216951; padding: .5rem 1rem; background: #e8f2e9; }
     .table-scroll { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
-    td, th { padding: .55rem .5rem; border-bottom: 1px solid #d6ded7; vertical-align: top; }
+    td, th { overflow-wrap:anywhere; padding: .55rem .5rem; border-bottom: 1px solid #d6ded7; vertical-align: top; }
     thead th { font-size: .9rem; color: #475b51; }
     code { font: .85rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f4ef; border-radius: .4rem; padding: .8rem; }
@@ -30,17 +40,19 @@
     a:focus-visible, summary:focus-visible, .table-scroll:focus-visible { outline: 3px solid #a35400; outline-offset: 3px; }
     nav { display: flex; gap: .6rem 1.2rem; flex-wrap: wrap; }
     footer { border-top: 1px solid #c7d2ca; padding-top: 1rem; }
-    @media (max-width: 480px) { main { padding-top: 1rem; } section { padding: .8rem; } td, th { padding: .5rem .3rem; } }
+    @media (max-width: 480px) { main { padding-top: 1rem; } section { padding: .8rem; } td, th { overflow-wrap:anywhere; padding: .5rem .3rem; } }
     @media print { section { break-inside: avoid; } details { display: block; } }
   </style>
 </head>
 <body>
-<main>
+<a class="skip" href="#result">Skip to result</a>
+<main id="result">
   <header><b>ScopeBench</b><h1>$evidence</h1><p>$assigned assigned attempts</p></header>
   <p class="notice">$notice</p>
-  $snapshot
+  $overview
   <p>Each condition below keeps all assigned work, failed submissions and missing evidence visible. Recorded effort is a lower bound while required work remains unaccounted for.</p>
   $sections
+  $snapshot
   <footer><h2>Inspect the saved evidence</h2><nav aria-label="Saved evidence">$links</nav><p>Study-only effort is shown separately from operational work. Comparisons require the declared task, assignment and analysis plan.</p></footer>
 </main>
 </body>

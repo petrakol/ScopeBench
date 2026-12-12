@@ -1,0 +1,238 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plan a measurement pilot · ScopeBench</title><style>
+:root{--ink:#162d2b;--green:#12634e;--deep:#123e34;--muted:#506662;--edge:#d6dfda;--soft:#eef3ed;--mint:#e1f3e8;--rust:#963f22;--gold:#ffedc9;--paper:#f6f7f3;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}html{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);line-height:1.55;font-size:16px;font-variant-numeric:tabular-nums}body{margin:0}a{color:var(--green);text-underline-offset:3px}input,select,textarea,button{font:inherit;color:inherit}button{cursor:pointer;border:none;background:none;line-height:1.28;padding:0;min-height:44px;text-align:left}button:disabled{cursor:default;opacity:.65}input,select,textarea{width:100%;min-width:0;background:#fff;border:1px solid #849d92;border-radius:8px;padding:10px 12px;min-height:46px;font-size:1rem}input[type=checkbox],input[type=radio]{width:20px;height:20px;min-height:0;flex-shrink:0;margin:3px 4px 3px 0;accent-color:var(--green)}input[type=range]{accent-color:var(--green);padding:0}textarea{resize:vertical;min-height:86px}label,legend{font-weight:600}fieldset{border:0;padding:0;margin:0;min-width:0}legend{padding:0}summary{cursor:pointer;color:var(--green);font-weight:650;font-size:.94rem;min-height:44px;padding:10px 0}summary:hover,.link:hover{text-decoration:underline;text-underline-offset:4px}details[open]>summary{margin-bottom:8px}details{min-width:0}p,h1,h2,h3,h4,pre,dl{margin:0}p+p{margin-top:10px}p,li,label,h1,h2,h3,td,button,legend,dd{overflow-wrap:anywhere}h1,h2,h3,h4{line-height:1.13;text-wrap:pretty}h1{font-size:clamp(2rem,4vw,3.35rem);font-weight:720;letter-spacing:-.052em;max-width:970px}h2{font-size:clamp(1.38rem,2.1vw,1.8rem);letter-spacing:-.035em}h3{font-size:1.12rem;letter-spacing:-.02em}h2+p,h3+p{margin-top:10px}code,pre,.mono,.kicker,.count,.smallcap{font-family:var(--mono)}code{font-size:.92em;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:.86rem;background:#f1f4ef;padding:16px;border-radius:9px;margin:6px 0 12px}ul,ol{padding-left:22px;margin:10px 0}li+li{margin-top:6px}a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid #075acc;outline-offset:3px}h1:focus,h2:focus,main:focus{outline:none}[hidden]{display:none!important}.sr-only,.skip:not(:focus){position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}.skip:focus{position:absolute;background:white;padding:12px;z-index:5;left:8px;top:8px}
+.wrap{width:min(calc(100% - 88px),1140px);margin:0 auto}header{background:#fff;border-bottom:1px solid var(--edge)}.top,.brand,nav,.line,.seg,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top{min-height:76px;justify-content:space-between;gap:16px}.brand{font-size:1.42rem;letter-spacing:-.052em;font-weight:770;gap:9px}.brand svg{width:32px;height:32px}nav{gap:4px}nav button{padding:10px 13px;border-radius:9px;font-weight:600;color:var(--muted);font-size:.91rem}nav button:hover,.seg button:hover{background:#f0f3ef}nav button[aria-current=page]{background:#e2f1e7;color:#105240}.wrap main{padding:35px 0 44px}footer{border-top:1px solid var(--edge);padding:18px 0 32px}.btn,.link{font-weight:640;font-size:.94rem}.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;padding:11px 17px;border-radius:9px;min-height:46px;gap:8px;border:1px solid #aebfb7;color:#174e40;background:#fff;text-decoration:none}.btn:hover:not(:disabled){background:var(--soft);border-color:#6f9884}.btn.primary{background:var(--green);color:white;border-color:var(--green)}.btn.primary:hover:not(:disabled){background:#0b4a39}.btn.chosen{background:#e6f4ea;border-color:#a6c9b4;color:#17553f}.link{color:var(--green);text-decoration:underline;text-underline-offset:3px}.link:hover{color:#052d22}.arrow{font-weight:400;font-size:1.25em;line-height:1}.between{justify-content:space-between}.topalign{align-items:flex-start}.stack,.field{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.field{gap:6px}.grid,.split,.thirds{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.thirds{grid-template-columns:repeat(3,minmax(0,1fr))}.grid>*,.split>*,.line>*,.thirds>*{min-width:0}.pagehead{margin-bottom:26px}.kicker,.smallcap{font-size:.75rem;line-height:1.5;letter-spacing:.075em;text-transform:uppercase;font-weight:650;color:var(--green)}.kicker{margin-bottom:11px}.lede{margin-top:13px;font-size:1.085rem;max-width:780px;color:var(--muted);line-height:1.56}.quiet{color:var(--muted);font-size:.9rem;line-height:1.55}.pill{display:inline-flex;align-items:center;font-size:.81rem;line-height:1.4;border-radius:7px;padding:5px 9px;font-weight:640;background:var(--soft);color:#365646;gap:6px}.pill.ok,.notice{color:#13553f;background:#e6f4eb}.pill.issue,.warn{color:#803719;background:#fff0dd}.notice,.warn{padding:15px 18px;font-size:.94rem;line-height:1.55;border-radius:10px}.card{background:white;border:1px solid var(--edge);border-radius:16px;padding:clamp(18px,2.25vw,28px);box-shadow:0 2px 3px #18312803}.rule{border-top:1px solid var(--edge);padding-top:16px}.seg{display:inline-flex;border:1px solid var(--edge);border-radius:10px;padding:3px;gap:2px;background:#f1f4ef;max-width:100%}.seg button{padding:8px 13px;color:var(--muted);font-weight:620;font-size:.9rem;border-radius:7px;flex-grow:1;text-align:center}.seg button[aria-pressed=true]{color:var(--ink);background:#fff;box-shadow:0 1px 5px #0f33221c}.lead{font-weight:650}.sub{color:var(--muted);font-size:.94rem}.tint{background:#edf4ee}.dark{background:var(--deep);color:#fff;border-color:transparent}.dark .quiet,.dark .sub{color:#d2e7db}.dark .smallcap{color:#afe4c3}.dark .rule{border-color:#406254}.dark .btn.primary{color:#0e352b;background:#c6f4ba;border-color:#c6f4ba}.dark .btn.primary:hover{background:#a2e3a1}.dark .btn:focus-visible{outline-color:#fff}.heroNumber{font-size:clamp(2.8rem,5vw,4.35rem);font-weight:680;line-height:1;letter-spacing:-.065em}.heroNumber small{font-size:.48em;letter-spacing:-.04em;font-weight:500;opacity:.8}.ticks{display:grid;grid-template-columns:repeat(23,minmax(0,1fr));gap:4px}.ticks i{display:block;border-radius:3px;height:29px;background:#aee8ba}.ticks i.fail{background:repeating-linear-gradient(130deg,#ffb281 0 4px,#86412d 4px 6px)}.knum{width:33px;height:33px;border-radius:9px;background:#edf3ee;display:grid;place-items:center;flex-shrink:0;color:var(--green);font-family:var(--mono);font-weight:600;font-size:.9rem}.incident{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px}.incident h3{margin-bottom:6px}.incident p{font-size:.97rem;color:var(--muted)}.incident .btn{min-width:146px}.titleline{display:flex;align-items:center;gap:10px}.accent{color:var(--green)}.error{color:var(--rust)}.row{display:flex;gap:12px;justify-content:space-between;align-items:baseline}.row>strong{flex-shrink:0}.inset{background:#f4f6f3;padding:16px;border-radius:11px}.metrics{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}.big{font-size:2rem;font-weight:710;line-height:1.18;letter-spacing:-.05em}.chart{display:flex;gap:1px;height:28px;border-radius:6px;overflow:hidden}.chart span{background:var(--c);flex:var(--n)}.legend{font-size:.86rem;color:#3d5750;gap:9px 16px}.legend i{border-radius:3px;display:inline-block;width:11px;height:11px;background:var(--c);margin-right:5px}.mini{font-size:.82rem}.outcomes{list-style:none;padding:0;margin:0}.outcomes li{display:flex;gap:13px;text-align:left;padding-block:12px;align-items:baseline;margin:0;border-bottom:1px solid var(--edge)}.outcomes li:last-child{border:0}.outcomes .grow{flex:1;min-width:0}.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}.shrink{min-width:0}.breadcrumb{display:inline-flex;align-items:center;gap:7px}.dot{background:#36845c;width:8px;height:8px;display:inline-block;border-radius:50%}dialog{border:none;border-radius:16px;padding:0;width:min(620px,93vw);max-height:88vh;overflow:auto;color:var(--ink);background:white;box-shadow:0 14px 80px #1228274d}dialog::backdrop{background:#0e201fc4}#box{padding:26px}.navtools{display:flex;align-items:center;gap:12px}.navtools .link{font-size:.88rem;text-decoration:none}.headingTools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.mono{font-size:.87rem;overflow-wrap:anywhere}.indent{padding-left:14px;border-left:3px solid #86b890}table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{text-align:left;vertical-align:top;padding:12px 9px 12px 0;border-bottom:1px solid var(--edge)}th{font-weight:640}thead th{font-size:.82rem;color:var(--muted)}td:last-child,th:last-child{padding-right:0}tr:last-child td,tr:last-child th[scope=row]{border-bottom:0}.tabular{overflow-x:auto}.focusbtn:focus{outline:3px solid #075acc;outline-offset:3px}.compact{gap:9px}.left{text-align:left}.answer{border-radius:8px;background:#f1f4ef;padding:11px 14px;font-weight:630}#live:empty{display:none}
+@media(max-width:1020px){.top{padding:12px 0;gap:10px}.wrap{width:calc(100% - 48px)}nav{order:3;flex-basis:100%}nav button{flex:1;text-align:center}.split{grid-template-columns:minmax(0,1.24fr) minmax(0,1fr)}.incident{grid-template-columns:1fr;gap:12px}.incident .btn{justify-self:start}}
+@media(max-width:760px){.wrap{width:calc(100% - 32px)}.wrap main{padding:23px 0 30px}.grid,.split,.thirds{grid-template-columns:minmax(0,1fr);gap:14px}.pagehead{margin-bottom:20px}.lede{font-size:1rem}h1{font-size:2.1rem}.kicker,.smallcap{font-size:.71rem}.navtools{gap:6px}.brand{font-size:1.22rem}.brand svg{width:28px;height:28px}.navtools .link{font-size:.84rem}nav{gap:3px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}nav button{padding:7px 3px;font-size:.84rem}.btn{font-size:.91rem;padding:10px 13px}.top .btn{min-height:44px;padding:7px 10px}.seg button{padding:8px 10px}.incident .btn{justify-self:stretch}.line{gap:10px}.metrics{gap:10px}.heroNumber{font-size:3rem}.card{border-radius:13px}.ticks{gap:3px}.ticks i{height:22px}.tabular table{font-size:.84rem}#box{padding:18px}.quiet{font-size:.88rem}.mobilefirst{order:-1}.outcomes li{gap:9px}.line.mobilecol{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.navtools .link{display:none}.seg{display:grid;grid-template-columns:1fr;width:100%}.seg button{text-align:left}.card{padding:16px}nav button{font-size:.8rem}h1{font-size:1.96rem}.heroNumber small{font-size:.53em}}
+@media(prefers-reduced-motion:no-preference){.btn,nav button{transition:background .12s,border-color .12s}}@media(forced-colors:active){.ticks i,.chart span,.knum,.pill{border:1px solid CanvasText}button{border:1px solid ButtonText}}@media print{header,.btn,.seg,.link,footer{display:none}.wrap{width:100%}.dark,.dark .smallcap,.dark .sub,.dark .quiet{color:#111;background:#fff;border-color:#ccc}.card{break-inside:avoid}body{background:#fff}}
+
+summary{list-style:none}summary::-webkit-details-marker{display:none}summary:before{content:'+';display:inline-block;width:1.3em;font-size:1.1em}details[open]>summary:before{content:'−'}
+.phoneview{display:none}.pln h1:focus-visible{outline:none!important}.pln .pagehead{margin-bottom:4px}.pln #pl-note:empty{display:none}.navtools button[aria-current=page]{background:#e2f1e7;border-radius:8px;color:#105240}.navtools .link[aria-current=page]{padding:6px}
+@media(max-width:640px){.compacttable{display:none}.phoneview{display:block}.grid .inset{min-width:0}.pchecks td,.pchecks th{padding-right:4px;font-size:.81rem}.pchecks td{overflow-wrap:normal}.pchecks td:nth-child(2),.pchecks td:nth-child(3){word-break:normal;overflow-wrap:break-word}.tabscores{margin:-2px 0 0}.mobilelist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:.94rem}.phoneview .seg{display:flex}}
+@media(max-width:380px){.pchecks td,.pchecks th{font-size:.77rem;overflow-wrap:anywhere!important}}
+</style></head><body><a class="skip" href="#app">Skip to content</a><header><div class="wrap top"><span class="brand">ScopeBench</span><span class="quiet">Private pilot planning · Saved on this computer</span></div></header><div class="wrap"><p id="status" class="notice" role="status">Opening your private draft…</p><div id="recovery" class="warn" hidden><p id="recovery-text"></p><button class="btn" id="retry">Retry the same save</button> <button class="btn" id="copy-draft">Download current entries</button></div><main id="app" tabindex="-1"></main><section class="card stack" id="exported" hidden><h2 tabindex="-1">Plan version saved</h2><p>No session exists yet. Review the method and permissions before recording.</p><p id="export-path" class="mono"></p><p id="reviewer"></p><pre id="launch-command"></pre><button class="btn" id="copy-command">Copy recording command</button><p class="quiet">Keep this directory private. Save a separate plan version after changes. For a multi-assignment study, seal the full intended roster before collection.</p></section><footer class="quiet"><p>To resume, keep the command printed below. Stop the local planner with Ctrl-C in its terminal.</p><pre id="resume"></pre></footer></div><script>
+'use strict';
+const token='__TOKEN__',app=document.getElementById('app'),status=document.getElementById('status');
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let revision=0, saveTimer=null, requestInFlight=null, uncertain=null, ready=false, changed=false, lastVersion='';
+function paint(){app.innerHTML=renderPlan();bindPlan();app.querySelector('h1')?.setAttribute('tabindex','-1');app.querySelector('h1')?.focus();document.getElementById('exported').hidden=true;}
+function signature(){const {worksheet,page}=getDraft();return JSON.stringify({worksheet,page})}
+function scheduleSave(){if(!ready)return;changed=true;document.getElementById('exported').hidden=true;status.textContent='Changes waiting to save…';clearTimeout(saveTimer);saveTimer=setTimeout(()=>saveDraft(),750)}
+function markUncertain(body,message){uncertain=body;document.getElementById('recovery').hidden=false;document.getElementById('recovery-text').textContent=message;status.textContent='Save unconfirmed. Your entries remain on this page.';}
+async function post(body){const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);try{const response=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','x-scopebench-token':token},body:JSON.stringify(body),signal:ctrl.signal});const value=await response.json();if(!response.ok){const error=new Error(typeof value.detail==='string'?value.detail:'Please check the entries.');error.refused=true;error.conflict=response.status===409;throw error}revision=value.revision;return value}finally{clearTimeout(timer)}}
+function bodyFor(action){return {action,operation_id:crypto.randomUUID(),expected_revision:revision,...getDraft()}}
+async function saveDraft(){clearTimeout(saveTimer);if(!ready||uncertain)return false;if(requestInFlight){changed=true;return false}const body=bodyFor('save'),snapshot=signature();changed=false;status.textContent='Saving private draft…';requestInFlight=body;try{const saved=await post(body);lastVersion=snapshot;status.textContent='Saved locally at '+new Date().toLocaleTimeString()+'. No recording has started.';return true}catch(e){if(!e.refused||e.conflict)markUncertain(body,e.message+(e.conflict?' Download current entries before reopening the planner.':' Retry uses the same operation.'));else status.textContent=e.message;return false}finally{requestInFlight=null;if(!uncertain&&(changed||snapshot!==signature()))scheduleSave()}}
+function showExport(value){document.getElementById('copy-draft').hidden=false;const panel=document.getElementById('exported');panel.hidden=false;document.getElementById('export-path').textContent=value.path;document.getElementById('reviewer').textContent='When prompted, use reviewer ID '+value.reviewer_id+'.';document.getElementById('launch-command').textContent=value.command;document.getElementById('copy-command').onclick=()=>copyText(value.command);panel.querySelector('h2').focus();panel.scrollIntoView({block:'start'});status.textContent='Plan version saved. Your private draft remains available.'}
+async function exportDraft(){if(requestInFlight||uncertain){status.textContent='Wait for the current save to finish before exporting.';return}clearTimeout(saveTimer);if(!await saveDraft())return;const body=bodyFor('export');requestInFlight=body;const controls=Array.from(app.querySelectorAll('button,input,textarea,select'));controls.forEach(x=>x.disabled=true);status.textContent='Checking and saving a new plan version…';try{const saved=await post(body);showExport(saved.export)}catch(e){if(!e.refused||e.conflict)markUncertain(body,e.message);else status.textContent='Plan not exported. '+e.message}finally{requestInFlight=null;const panel=document.getElementById('exported'),shown=!panel.hidden;paint();if(shown){panel.hidden=false;panel.querySelector('h2').focus();panel.scrollIntoView({block:'start'})}}}
+async function copyText(value){try{await navigator.clipboard.writeText(value);status.textContent='Command copied.'}catch{status.textContent='Select and copy the command above.'}}
+document.getElementById('retry').onclick=async()=>{if(!uncertain||requestInFlight)return;const body=uncertain;requestInFlight=body;try{const saved=await post(body);uncertain=null;document.getElementById('recovery').hidden=true;status.textContent='Original save confirmed.';if(saved.export)showExport(saved.export);else if(JSON.stringify(body.worksheet)!==JSON.stringify(getDraft().worksheet))scheduleSave()}catch(e){status.textContent=e.message}finally{requestInFlight=null}};
+document.getElementById('copy-draft').onclick=()=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(getDraft(),null,2)],{type:'application/json'}));a.href=u;a.download='scopebench-unsaved-entries.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),4000)};
+document.querySelector('.skip').onclick=e=>{e.preventDefault();app.focus();app.scrollIntoView()};
+window.addEventListener('beforeunload',event=>{if(requestInFlight||uncertain||changed||signature()!==lastVersion){event.preventDefault();event.returnValue=''}});
+const {renderPlan,bindPlan,planCSS,loadSaved,getDraft}=(()=>{
+  const planCSS=`
+  .pln{max-width:920px;margin:0 auto;overflow-wrap:anywhere}
+  .pln .pl-steps{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #cddbd4;padding-bottom:12px}
+  .pln .pl-steps button,.pln .pl-link{background:none;border:0;color:#155a48;padding:9px 10px;min-height:44px;font:inherit;font-weight:600;cursor:pointer;border-radius:8px}
+  .pln .pl-steps button:hover,.pln .pl-link:hover{text-decoration:underline}
+  .pln .pl-steps button[aria-current]{background:#164f42;color:white}
+  .pln .pl-checks{display:flex;gap:0 12px;flex-wrap:wrap}
+  .pln .pl-check{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer;font-weight:500;line-height:1.45}
+  .pln input[type=checkbox]{flex-shrink:0;width:19px;height:19px;accent-color:#12634e;margin:0}
+  .pln fieldset,.pln .field{min-width:0}
+  .pln .field>label,.pln legend{font-weight:650;padding:0}
+  .pln .field textarea{min-height:78px;resize:vertical}
+  .pln .pl-err{color:#982f1c;font-size:.95rem;font-weight:600}
+  .pln [aria-invalid=true]{outline:2px solid #982f1c;outline-offset:1px}
+  .pln [hidden]{display:none}
+  .pln dl{margin:0}
+  .pln dl>div{padding:10px 0;border-top:1px solid #dfe7df;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:10px}
+  .pln dt{font-weight:600}.pln dd{margin:0;white-space:pre-wrap}
+  .pln :focus-visible{outline:3px solid #275dcc;outline-offset:4px}
+  .pln pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.92em}
+  .pln .btn:disabled{opacity:.64;cursor:default}
+  .pln .pl-shade{background:#edf4ee;padding:14px 18px;border-radius:12px}
+  .pln .pl-sticky{min-height:0;margin:0}.pln .pl-sticky:empty{display:none}.pln .pagehead{margin-bottom:4px}
+  @media(max-width:600px){.pln dl>div{grid-template-columns:1fr;gap:4px}.pln .pl-steps button{font-size:.91rem;padding:6px}.pln .pl-steps{gap:4px}}
+  `;
+  const tasks={retry_clean:'Completed change',retry_repair:'Change needing repair',retry_policy:'Missing policy decision'};
+  const conditions={ordinary:'Ordinary summary',checklist:'Checklist',evidence:'Evidence-linked handoff'};
+  const stages={preparation:'Prepare',review:'Review',clarification:'Ask',response:'Answer',repair:'Repair',recheck:'Recheck',verification:'Sign off'};
+  const roles={preparer:'Preparer',reviewer:'Reviewer',respondent:'Policy owner',maintainer:'Maintainer',verifier:'Verifier',facilitator:'Facilitator'};
+  const steps=['People','Work','Permissions','Limits','Review'];
+  const titles=['Who does the work?','What counts as a usable result?','How will people be observed?','How accurate must recording be?','Review the pilot plan'];
+  const intros=[
+    'Plan one assignment in the partner API retry pilot. Choose the task and handoff from the allocation agreed by your team.',
+    'Describe the normal workflow. Keep the extra study assessment separate from the sign-off people already do.',
+    'Record references to real agreements. Keep names, identity mappings and signed forms out of this worksheet.',
+    'Agree these limits with a practitioner and a method reviewer before anyone starts. All three apply to the entire report.',
+    'Check the people, evidence and limits together. A complete plan still needs a human decision to proceed.'
+  ];
+  const fields=[
+    [],
+    [
+      ['workflow','Workflow','Name the work and the team it represents.','short'],
+      ['operational_endpoint','Usable result','What must be true before this team can use the change?'],
+      ['normal_verification_and_repair_rule','Checks and repairs','Who signs off? Which failures allow another attempt, and when does work stop?'],
+      ['practitioner_realism_review','Practitioner review','Reference a qualified review of task realism, quality criteria and serious errors.'],
+      ['pilot_size_and_reason','Pilot size and rationale','Which people, tasks and interruptions will the pilot cover, and why?','optional'],
+      ['training_and_task_exposure','Training and prior exposure','Use unrelated training material. Record prior exposure to retry examples, including this preview.','optional']
+    ],
+    [
+      ['participant_information_and_consent','Participant information and permission','Reference the agreed information, permission and stop procedure.'],
+      ['data_access_retention_and_withdrawal','Data handling','Who can see the data? When is it deleted? What happens on withdrawal?'],
+      ['timing_reference','Independent timing method','Describe who observes the work, how they time it and how they measure the effort of recording.'],
+      ['timing_reference_permission','Observation permission','Reference the permission specific to this timing method.']
+    ],
+    [
+      ['max_absolute_timing_error_seconds','Largest timing difference (seconds)','Largest allowed gap between a complete recorded time and its reference for any one assignment, person and stage.','seconds'],
+      ['max_missing_actor_stages','Missed work (whole count)','How many assignment, person and stage combinations with observed work may lack a recorded interval?','count'],
+      ['max_recording_burden_seconds','Total recording effort (seconds)','Maximum extra effort caused by recording, summed across everyone and all assignments.','seconds'],
+      ['stop_and_repair_rule','Stop and repair rule','What should happen if limits are exceeded or evidence is incomplete?'],
+      ['source_commit','ScopeBench source revision','Run git rev-parse HEAD in the reviewed checkout. Paste the 40-character commit ID.','commit']
+    ]
+  ];
+  const labels=fields.flat(), limit=kind=>kind==='count'||kind==='seconds';
+  const emptyPerson=()=>({id:'',role:'',work:[]});
+  const initial=()=>({task:'',condition:'',people:[{id:'',role:'reviewer',work:[]}],...Object.fromEntries(labels.map(([k])=>[k,''])),workflow:'Partner API retry policy maintenance review'});
+  let s=initial(), page=0, errors={}, confirmed=false, removed=null, note='',dirty=false;
+  const validID=x=>/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/.test(x);
+  function problems(i){
+    const e={};
+    if(i===0){
+      if(!s.task)e.task='Choose the assigned task.';
+      if(!s.condition)e.condition='Choose the assigned handoff.';
+      const used=new Set();
+      s.people.forEach(({id,role,work},j)=>{
+        const idv=id.trim(), who=j===0?'Reviewer':'Person '+(j+1);
+        if(!validID(idv))e['id'+j]=who+' needs a short ID starting with a letter or digit. Use up to 96 letters A–Z, digits, dots, dashes or underscores.';
+        else if(used.has(idv))e['id'+j]='This ID already appears above. Assign all of one person’s stages to their first entry.';
+        used.add(idv);
+        if(!role)e['role'+j]='Choose a role for '+who.toLowerCase()+'.';
+        if(!work.length)e['work'+j]='Select at least one stage for '+who.toLowerCase()+'.';
+        else if(j===0&&!work.includes('review'))e.work0='Include Review for the assigned reviewer.';
+      });
+      if(s.task==='retry_policy'){
+        if(!s.people[0].work.includes('clarification'))e.work0='Include Review and Ask for the missing policy decision.';
+        if(!s.people.slice(1).some(p=>p.role==='respondent'&&p.work.includes('response')))e.add='Choose a separate Policy owner and select Answer for them.';
+      }
+    }
+    for(const [k,l,,kind] of fields[i]||[]){
+      const value=s[k].trim(),n=Number(value);
+      if(!value&&kind!=='optional')e[k]='Complete “'+l+'” or keep this as a draft.';
+      else if(kind==='commit'&&!/^[a-f0-9]{40}$/i.test(value))e[k]='Use the full 40-character hexadecimal commit ID.';
+      else if(kind==='count'&&(!/^\d+$/.test(value)||!Number.isSafeInteger(n)))e[k]='Use a whole count of zero or more.';
+      else if(kind==='seconds'&&(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value)||!Number.isFinite(n)||(n===0&&/[1-9]/.test(value))))e[k]='Use zero or more seconds, with a decimal point if needed.';
+    }
+    return e;
+  }
+  const action=(id,label,style='btn')=>`<button type="button" class="${style}" data-pl="${id}">${label}</button>`;
+  const err=k=>`<span id="pl-e-${k}" class="pl-err" ${errors[k]?'':'hidden'}>${esc(errors[k]||'')}</span>`;
+  const attrs=(k,help=false)=>`id="pl-${k}" data-pk="${k}" aria-invalid="${errors[k]?'true':'false'}" aria-describedby="${help?'pl-h-'+k+' ':''}pl-e-${k}"`;
+  const sel=(k,title,options,x)=>`<div class="field"><label for="pl-${k}">${title}</label><select ${attrs(k)}><option value="">Choose…</option>${Object.entries(options).map(([v,l])=>`<option value="${v}" ${x===v?'selected':''}>${l}</option>`).join('')}</select>${err(k)}</div>`;
+  const person=({id,role,work},j)=>`<section class="stack pl-shade">
+    <div class="line between"><h3>${j?'Person '+(j+1):'Assigned reviewer'}</h3>${j?action('remove'+j,'Remove person '+(j+1),'pl-link'):''}</div>
+    <div class="${j?'grid':''}"><div class="field"><label for="pl-id${j}">Pseudonymous ID</label><input ${attrs('id'+j)} type="text" spellcheck="false" autocapitalize="off" value="${esc(id)}">${err('id'+j)}</div>${j?sel('role'+j,'Main role',roles,role):''}</div>
+    <fieldset id="pl-work${j}" aria-describedby="pl-e-work${j}"><legend>Planned stages</legend><div class="pl-checks">${Object.entries(stages).map(([k,l])=>`<label class="pl-check"><input type="checkbox" data-pk="work${j}" value="${k}" ${work.includes(k)?'checked':''}>${l}</label>`).join('')}</div>${err('work'+j)}</fieldset></section>`;
+  function roster(){
+    return `<div class="grid">${sel('task','Pilot task',tasks,s.task)}${sel('condition','Handoff',conditions,s.condition)}</div>
+      <p class="quiet" id="pl-policy" ${s.task==='retry_policy'?'':'hidden'}>The reviewer asks about the policy. A different person answers. Record both stages.</p>
+      <p>Include everyone who prepares, checks or fixes the change. Give each person one ID and all their stages. Leave study-only observers and assessors out of this list.</p>
+      ${s.people.map(person).join('')}
+      <div class="line"><button class="btn" type="button" data-pl="add" id="pl-add" aria-describedby="pl-e-add">+ Add person</button>${removed?action('undo','Undo removal','pl-link'):''}${err('add')}</div>`;
+  }
+  function control([key,l,h,kind]){
+    const v=esc(s[key]);
+    return `<div class="field"><label for="pl-${key}">${l}${kind==='optional'?' (optional)':''}</label>
+      <span class="quiet" id="pl-h-${key}">${h}</span>
+      ${(kind&&kind!=='optional')?`<input ${attrs(key,true)} type="text" value="${v}" ${limit(kind)?'inputmode="'+(kind==='count'?'numeric':'decimal')+'"':''}>`:`<textarea rows="2" ${attrs(key,true)}>${v}</textarea>`}${err(key)}</div>`;
+  }
+  function review(){
+    const pairs=([k,l,,kind])=>[l,s[k].trim()||(kind==='optional'?'No note':'Missing')];
+    const groups=[[['Task',tasks[s.task]||'Missing'],['Handoff',conditions[s.condition]||'Missing'],...s.people.map((p,j)=>[j?(roles[p.role]||'Role missing'):'Assigned reviewer',(p.id.trim()||'ID missing')+' · '+(p.work.map(k=>stages[k]).join(', ')||'No stages')])],...fields.slice(1).map(group=>group.map(pairs))];
+    const gaps=groups.map((_,j)=>Object.keys(problems(j)).length),missing=gaps.reduce((a,b)=>a+b,0);
+    return `${missing?`<div class="notice warn">${missing} ${missing===1?'item needs':'items need'} attention before export. ${action('fix'+gaps.findIndex(Boolean),'Review first issue','pl-link')}</div>`:''}
+      ${groups.map((rows,i)=>`<section><div class="line between"><h3>${steps[i]}${gaps[i]?' · '+gaps[i]+' to fix':''}</h3>${action('step'+i,'Edit '+steps[i].toLowerCase(),'pl-link')}</div><dl>${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>`).join('')}
+      ${missing?'':`<label class="pl-check"><input id="pl-scope" type="checkbox" ${confirmed?'checked':''}>We agreed on the full operational scope, including preparation, answers, repair and ordinary verification where applicable.</label>
+      <div id="pl-launch" class="notice stack" ${confirmed?'':'hidden'}>
+        <strong>Ready to save a plan version</strong>
+        <span>The plan is checked by ScopeBench and stored in a fresh private directory. You will get its path and a command for this task and handoff. No recording starts.</span>
+        <span>Before collecting, the facilitator still needs platform checks, method review and actual permission. These entries are declarations.</span>
+      </div>`}`;
+  }
+  function renderPlan(){
+    return `<div class="pln stack" id="pl-root">
+      <div class="pagehead"><div class="kicker">Pilot planning · Step ${page+1} of 5</div><h1>${titles[page]}</h1><p class="lede">${intros[page]}</p></div>
+      <div role="group" class="pl-steps" aria-label="Pilot plan steps">${steps.map((x,j)=>`<button type="button" data-pl="step${j}" ${j===page?'aria-current="step"':''}>${j+1}. ${x}</button>`).join('')}</div>
+      <div class="line between"><span class="quiet">Private local draft. Saving creates no recording. Keep identity mappings and signed forms elsewhere.</span>
+        <div class="line">${action('draft','Save draft now','pl-link')}</div></div>
+      <p id="pl-note" class="quiet pl-sticky" aria-live="polite">${esc(note)}</p>
+      <form class="card stack" novalidate autocomplete="off">
+        ${Object.keys(errors).length?`<div id="pl-errors" class="notice warn" tabindex="-1" role="alert"><strong>Check these entries</strong><ul>${Object.entries(errors).map(([k,v])=>`<li><a href="#pl-${k}" data-pl="focus-${k}">${esc(v)}</a></li>`).join('')}</ul></div>`:''}
+        ${!page?roster():page===4?review():fields[page].map(control).join('')}
+        <div class="line between">${page?action('step'+(page-1),'Back'):'<span></span>'}
+        ${page<4?`<button type="submit" class="btn primary">${page===3?'Review plan':'Continue to '+steps[page+1].toLowerCase()}</button>`:`<button type="submit" id="pl-download" class="btn primary" ${confirmed?'':'disabled'}>Save a plan version</button>`}</div>
+        ${page===4?'<p class="quiet">Resolve missing entries and confirm the scope to enable export. This worksheet never starts a recording.</p>':''}
+      </form></div>`;
+  }
+  function bindPlan(){
+    const root=document.getElementById('pl-root');if(!root)return;
+    const find=id=>root.querySelector('#pl-'+id);
+    function focus(key){const el=find(key);if(el)(el.querySelector('input')||el).focus()}
+    function jump(i,focusKey,show=false){
+      page=i;errors=show?problems(i):{};note='';paint();
+      scheduleSave();if(focusKey)document.getElementById('pl-'+focusKey)?.focus();
+    }
+    function announce(msg){note=msg;find('note').textContent=msg}
+    root.addEventListener('input',ev=>{
+      const el=ev.target,key=el.dataset.pk;
+      if(el.id==='pl-scope'){confirmed=el.checked;find('download').disabled=!confirmed;find('launch').hidden=!confirmed;return}
+      if(!key)return;
+      confirmed=false;dirty=true;scheduleSave();
+      const m=/^(work|id|role)(\d+)$/.exec(key);
+      if(m){
+        const p=s.people[Number(m[2])];
+        p[m[1]]=m[1]==='work'?Array.from(find(key).querySelectorAll('input:checked'),x=>x.value):el.value;
+      }else s[key]=el.value;
+      scheduleSave();
+      if(key==='task')find('policy').hidden=s.task!=='retry_policy';
+      if(Object.keys(errors).length){
+        const next=problems(page);
+        for(const k of Object.keys(errors))if(!next[k]){
+          delete errors[k];find('e-'+k).hidden=true;find(k).removeAttribute('aria-invalid');
+          root.querySelector('[data-pl="focus-'+k+'"]')?.closest('li')?.remove();
+        }
+        if(!Object.keys(errors).length)find('errors')?.remove();
+      }
+    });
+    root.addEventListener('click',ev=>{
+      const btn=ev.target.closest('[data-pl]');if(!btn)return;
+      const a=btn.dataset.pl;ev.preventDefault();
+      if(a.startsWith('focus-'))focus(a.slice(6));
+      else if(a.startsWith('step'))jump(Number(a.slice(4)));
+      else if(a.startsWith('fix'))jump(Number(a.slice(3)),'errors',true);
+      else if(a==='draft')saveDraft();
+      
+      else if(a==='add'||a==='undo'||a.startsWith('remove')){
+        confirmed=false;dirty=true;scheduleSave();
+        if(a==='add'){s.people.push(emptyPerson());jump(0,'id'+(s.people.length-1))}
+        else if(a==='undo'&&removed){const {j,p}=removed;removed=null;s.people.splice(j,0,p);jump(0,'id'+j)}
+        else{const j=Number(a.slice(6));removed={j,p:s.people.splice(j,1)[0]};jump(0,'add')}
+      }
+    });
+    root.querySelector('form').addEventListener('submit',ev=>{
+      ev.preventDefault();
+      if(page===4){
+        for(let i=0;i<4;i++)if(Object.keys(problems(i)).length){jump(i,'errors',true);return}
+        if(confirmed)exportDraft();
+      }else if(Object.keys(problems(page)).length)jump(page,'errors',true);
+      else jump(page+1);
+    });
+  }
+  return {renderPlan,bindPlan,planCSS,loadSaved:v=>{s=v.worksheet;page=v.page;confirmed=false},getDraft:()=>({worksheet:structuredClone(s),page,confirmed})};
+})();
+
+document.querySelector('style').append(planCSS);
+(async()=>{try{const response=await fetch('/api/state',{cache:'no-store'});if(!response.ok)throw Error('Could not open the saved draft.');const value=await response.json();revision=value.revision;loadSaved(value);ready=true;lastVersion=signature();document.getElementById('resume').textContent=value.resume_command;paint();status.textContent='Private draft ready. Saving it creates no recording.'}catch(e){status.textContent=e.message}})();
+</script></body></html>

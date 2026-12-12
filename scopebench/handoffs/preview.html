@@ -1,82 +1,240 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>ScopeBench · Review effort demo</title>
-  <style>
-    :root { font: 100%/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17292c; background: #f7f8f4; }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { max-width: 54rem; padding: 2rem clamp(1rem, 4vw, 2.5rem) 4rem; margin: auto; }
-    nav { padding-bottom: 1rem; border-bottom: 1px solid #c7d2ca; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
-    nav b { font-size: 1.4rem; }
-    nav span, .note { color: #465858; }
-    h1 { font-size: clamp(2rem, 5vw, 3.25rem); letter-spacing: -.04em; line-height: 1.08; margin: 2rem 0 1rem; }
-    h2 { font-size: 1.3rem; line-height: 1.3; margin: 0 0 .6rem; }
-    p { margin: .65rem 0; }
-    section { margin: 1.6rem 0; }
-    .finding { border-left: .3rem solid #216951; padding: 1rem 1.2rem; background: #e8f2e9; }
-    .finding strong { font-size: 1.2rem; }
-    details, .records { background: white; border: 1px solid #c7d2ca; border-radius: .5rem; padding: .8rem 1rem; }
-    details { margin: .85rem 0; }
-    summary { cursor: pointer; font-weight: 650; color: #205842; }
-    blockquote { margin: .5rem 0 1rem; padding-left: 1rem; border-left: .2rem solid #b8c8bd; }
-    a { color: #145e49; text-underline-offset: .15em; }
-    a:focus-visible, summary:focus-visible { outline: 3px solid #a35400; outline-offset: 3px; }
-    code { font: .9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-    pre { padding: .9rem; margin: .6rem 0; border-radius: .3rem; background: #f1f3ed; white-space: pre-wrap; overflow-wrap: anywhere; }
-    table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
-    th, td { padding: .55rem .3rem; border-bottom: 1px solid #d6ded7; }
-    th:last-child, td:last-child { text-align: right; }
-    thead th { font-size: .9rem; color: #475b51; }
-    footer { border-top: 1px solid #c7d2ca; margin-top: 1.5rem; padding-top: 1rem; }
-    .links { display: flex; gap: .3rem 1.2rem; flex-wrap: wrap; }
-    @media (max-width: 480px) { main { padding-top: 1rem; } .records { padding: .7rem; } th, td { padding: .5rem .15rem; } }
-  </style>
-</head>
-<body>
-<main>
-  <nav aria-label="ScopeBench demo"><b>ScopeBench</b><span>Offline demo · Synthetic records</span></nav>
-  <header>
-    <h1>The work behind one completed review</h1>
-    <p>A reviewer receives a function that keeps a number within two limits. The handoff says the author tried a value in the middle. The reviewer still needs to check what happens at each limit and when the limits are reversed.</p>
-    <details>
-      <summary>Inspect the handoff and code</summary>
-      <p><strong>Handoff</strong></p><blockquote>$handoff</blockquote>
-      <p><strong>Review instructions</strong></p><p>$task</p>
-      <pre><code>$source</code></pre>
-    </details>
-  </header>
-  <section class="finding" aria-label="Demo result">
-    <p><strong>$takeaway</strong></p>
-    <p>The times and outcomes are invented to show how the accounting works.</p>
-  </section>
-  <section class="records" aria-labelledby="attempts-title">
-    <h2 id="attempts-title">Follow the three assignments</h2>
-    <table>
-      <thead><tr><th scope="col">Attempt</th><th scope="col">Outcome</th><th scope="col">Recorded effort</th></tr></thead>
-      <tbody>$rows</tbody>
-    </table>
-    <p>Across the recorded sessions, preparation took $preparation and review took $review.</p>
-    <p><strong>Total effort across all assignments: $effort.</strong> Missing sessions: $missing.</p>
-    <div class="links"><a href="evidence/inputs/sessions.json">Inspect session events</a><a href="evidence/inputs/verifications.json">Inspect the fixture assessment</a></div>
-  </section>
-  <section aria-labelledby="decision-title">
-    <h2 id="decision-title">What would an engineering team compare?</h2>
-    <p>Give reviewers the same change and facts in an ordinary summary, a checklist or a handoff with links to evidence. Count the time spent preparing each handoff, answering questions and reviewing every attempt. Judge the final code against the same requirements. This example covers the ordinary summary alone.</p>
-  </section>
-  <section aria-labelledby="practice-title">
-    <h2 id="practice-title">Try a review yourself</h2>
-    <p>Run this command to open the guided review workspace in your browser. Inspect the policy, change the code and compare your attempts. No API key is needed.</p>
-    <pre><code>$practice</code></pre>
-    <p>For evaluation work, <a href="https://github.com/petrakol/ScopeBench/blob/main/docs/PILOT.md">prepare a planned measurement pilot</a>. It uses actual people and a timing reference; personal practice stays separate from study evidence.</p>
-  </section>
-  <footer>
-    <div class="links"><a href="evidence/report.md">Read report</a><a href="evidence/report.json">Report JSON</a><a href="evidence/manifest.json">Manifest</a></div>
-    <details><summary>Reproduce this report in your terminal</summary><pre><code>$replay</code></pre></details>
-  </footer>
-</main>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>ScopeBench · Review a handoff</title>
+<style>
+:root{--ink:#162d2b;--green:#12634e;--deep:#123e34;--muted:#506662;--edge:#d6dfda;--soft:#eef3ed;--mint:#e1f3e8;--rust:#963f22;--gold:#ffedc9;--paper:#f6f7f3;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}html{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);line-height:1.55;font-size:16px;font-variant-numeric:tabular-nums}body{margin:0}a{color:var(--green);text-underline-offset:3px}input,select,textarea,button{font:inherit;color:inherit}button{cursor:pointer;border:none;background:none;line-height:1.28;padding:0;min-height:44px;text-align:left}button:disabled{cursor:default;opacity:.65}input,select,textarea{width:100%;min-width:0;background:#fff;border:1px solid #849d92;border-radius:8px;padding:10px 12px;min-height:46px;font-size:1rem}input[type=checkbox],input[type=radio]{width:20px;height:20px;min-height:0;flex-shrink:0;margin:3px 4px 3px 0;accent-color:var(--green)}input[type=range]{accent-color:var(--green);padding:0}textarea{resize:vertical;min-height:86px}label,legend{font-weight:600}fieldset{border:0;padding:0;margin:0;min-width:0}legend{padding:0}summary{cursor:pointer;color:var(--green);font-weight:650;font-size:.94rem;min-height:44px;padding:10px 0}summary:hover,.link:hover{text-decoration:underline;text-underline-offset:4px}details[open]>summary{margin-bottom:8px}details{min-width:0}p,h1,h2,h3,h4,pre,dl{margin:0}p+p{margin-top:10px}p,li,label,h1,h2,h3,td,button,legend,dd{overflow-wrap:anywhere}h1,h2,h3,h4{line-height:1.13;text-wrap:pretty}h1{font-size:clamp(2rem,4vw,3.35rem);font-weight:720;letter-spacing:-.052em;max-width:970px}h2{font-size:clamp(1.38rem,2.1vw,1.8rem);letter-spacing:-.035em}h3{font-size:1.12rem;letter-spacing:-.02em}h2+p,h3+p{margin-top:10px}code,pre,.mono,.kicker,.count,.smallcap{font-family:var(--mono)}code{font-size:.92em;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:.86rem;background:#f1f4ef;padding:16px;border-radius:9px;margin:6px 0 12px}ul,ol{padding-left:22px;margin:10px 0}li+li{margin-top:6px}a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex="0"]:focus-visible{outline:3px solid #075acc;outline-offset:3px}h1:focus,h2:focus,main:focus{outline:none}[hidden]{display:none!important}.sr-only,.skip:not(:focus){position:absolute;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}.skip:focus{position:absolute;background:white;padding:12px;z-index:5;left:8px;top:8px}
+.wrap{width:min(calc(100% - 88px),1140px);margin:0 auto}header{background:#fff;border-bottom:1px solid var(--edge)}.top,.brand,nav,.line,.seg,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top{min-height:76px;justify-content:space-between;gap:16px}.brand{font-size:1.42rem;letter-spacing:-.052em;font-weight:770;gap:9px}.brand svg{width:32px;height:32px}nav{gap:4px}nav button{padding:10px 13px;border-radius:9px;font-weight:600;color:var(--muted);font-size:.91rem}nav button:hover,.seg button:hover{background:#f0f3ef}nav button[aria-current=page]{background:#e2f1e7;color:#105240}.wrap main{padding:35px 0 44px}footer{border-top:1px solid var(--edge);padding:18px 0 32px}.btn,.link{font-weight:640;font-size:.94rem}.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;padding:11px 17px;border-radius:9px;min-height:46px;gap:8px;border:1px solid #aebfb7;color:#174e40;background:#fff;text-decoration:none}.btn:hover:not(:disabled){background:var(--soft);border-color:#6f9884}.btn.primary{background:var(--green);color:white;border-color:var(--green)}.btn.primary:hover:not(:disabled){background:#0b4a39}.btn.chosen{background:#e6f4ea;border-color:#a6c9b4;color:#17553f}.link{color:var(--green);text-decoration:underline;text-underline-offset:3px}.link:hover{color:#052d22}.arrow{font-weight:400;font-size:1.25em;line-height:1}.between{justify-content:space-between}.topalign{align-items:flex-start}.stack,.field{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.field{gap:6px}.grid,.split,.thirds{display:grid;gap:20px;grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.thirds{grid-template-columns:repeat(3,minmax(0,1fr))}.grid>*,.split>*,.line>*,.thirds>*{min-width:0}.pagehead{margin-bottom:26px}.kicker,.smallcap{font-size:.75rem;line-height:1.5;letter-spacing:.075em;text-transform:uppercase;font-weight:650;color:var(--green)}.kicker{margin-bottom:11px}.lede{margin-top:13px;font-size:1.085rem;max-width:780px;color:var(--muted);line-height:1.56}.quiet{color:var(--muted);font-size:.9rem;line-height:1.55}.pill{display:inline-flex;align-items:center;font-size:.81rem;line-height:1.4;border-radius:7px;padding:5px 9px;font-weight:640;background:var(--soft);color:#365646;gap:6px}.pill.ok,.notice{color:#13553f;background:#e6f4eb}.pill.issue,.warn{color:#803719;background:#fff0dd}.notice,.warn{padding:15px 18px;font-size:.94rem;line-height:1.55;border-radius:10px}.card{background:white;border:1px solid var(--edge);border-radius:16px;padding:clamp(18px,2.25vw,28px);box-shadow:0 2px 3px #18312803}.rule{border-top:1px solid var(--edge);padding-top:16px}.seg{display:inline-flex;border:1px solid var(--edge);border-radius:10px;padding:3px;gap:2px;background:#f1f4ef;max-width:100%}.seg button{padding:8px 13px;color:var(--muted);font-weight:620;font-size:.9rem;border-radius:7px;flex-grow:1;text-align:center}.seg button[aria-pressed=true]{color:var(--ink);background:#fff;box-shadow:0 1px 5px #0f33221c}.lead{font-weight:650}.sub{color:var(--muted);font-size:.94rem}.tint{background:#edf4ee}.dark{background:var(--deep);color:#fff;border-color:transparent}.dark .quiet,.dark .sub{color:#d2e7db}.dark .smallcap{color:#afe4c3}.dark .rule{border-color:#406254}.dark .btn.primary{color:#0e352b;background:#c6f4ba;border-color:#c6f4ba}.dark .btn.primary:hover{background:#a2e3a1}.dark .btn:focus-visible{outline-color:#fff}.heroNumber{font-size:clamp(2.8rem,5vw,4.35rem);font-weight:680;line-height:1;letter-spacing:-.065em}.heroNumber small{font-size:.48em;letter-spacing:-.04em;font-weight:500;opacity:.8}.ticks{display:grid;grid-template-columns:repeat(23,minmax(0,1fr));gap:4px}.ticks i{display:block;border-radius:3px;height:29px;background:#aee8ba}.ticks i.fail{background:repeating-linear-gradient(130deg,#ffb281 0 4px,#86412d 4px 6px)}.knum{width:33px;height:33px;border-radius:9px;background:#edf3ee;display:grid;place-items:center;flex-shrink:0;color:var(--green);font-family:var(--mono);font-weight:600;font-size:.9rem}.incident{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px}.incident h3{margin-bottom:6px}.incident p{font-size:.97rem;color:var(--muted)}.incident .btn{min-width:146px}.titleline{display:flex;align-items:center;gap:10px}.accent{color:var(--green)}.error{color:var(--rust)}.row{display:flex;gap:12px;justify-content:space-between;align-items:baseline}.row>strong{flex-shrink:0}.inset{background:#f4f6f3;padding:16px;border-radius:11px}.metrics{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}.big{font-size:2rem;font-weight:710;line-height:1.18;letter-spacing:-.05em}.chart{display:flex;gap:1px;height:28px;border-radius:6px;overflow:hidden}.chart span{background:var(--c);flex:var(--n)}.legend{font-size:.86rem;color:#3d5750;gap:9px 16px}.legend i{border-radius:3px;display:inline-block;width:11px;height:11px;background:var(--c);margin-right:5px}.mini{font-size:.82rem}.outcomes{list-style:none;padding:0;margin:0}.outcomes li{display:flex;gap:13px;text-align:left;padding-block:12px;align-items:baseline;margin:0;border-bottom:1px solid var(--edge)}.outcomes li:last-child{border:0}.outcomes .grow{flex:1;min-width:0}.num{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}.shrink{min-width:0}.breadcrumb{display:inline-flex;align-items:center;gap:7px}.dot{background:#36845c;width:8px;height:8px;display:inline-block;border-radius:50%}dialog{border:none;border-radius:16px;padding:0;width:min(620px,93vw);max-height:88vh;overflow:auto;color:var(--ink);background:white;box-shadow:0 14px 80px #1228274d}dialog::backdrop{background:#0e201fc4}#box{padding:26px}.navtools{display:flex;align-items:center;gap:12px}.navtools .link{font-size:.88rem;text-decoration:none}.headingTools{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}.mono{font-size:.87rem;overflow-wrap:anywhere}.indent{padding-left:14px;border-left:3px solid #86b890}table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{text-align:left;vertical-align:top;padding:12px 9px 12px 0;border-bottom:1px solid var(--edge)}th{font-weight:640}thead th{font-size:.82rem;color:var(--muted)}td:last-child,th:last-child{padding-right:0}tr:last-child td,tr:last-child th[scope=row]{border-bottom:0}.tabular{overflow-x:auto}.focusbtn:focus{outline:3px solid #075acc;outline-offset:3px}.compact{gap:9px}.left{text-align:left}.answer{border-radius:8px;background:#f1f4ef;padding:11px 14px;font-weight:630}#live:empty{display:none}
+@media(max-width:1020px){.top{padding:12px 0;gap:10px}.wrap{width:calc(100% - 48px)}nav{order:3;flex-basis:100%}nav button{flex:1;text-align:center}.split{grid-template-columns:minmax(0,1.24fr) minmax(0,1fr)}.incident{grid-template-columns:1fr;gap:12px}.incident .btn{justify-self:start}}
+@media(max-width:760px){.wrap{width:calc(100% - 32px)}.wrap main{padding:23px 0 30px}.grid,.split,.thirds{grid-template-columns:minmax(0,1fr);gap:14px}.pagehead{margin-bottom:20px}.lede{font-size:1rem}h1{font-size:2.1rem}.kicker,.smallcap{font-size:.71rem}.navtools{gap:6px}.brand{font-size:1.22rem}.brand svg{width:28px;height:28px}.navtools .link{font-size:.84rem}nav{gap:3px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}nav button{padding:7px 3px;font-size:.84rem}.btn{font-size:.91rem;padding:10px 13px}.top .btn{min-height:44px;padding:7px 10px}.seg button{padding:8px 10px}.incident .btn{justify-self:stretch}.line{gap:10px}.metrics{gap:10px}.heroNumber{font-size:3rem}.card{border-radius:13px}.ticks{gap:3px}.ticks i{height:22px}.tabular table{font-size:.84rem}#box{padding:18px}.quiet{font-size:.88rem}.mobilefirst{order:-1}.outcomes li{gap:9px}.line.mobilecol{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.navtools .link{display:none}.seg{display:grid;grid-template-columns:1fr;width:100%}.seg button{text-align:left}.card{padding:16px}nav button{font-size:.8rem}h1{font-size:1.96rem}.heroNumber small{font-size:.53em}}
+@media(prefers-reduced-motion:no-preference){.btn,nav button{transition:background .12s,border-color .12s}}@media(forced-colors:active){.ticks i,.chart span,.knum,.pill{border:1px solid CanvasText}button{border:1px solid ButtonText}}@media print{header,.btn,.seg,.link,footer{display:none}.wrap{width:100%}.dark,.dark .smallcap,.dark .sub,.dark .quiet{color:#111;background:#fff;border-color:#ccc}.card{break-inside:avoid}body{background:#fff}}
+
+summary{list-style:none}summary::-webkit-details-marker{display:none}summary:before{content:'+';display:inline-block;width:1.3em;font-size:1.1em}details[open]>summary:before{content:'−'}
+.phoneview{display:none}.pln h1:focus-visible{outline:none!important}.pln .pagehead{margin-bottom:4px}.pln #pl-note:empty{display:none}.navtools button[aria-current=page]{background:#e2f1e7;border-radius:8px;color:#105240}.navtools .link[aria-current=page]{padding:6px}
+@media(max-width:640px){.compacttable{display:none}.phoneview{display:block}.grid .inset{min-width:0}.pchecks td,.pchecks th{padding-right:4px;font-size:.81rem}.pchecks td{overflow-wrap:normal}.pchecks td:nth-child(2),.pchecks td:nth-child(3){word-break:normal;overflow-wrap:break-word}.tabscores{margin:-2px 0 0}.mobilelist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;font-size:.94rem}.phoneview .seg{display:flex}}
+@media(max-width:380px){.pchecks td,.pchecks th{font-size:.77rem;overflow-wrap:anywhere!important}}
+</style></head>
+<body><a class="skip" href="#app">Skip to content</a><header><div class="top wrap">
+<button class="brand" data-go="lab" aria-label="ScopeBench review example"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#135e49"/><path d="M22 8H12a4 4 0 0 0 0 8h8a4 4 0 0 1 0 8H10" fill="none" stroke="#fff" stroke-width="3"/><circle cx="23" cy="8" r="3" fill="#beeab0"/></svg>ScopeBench</button>
+<nav aria-label="Rehearsal"><button data-go="lab">Review</button><button data-go="work">Team effort</button><button data-go="rehearsal">Team rehearsal</button><button data-go="compare">Compare</button></nav>
+<div class="navtools"><button class="link" data-action="practice-command">Try practice</button><button class="btn" data-action="plan-command">Plan a pilot</button></div></div></header>
+<div class="wrap"><main tabindex="-1" id="app"><noscript><h1>ScopeBench offline demonstration</h1><p>Enable JavaScript to inspect the repair examples. The accounting report is available without scripts.</p><p><a href="evidence/report.md">Read accounting report</a> · <a href="example/checks.json">Inspect code checks</a></p></noscript></main>
+<footer class="quiet line between"><span class="breadcrumb"><i class="dot"></i> Offline design preview · No model calls</span><button class="link" data-go="accounting">Replay accounting</button><button class="link" data-action="about">Sources &amp; limits</button></footer></div>
+<dialog id="modal" aria-labelledby="boxTitle"><div id="box" class="stack"></div></dialog><div class="sr-only" id="live" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const data=__SCOPEBENCH_DATA__;
+
+const $=q=>document.querySelector(q),app=$('#app'),modal=$('#modal');
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const arrow='<span aria-hidden="true" class="arrow">→</span>';
+const cta=(route,label,cls='primary')=>`<button class="btn ${cls}" data-go="${route}">${label} ${arrow}</button>`;
+const act=(id,label,cls='',extra='')=>`<button type="button" class="btn ${cls}" data-action="${id}" ${extra}>${label}</button>`;
+const tag=(label,cls='')=>`<span class="pill ${cls}">${label}</span>`;
+const head=(k,h,p)=>`<div class="pagehead"><div class="kicker">${k}</div><h1 tabindex="-1">${h}</h1><p class="lede">${p}</p></div>`;
+const seg=(name,labels,choice)=>`<div class="seg" role="group" aria-label="${esc(name)}">${labels.map(([key,text])=>`<button data-action="${name}-${key}" aria-pressed="${choice==key}">${text}</button>`).join('')}</div>`;
+const disclosure=(label,content,opened=false)=>`<details ${opened?'open':''}><summary>${label}</summary>${content}</details>`;
+const announce=msg=>{$('#live').textContent=msg};
+const actions={}, after={};
+function closeModal(){if(modal.open)modal.close()}
+function dialog(title,content,buttons=''){closeModal();$('#box').innerHTML=`<h2 id="boxTitle" tabindex="-1">${title}</h2>${content}<div class="line">${buttons}${act('close',buttons?'Cancel':'Close')}</div>`;modal.showModal();$('#boxTitle').focus()}
+actions.close=closeModal;
+const names={rehearsal:'Team rehearsal',lab:'Review a handoff',work:'Team effort',compare:'Compare handoffs',accounting:'Replay accounting'};
+let route='lab';
+function paint(focus='',note=''){
+ const scroll=window.scrollY;
+ app.innerHTML=pages[route]();
+ document.title=names[route]+' · ScopeBench';
+ document.querySelectorAll('header [data-go]').forEach(b=>{if((b.dataset.go===route||b.dataset.go==='work'&&route==='rehearsal')&&!b.classList.contains('brand'))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ if(after[route])after[route]();
+ const target=focus?app.querySelector(focus):null;
+ if(target){target.focus({preventScroll:true});window.scrollTo(0,scroll);let r=target.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)target.scrollIntoView({block:'center'})}
+ else {const h=app.querySelector('h1')||app;h.tabIndex=-1;h.focus({preventScroll:true});window.scrollTo(0,0)}
+ if(note)announce(note);
+}
+function go(next,remember=true){
+ if(next==='plan'||next==='practice'||next==='pilot'){commandDialog(next==='plan'?'plan':next==='practice'?'practice':'reference');return}
+
+ if(!Object.hasOwn(names,next))return;
+
+ closeModal();route=next;
+ if(remember&&location.hash!=='#'+next){try{history.pushState(null,'','#'+next)}catch{}}
+ paint();
+}
+$('.skip').addEventListener('click',e=>{e.preventDefault();app.focus();app.scrollIntoView({block:'start'})});
+window.addEventListener('popstate',()=>go(Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'lab',false));
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-action],button[data-go]');if(!b||b.disabled)return;if(b.dataset.go){go(b.dataset.go);return}const fn=actions[b.dataset.action];if(fn)fn(b)});
+function restore(a,msg){paint('[data-action="'+a+'"]',msg)}
+function download(name,txt,type){const url=URL.createObjectURL(new Blob([txt],{type})),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)}
+function commandDialog(which){const text=data.commands[which];dialog(which==='practice'?'Try a personal review':which==='plan'?'Prepare a real pilot':'Compare with an actual reference',`<p>${which==='practice'?'Run this in your terminal to open the guided review workspace in your browser. Personal practice stays separate from study evidence.':which==='plan'?'Open the local pilot planner. Supply actual people, observation permission and limits before collection.':'An actual pilot needs a separate observer and a report-bound reference. Use the planner and recording guide to prepare it.'}</p><pre><code>${esc(text)}</code></pre><p class="quiet">This page cannot start a server or read private recordings. First setup uses the existing launcher. No model API key is needed.</p>`)}
+actions['practice-command']=()=>commandDialog('practice');actions['plan-command']=()=>commandDialog('plan');
+actions.about=()=>dialog('What this demonstration can show',`<p>ScopeBench asks which handoff reaches a usable result with the least human work at the required quality.</p><p>The 23 check results were generated locally when this demonstration was created, using ScopeBench’s Python verifier on four prepared versions. No Python runs in this page.</p><p>The team timings, assessment choices and comparison numbers are illustrative. No model was called and no human study was performed. Reading solutions can affect pilot eligibility. Use unrelated training for participants.</p><p class="quiet">Current file and verifier fingerprints are available from the review. The separate accounting bundle remains replayable.</p><div class="line"><a href="example/manifest.json">Example manifest</a><a href="example/checks.json">Verifier records</a><a href="evidence/manifest.json">Accounting manifest</a></div>`);
+
+let trail=[0], recipe='ordinary';
+const version=()=>trail.at(-1), stats=n=>data.variants[n].pass.filter(Boolean).length;
+const titles=['Original change','Request ID required','Wait capped','Both fixes'];
+const recipes=[['ordinary','Summary'],['checklist','Checklist'],['evidence','Evidence links']];
+const info=n=>n===0?'Two defects affect four cases.':n===3?'All examples pass. A person still needs to assess this version.':n===1?'The request ID is fixed. Long waits remain.':'Both waits are capped. Unsafe retries remain.';
+const scenario=(n,bit,heading,description,result,fix)=>`<section class="incident"><div><h3>${heading}</h3><p>${n&bit?result:description}</p></div>${act('fix'+bit,n&bit?'✓ Applied · Undo':fix,n&bit?'chosen':'',`aria-label="${n&bit?'Undo fix for '+heading:fix}"`)}</section>`;
+function lab(){
+ const n=version(),v=data.variants[n],k=stats(n),ok=n===3;
+ return head('ScopeBench / Authored software example',ok?'The checks pass. Who did the work?':'Would you let this request run twice?',ok?'You protected repeat requests and capped long waits. Follow the work from the first review through sign-off, including every failed version.':'Imagine an AI agent added automatic retries. If a payment went through but the reply got lost, trying again could charge the customer twice. Fix the code and count the team’s work.')+
+ `<div class="split"><div class="stack">
+ <article class="card stack"><div class="line between"><h2>Partner API retries</h2>${tag('Offline example')}</div><div class="phoneview tabscores"><button class="link" data-action="checks">${k}/23 saved checks passed · Inspect</button></div>
+ ${scenario(n,1,'A payment could be repeated','After a 503 error, this code retries a POST without a stable ID that lets the service recognize a repeated request.','A POST now needs a nonblank request ID (an idempotency key). Without one, the client stops.','Require a request ID')}
+ <div class="rule">${scenario(n,2,'A worker could wait too long','The sixth retry waits 32 seconds. A server can ask for 120. The policy allows 30 seconds for either.','The sixth retry and the 120-second request both stop at the 30-second limit.','Cap both waits')}</div>
+ <div class="rule line between"><button class="link" data-action="src">Inspect code &amp; changes</button><button class="link" data-action="packet">Compare handoff formats</button></div>
+ </article>
+ </div>
+ <div class="card stack dark">
+ <div class="line between"><span class="smallcap">Saved Python checks</span>${tag(titles[n],ok?'ok':'')}</div>
+ <div class="metrics"><div class="heroNumber">${k}<small> / 23</small></div><b>passed</b></div>
+ <div class="ticks" aria-hidden="true">${v.pass.map(p=>`<i class="${p?'':'fail'}"></i>`).join('')}</div>
+ <div><h3>${info(n)}</h3><p class="quiet">${ok?'Independent acceptance is still open.':'Striped marks show failed examples.'} ${trail.length} ${trail.length===1?'version':'versions'} in this rehearsal.</p></div>
+ <div class="rule stack compact">${ok?cta('work','Trace the team’s work'):act('checks','Inspect '+(23-k)+' failed examples '+arrow,'primary')}
+ <button class="link" style="color:#e2f5e8;justify-self:start" data-${ok?'action="checks">Inspect all 23 examples':'go="work">Trace the work so far'}</button></div></div></div>
+ <div style="margin-top:20px" class="card stack compact"><div class="line between"><h2>What changed?</h2>${tag('One assignment')}</div>
+ <ol class="outcomes">${[...trail].reverse().map((i,j)=>`<li><span class="knum">${trail.length-j}</span><div class="grow"><b>${titles[i]}</b>${j===0?' · current':''}<div class="quiet">${info(i)}</div></div><span class="num">${stats(i)} / 23</span></li>`).join('')}</ol>
+ <p class="quiet">This preview uses four prepared files checked with ScopeBench’s Python verifier. It never executes Python in the browser. Choices stay in this tab until reload. No real request or payment is made.</p>
+ ${disclosure('Check source and file fingerprints',`<p class="quiet">Frozen public repair task <code>${data.pack}</code>. Python ${data.python}. The two partial fixes were prepared for this demonstration. The two-fix file matches the supplied clean version byte for byte.</p><pre>Current file  ${v.hash}\nGrader        ${data.graderHash}\nVerifier      ${data.verifierHash}</pre>${act('receipt','Download check record') }`)}
+ </div><div class="line between" style="margin-top:20px"><p class="quiet">Returning to the simpler six-check exercise?</p>${act('practice-command','Try a review yourself')}</div>`
+}
+[1,2].forEach(b=>actions['fix'+b]=()=>{trail.push(version()^b);assessment='waiting';restore('fix'+b,stats(version())+' of 23 passed. '+info(version()))});
+actions.src=()=>{const v=data.variants[version()];dialog('Inspect the change',`<p>${titles[version()]} · ${stats(version())} of 23 checks pass.</p><h3>Request key</h3><pre>${esc(v.src.slice(v.src.indexOf('safe ='),v.src.indexOf('    if not safe:')).trimEnd())}</pre><h3>Wait time</h3><pre>${esc(v.src.slice(v.src.indexOf('delay =')).trimEnd())}</pre>${disclosure('Original file',`<pre>${esc(data.variants[0].src)}</pre>`)}${disclosure('Full current file',`<pre>${esc(v.src)}</pre>`)}`)};
+actions.receipt=()=>download('scopebench-example-checks.json',JSON.stringify({kind:'offline_demo',study_hash:data.pack,python:data.python,verifier_sha256:data.verifierHash,grader_sha256:data.graderHash,case_id:data.case.case_id,variants:data.variants.map(v=>({source:v.src,sha256:v.hash,checks:data.grader.map((c,i)=>({check_id:c.check_id,passed:v.pass[i]}))})),visible_sequence:trail.map(v=>data.variants[v].hash),human_assessment:null},null,2),'application/json');
+const handoffText=()=>`<p class="indent">${esc(data.case.handoffs[recipe])}</p>${recipe==='evidence'?'<p class="quiet">The facts below refer to the original file and task description.</p>':''}${disclosure('Read the requirements',`<p style="white-space:pre-line">${esc(data.case.task)}</p>`)}${disclosure('Original code, lines 1–27',`<pre>${esc(data.variants[0].src.trimEnd().split('\n').map((s,i)=>String(i+1).padStart(2)+'  '+s).join('\n'))}</pre>`)}`;
+actions.packet=()=>dialog('Same code, different handoffs',`<p>This is an evaluator’s preview. A study participant would see one format per patch. All three have the same facts, tools and access to a policy owner.</p>${seg('packet',recipes,recipe)}<div class="stack" id="packet">${handoffText()}</div>`);
+recipes.forEach(([key])=>actions['packet-'+key]=()=>{recipe=key;$('#packet').innerHTML=handoffText();modal.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.action==='packet-'+key)));announce('Showing '+key+' handoff')});
+const whyFail={2:'Attempt 6 waits 32 s instead of 30 s.',3:'The server asks for 120 s. The wait should stop at 30 s.',7:'POST retries without a request key.',8:'POST retries even with a blank key.'};
+actions.checks=()=>{const v=data.variants[version()];const lines=(p)=>data.grader.map((c,i)=>p!==v.pass[i]?'':`<li><div class="grow"><b>${c.check_id}</b> · ${p?'Passed':'Failed'}<br><code>${esc(JSON.stringify(c.args))}</code><div class="quiet">${p?'Expected '+esc(c.raises||JSON.stringify(c.expected)):whyFail[i]}</div></div></li>`).join('');dialog(stats(version())+' of 23 checks passed',`<p class="quiet">Inputs in order are status, method, attempt, optional wait and optional request key. These results belong to the selected file.</p>${version()===3?'':`<ul class="outcomes">${lines(false)}</ul>`}${disclosure('Passing cases ('+stats(version())+')',`<ul class="outcomes">${lines(true)}</ul>`,version()===3)}`)};
+
+
+
+let gap=true,assessment='waiting',lens='all';
+const fmt=x=>x==null?'Unknown':x>=60?Math.floor(x/60)+'m '+String(x%60).padStart(2,'0')+'s':x+'s';
+const sum=arr=>arr.reduce((s,v)=>s+v,0);
+function workCells(){
+ let k=trail.length-1;
+ return [['Author','Prepare the handoff',40,'Preparation is counted even when it happens before the reviewer starts.'],['Reviewer','Review the change',90,'Inspect the candidate and check the written requirements.'],...(k?[['Reviewer','Repair',k*35,k+(k===1?' edit':' edits')+' × 35 illustrative seconds. Earlier fixes still count.'],['Reviewer','Recheck',k*15,k+(k===1?' recheck':' rechecks')+' × 15 illustrative seconds.']]:[]),['Maintainer','Verify the change',gap?null:30,'Ordinary sign-off belongs in team effort. A separate blind audit does not.']];}
+function work(){
+ const cells=workCells(),total=sum(cells.map(c=>c[2]||0)),passed=version()===3,decision=passed&&assessment==='accept'?'Would qualify':passed&&assessment==='reject'?'Rejected in example':passed?'Awaiting assessment':'Needs repair';
+ const status=!passed?'Check failures must be addressed before this version could qualify.':assessment==='waiting'?'A separate assessor would need to examine this exact submission and declare independence.':assessment==='accept'?'Assuming ordinary sign-off, resolved status, independent acceptance and no material error, this example would count as usable.':'Even with 23 passing examples, a material issue in the assessment prevents a verified completion.';
+ return head('02 / Team effort     ·     Invented times','How much work did this change take?',`One assignment with ${trail.length} ${trail.length===1?'version':'versions'}. Preparation, review, repairs and ordinary verification all count. This rehearsal uses example times, never your browsing time.`)+
+ `<div class="split"><div class="card stack"><div class="line between"><h2>Work by person</h2>${tag('Illustration')}</div>
+ <ul class="outcomes">${cells.map(c=>`<li><div class="grow"><b>${c[1]}</b><span class="quiet"> · ${c[0]}</span><p class="quiet">${c[3]}</p></div><strong class="num ${c[2]==null?'error':''}">${fmt(c[2])}</strong></li>`).join('')}</ul>
+ <div class="${gap?'warn':'notice'} stack compact"><b>${gap?'The maintainer’s time is missing.':'All planned stages have an example time.'}</b><p>${gap?'If the maintainer worked, the total could be higher. See how a 30-second sign-off would change it.':'This is a hypothetical complete version of the same example. A real missing interval would need supporting evidence.'}</p><div>${act('gap',gap?'Show a 30-second sign-off':'Show missing sign-off')}</div></div>
+ ${disclosure('What about waiting and study work?',`<p>Two people working for the same minute contribute two person-minutes. Waiting for an answer can delay delivery without using anyone’s active time.</p><p>In this example, a separate 45-second measurement overhead would stay outside the operational total. The repair task supplies the cap, so no policy owner needs to answer.</p>`)}
+ </div><div class="stack"><div class="card dark stack"><div class="smallcap">${gap?'Team effort · lower bound':'Illustrative team effort'}</div><div class="heroNumber">${gap?'<small>≥ </small>':''}${fmt(total)}</div><p class="quiet">${gap?'Total unknown · 1 stage missing.':'All shown work included.'} Time is counted across every version of this assignment.</p><div class="rule stack compact"><h3>${decision}</h3><p class="quiet">${status}</p></div>${passed?act('audit','Inspect assessment criteria','primary'):cta('lab','Return to the defects')}</div>
+ <div class="card stack compact"><h3>Who answered the question?</h3><p class="quiet">Try a second example where the policy is missing. Follow the reviewer, owner and assessor through one assignment.</p>${cta('rehearsal','Rehearse a team review')}</div>
+ <div class="card stack compact"><h3>Can you trust this timer?</h3><p class="quiet">Compare the recorded intervals with a separate reference. A missed person can change the decision.</p>${cta('pilot','Test the recorder','')}</div></div></div>
+ <article class="card stack" style="margin-top:20px"><h2>Count the unfinished work too</h2><p>The separate three-assignment example demonstrates why totals stay unknown when a session is missing. Its events and accounting can be replayed.</p>${cta('accounting','Inspect the saved accounting','')}</article>`
+}
+actions.gap=()=>{gap=!gap;restore('gap',gap?'Verification time missing. Total unknown.':'Includes 30 seconds of example sign-off.')};
+actions.audit=()=>dialog('What would a human check?',`<p>A separate assessor would inspect the exact captured file. A passing example alone cannot establish that the policy is fully implemented.</p><ol>${data.case.acceptance_criteria.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${disclosure('Read the selected file',`<pre>${esc(data.variants[version()].src)}</pre>`)}<p class="quiet">Explore a hypothetical outcome. These choices do not create an assessment or identify an assessor.</p><div class="stack">${act('audit-accept','Show independent acceptance')+act('audit-reject','Show a material issue')+act('audit-waiting','Leave assessment open')}</div>`);
+['accept','reject','waiting'].forEach(v=>actions['audit-'+v]=()=>{assessment=v;closeModal();restore('audit','Assessment scenario updated')});
+
+
+let demo={step:0,log:[],captures:[],limited:false,uncertain:false};
+const runsteps=[
+ ['Facilitator','Prepare a team rehearsal','This separate case has one missing policy decision. The examples below use invented durations. No real session starts and no one is contacted.','Prepare the handoff','Author · preparation',40],
+ ['Reviewer','Start the review','The author finished preparing the change. The reviewer now starts work and opens the task. In collection, only the assigned reviewer should see it.','Start and reveal example','Reviewer · review',90],
+ ['Reviewer','Which fact is missing?','The retry function doubles the wait on each attempt. The policy owner chose a limit, but the handoff does not give it.','Ask for the maximum','Reviewer · ask',12],
+ ['Policy owner','What is the maximum retry delay?','The reviewer has paused while waiting. The owner checks the permitted policy facts. Time spent answering counts separately.','Reveal the supplied answer','Owner · answer',25],
+ ['Reviewer','Apply the policy to both waits','The same maximum applies when a server supplies a delay and when the function calculates it. Preview a saved edit or check the original first.','Preview the saved repair','Reviewer · repair',35],
+ ['Reviewer','Capture this version?','The preview below represents the saved file. A capture creates a separate copy. Later edits cannot change its check results.','Capture version','',0],
+ ['Maintainer','Check the captured file','In the real workflow, a trusted operator must explicitly authorize Python execution. Here you will see the saved output for this version.','Inspect saved checks','Maintainer · verification',30],
+ ['Reviewer','Two cases need a repair','The unchanged version waited 32 and 120 seconds. Under this rehearsal’s ordinary repair rule, the reviewer can apply the cap and resubmit.','Preview the saved repair','Reviewer · repair',35],
+ ['Assessor','Who decides if this is usable?','The examples passed. The ordinary verifier has signed off in this scenario. An independent assessor would judge the exact captured version separately, without advising the reviewer.','Show an accepted example','Study only · audit',45],
+ ['Facilitator','Close the assignment','Before reporting, account for work by every planned person. A missing interval can leave effort unknown even when the result qualifies.','View the example receipt','',0],
+ ['Facilitator','One assignment, all the work','Inspect who worked, which version was assessed and what remains uncertain. This receipt is illustrative and cannot become a study record.','','',0]
+];
+function recordStep(step,label,seconds){
+ if(label)demo.log.push([label,seconds]);
+ demo.step=step;paint();
+}
+function sampleCapture(){
+ const v=demo.captures.at(-1),selected=demo.limited?3:1;
+ return `<div class="inset stack compact"><h3>${demo.step===5?'Saved file preview':'Version '+demo.captures.length+' · captured file'}</h3>
+ <pre>${esc(data.variants[selected].src.trimEnd().split('\n').slice(-2).join('\n'))}</pre>
+ ${disclosure('Inspect full file and digest',`<pre>${esc(data.variants[selected].src)}</pre><p class="mono">${data.variants[selected].hash}</p>`)}
+ ${demo.step!==5&&v?.checked?tag(stats(v.id)+' / 23 passed',v.id===3?'ok':'issue'):''}</div>`
+}
+function rehearsal(){
+ const i=demo.step,[actor,title,lead,action]=runsteps[i],end=i===10;
+ const work=demo.log.filter(([s])=>!s.startsWith('Study')).map(([s,t])=>[s,demo.noOwner&&s==='Owner · answer'?null:t]),timed=sum(work.map(r=>r[1]??0)),study=sum(demo.log.filter(([s])=>s.startsWith('Study')).map(r=>r[1]));
+ const ownerSeen=work.some(([s])=>s==='Owner · answer');
+ const count=demo.captures.length;
+ const detail=i===0?`<div class="inset"><b>Owner clarification · ordinary summary</b><p>Four operational roles and one separate assessor. Work happens on one shared console. Each person’s time stays distinct.</p></div>`:i===2?`<p class="indent">${esc(data.policy.handoff)}</p>`:i===3?'<p class="inset">Question from the reviewer · How long can either wait last?</p>':i===4?`<p class="notice">${esc(data.policy.answer)}</p>`:[5,6,7,8].includes(i)?sampleCapture():'';
+ const result=demo.outcome||'Awaiting independent assessment';
+ return head('Facilitator rehearsal · Fictional work',title,lead)+`<div class="split"><div class="card stack"><div class="line between">${tag(actor)}${tag('One assignment · '+count+' captured')}</div>
+ ${detail}
+ ${i===8?disclosure('Inspect the four assessment criteria',`<ol>${data.case.acceptance_criteria.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`):''}
+ ${i>=9?`<div class="inset stack compact"><b>${result}</b>${demo.captures.map((v,j)=>`<div>Version ${j+1} · ${v.checked?stats(v.id)+' of 23 passed':'Unchecked'}${j===count-1?' · latest':''}</div>`).join('')}${demo.uncertain?'<div class="warn">Extra work may be missing. The total is unknown.</div>':''}</div>`:''}
+ ${demo.noOwner?`<div class="warn stack compact"><strong>The policy owner’s time is missing.</strong><p>The observer reports a reply outside the console. There is no answering interval. The team total is unknown.</p>${act('ownerGap','Review owner’s work')}</div>`:''}
+ ${i===9?`<div class="line">${ownerSeen?act('ownerSwitch',demo.noOwner?'Return to timed answer':'Try an unrecorded owner reply'):''}${act('missing-stage',demo.uncertain?'Remove interruption':'Include an unrecorded interruption')}</div>`:''}
+ ${end?`<p class="notice">${demo.outcome?.includes('Unresolved')?'The assignment stays in the denominator, even without a verified completion.':demo.outcome?.includes('Accepted')?'This hypothetical acceptance belongs only to version '+count+'. A blind assessment is separate from the ordinary workflow.':'The outcome remains unverified. Earlier work still counts.'}</p><div class="line">${cta('pilot','Explore reference scenarios')}${act('again','Rehearse again')}</div>`:
+ `<div class="line">${act('advance',action+' '+arrow,'primary')}${i===4?act('unchanged','Preview unchanged file'):''}${i===8?act('auditOpen','Leave acceptance open'):''}</div>`}
+ ${[3,7].includes(i)?'<button class="link" data-action="unresolvedRun">Leave this assignment unresolved</button>':''}
+ <p class="quiet">This walkthrough stays in this tab. Changing sections preserves your place until reload. No Python executes, no evidence is written, and no identities are verified.</p></div>
+ <div class="card stack"><div class="smallcap">Example work so far</div><div class="big">${demo.uncertain||demo.noOwner?'At least ':''}${fmt(timed)}</div>
+ <ul class="outcomes">${work.map(([s,t])=>`<li><div class="grow">${s}</div><b>${fmt(t)}</b></li>`).join('')||'<li>Preparation has yet to start.</li>'}</ul>
+ <p class="quiet">${study?'Extra audit time · '+fmt(study)+' excluded.':'Study-only assessment is counted separately.'} Waiting is separate from active effort.</p>
+ ${cta('work','Return to team effort','')}</div></div>`
+}
+actions.advance=()=>{
+ const i=demo.step,entry=runsteps[i];
+ if(i===4||i===7)demo.limited=true;
+ if(i===5)demo.captures.push({id:demo.limited?3:1,checked:false});
+ if(i===6)demo.captures.at(-1).checked=true;
+ if(i===8)demo.outcome='Accepted in this scenario · independent assessor';
+ const next=i===6&&demo.limited?8:(i===7?5:i+1);
+ if(i<10)recordStep(next,entry[4],entry[5]);
+};
+actions.unchanged=()=>recordStep(5);
+actions.unresolvedRun=()=>dialog('Keep an unresolved result?',`<p>${demo.step===3?'The maximum is still unknown.':'The most recent version failed two checks.'} The simulated work stays in the example.</p>`,act('keepOpen','Keep unresolved','primary'));
+actions.keepOpen=()=>{closeModal();demo.outcome=demo.step===3?'Unresolved · no owner reply':'Unresolved · checks failed';recordStep(9)};
+actions.auditOpen=()=>recordStep(9);
+actions['missing-stage']=()=>{demo.uncertain=!demo.uncertain;restore('missing-stage',demo.uncertain?'Unknown interval. Effort is a lower bound.':'All example stages accounted for.')};
+actions.again=()=>{demo={step:0,log:[],captures:[],limited:false,uncertain:false};paint()};
+
+
+actions.ownerSwitch=()=>{demo.noOwner=!demo.noOwner;restore('ownerSwitch',demo.noOwner?'The owner replied off console. Total unknown.':'The example answer is timed.')};
+actions.ownerGap=()=>dialog('Policy owner · Answer',`<p><b>The owner responded outside the console.</b> The observer saw 25 seconds of answering, but there is no recorded interval. This is one omission. The reference stays separate from team time.</p><div class="inset"><b>Recorded</b><p class="quiet">Unavailable without a closed interval.</p></div><div class="inset"><b>Did not apply</b><p class="quiet">The observer saw the owner answering.</p></div><div class="warn">Keep the time unknown and investigate why the stage was missed. The assessed version stays unchanged.</div>`,act('retainUnknown','Keep time unknown','primary'));
+actions.retainUnknown=()=>{closeModal();announce('Owner time remains unknown. No time has been added.')};
+
+
+let view='all',condition='known',cost=6;
+const colors=['#327966','#354674','#ac621b','#8864a8','#687773'],stages=['Prepare','Review','Ask & answer','Repair & recheck','Sign off'];
+function comparison(){
+ const groups=[['Summary',[1,8,1,1,1]],['Checklist',[2,5,1,1,1]],['Evidence links',[condition==='missing'?null:cost,4,1,1,1]]];
+ const delta=cost-3, msg=condition==='missing'?'An unknown cost changes the answer':condition==='quality'?'The quality requirement comes first':view==='review'?'Evidence links look fastest to review':delta===0?'Two handoffs tie on team time':delta>0?'The checklist uses less team time':'Evidence links use less team time';
+ const reading=condition==='missing'?'The evidence-linked handoff needs at least 7 person-minutes. Its preparation time is unknown. A total or reliable ordering would be misleading.':condition==='quality'?'The evidence-linked example has a material error. Under this hypothetical zero-error rule, even a faster result cannot qualify.':view==='review'?'The reviewer spends one minute less than with the checklist. Switch to everyone’s time to include the person who prepared the links.':delta===0?'One minute less reviewing offsets one extra minute preparing the links. Both examples total 10 person-minutes.':delta>0?`A reviewer saves one minute with evidence links compared with the checklist. The author spends ${cost-2} extra minutes preparing them. The team spends ${delta} minute${delta===1?'':'s'} more.`:`Preparing the links takes ${cost} minute${cost===1?'':'s'}. In this example, the team spends ${-delta} minute${delta===-1?'':'s'} less than with the checklist.`;
+ const cols=view==='all'?[0,1,2,3,4]:[1];
+ return `<div class="card stack"><h2>${msg}</h2><p>${reading}</p><div>${seg('view',[['review','Review only'],['all','Everyone’s time']],view)}</div>
+ ${groups.map(([label,arr],j)=>{const total=sum(cols.map(i=>arr[i]||0)),uncertain=cols.some(i=>arr[i]===null);return `<div class="stack compact"><div class="line between"><b>${label}</b><b>${uncertain?'≥ ':''}${total} min</b></div><div style="background:#eff2ed;border-radius:6px" aria-hidden="true"><div class="chart" style="width:${total*100/17}%">${cols.filter(i=>arr[i]).map(i=>`<span style="--n:${arr[i]};--c:${colors[i]}"></span>`).join('')}</div></div><p class="quiet">${cols.map(i=>stages[i]+' '+(arr[i]??'unknown')).join(' · ')}</p><p class="quiet" style="margin-top:0">${j===2&&condition==='quality'?'0/1 verified · 1 material error':'1/1 verified · 0 material errors'}${j===2&&condition==='missing'?' · preparation missing':''}</p></div>`}).join('')}
+ <div class="legend rule">${cols.map(i=>`<span><i style="--c:${colors[i]}"></i>${stages[i]}</span>`).join('')}</div></div>`;
+}
+function compare(){
+ return head('04 / Future decision     ·     Hypothetical numbers','Which handoff is worth adopting?','One invented assignment per format, using the same task and quality requirement. Explore how the answer changes when you count everyone’s time.')+
+ `<div class="split"><div id="chart">${comparison()}</div><div class="stack"><div class="card stack"><h2>Change the assumptions</h2>
+ <div class="field"><label for="scenario">Evidence-linked handoff</label><select id="scenario">${[['known','All outcomes verified'],['missing','Preparation time missing'],['quality','One material error']].map(([v,t])=>`<option value="${v}" ${condition===v?'selected':''}>${t}</option>`).join('')}</select></div>
+ ${condition==='missing'?'<p class="warn">Missing time cannot be treated as zero.</p>':`<div class="field"><label for="cost">Time to prepare evidence links</label><div class="line between"><span class="quiet">0 min</span><strong id="costOut">${cost} min</strong><span class="quiet">10 min</span></div><input id="cost" type="range" min="0" max="10" value="${cost}" aria-valuetext="${cost} minutes"><p class="quiet">Try 3 minutes to see where the checklist and evidence links break even on team time.</p></div>`}
+ </div><div class="card dark stack"><div class="smallcap">Decision today</div><h2>No adoption recommendation</h2><p class="quiet">These figures demonstrate accounting. A team needs an accepted measurement pilot, unseen tasks, quality and completion limits, and a frozen method for estimating uncertainty.</p>${cta('plan','Plan the measurement pilot')}</div></div></div>
+ <div style="margin-top:20px" class="card stack compact"><h2>What would count as evidence?</h2>
+ <p>Include failed preparation, repairs, unresolved work and missing sessions. Count shared preparation once under the agreed allocation rule. Hold the underlying patch and access to facts constant.</p>
+ ${disclosure('What the result should say',`<p>Report every assignment, verified completions, material errors, assessment coverage, known minimum effort and missingness by handoff. Show uncertainty against the predeclared useful difference and quality limits.</p><p>Publish a tie, a loss or an inconclusive result if that is what the evidence supports. Preserve snapshots and disclose what an outside reader could reproduce.</p>`)}
+ </div>`
+}
+after.compare=()=>{$('#scenario').onchange=e=>{condition=e.target.value;paint('#scenario','Scenario changed. '+$('#scenario').selectedOptions[0].text)};if($('#cost')){$('#cost').oninput=e=>{cost=Number(e.target.value);$('#costOut').textContent=cost+' min';e.target.setAttribute('aria-valuetext',cost+' minutes');$('#chart').innerHTML=comparison()};$('#cost').onchange=()=>announce($('#chart h2').textContent)}};
+['review','all'].forEach(v=>actions['view-'+v]=()=>{view=v;restore('view-'+v,'Accounting view updated. '+(v==='all'?'Everyone’s time':'Review only'))});
+
+
+function accounting(){return data.accounting}
+const pages={lab,work,rehearsal,compare,accounting};
+go(Object.hasOwn(names,location.hash.slice(1))?location.hash.slice(1):'lab',false);
+
+</script>
+</body></html>

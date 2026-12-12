@@ -509,7 +509,19 @@ def _receipt(
         "This personal exercise leaves independent acceptance and all-team effort unmeasured.\n"
         f"Personal receipt: {target}"
     )
+    if checks and checks["checks"] and all(item["passed"] for item in checks["checks"]):
+        print(
+            "At retry 6, the original code waited 32 seconds. "
+            f"Your captured setting waits {min(32, maximum) if maximum is not None else 32} seconds."
+        )
+        if context["details"]["policy_lookup"] is None:
+            print("The examples passed. The policy has not been looked up in this exercise.")
     print(f"Resume this exercise: {_resume_command(run)}")
+    print(
+        "You are back in Terminal after this exercise. To plan actual team measurement, "
+        "run ./start plan. Use unrelated training for pilot participants; "
+        "personal receipts do not become study records."
+    )
     return target
 
 
@@ -734,6 +746,17 @@ class PracticeSession:
             if item["monotonic_start"] is not None
         )
         seconds = sum(by_stage.values())
+        last_attempt = attempts[-1] if attempts else None
+        wait_example = None
+        if last_attempt and not last_attempt["choice_summary"].startswith("Custom"):
+            captured_maximum = last_attempt["selected_maximum"]
+            wait_example = {
+                "attempt": 6,
+                "original_seconds": 32,
+                "captured_seconds": min(32, captured_maximum)
+                if captured_maximum is not None
+                else 32,
+            }
         return {
             "revision": self.number,
             "practice_id": self.context["practice_id"],
@@ -742,6 +765,7 @@ class PracticeSession:
             "status": recorded["status"],
             "policy_maximum": _policy_maximum(details),
             "policy_fact": details["policy_lookup"],
+            "captured_wait_example": wait_example,
             "selected_maximum": details["selected_cap_seconds"],
             "source": (self.work / "workspace/solution.py").read_text(encoding="utf-8"),
             "original_source": self.packet["source"],

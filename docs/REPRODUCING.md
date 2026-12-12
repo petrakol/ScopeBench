@@ -10,7 +10,7 @@ your `.venv`, shell profile and existing evidence alone.
 
 Each `./start demo` (also `./start`) creates a fresh directory under
 `.scopebench-runs/demo/` and verifies
-its saved accounting with an offline replay, and opens `index.html`. The terminal
+its saved accounting with an offline replay, and opens the interactive retry example in `index.html`. The original accounting view remains available within it. The terminal
 prints the exact paths. That HTML is a reading aid outside the evidence bundle;
 `evidence/report.md`, `evidence/report.json` and `evidence/manifest.json` hold the
 actual report and its reproduction bindings. The example contains one fixture
@@ -43,6 +43,35 @@ A user ran the original quickstart on an Apple silicon Mac and opened its report
 The full recording journey and these new modes still need native macOS acceptance. Choose an accepted environment for pilot
 collection, or validate the needed platform first. Verification is manual-only;
 no GitHub Actions run.
+
+## Plan, verify and reconcile in the browser
+
+Use `./start plan` to open a private worksheet. It starts with blank actual people,
+permission references and limits. Save your draft before leaving. Resume with
+`./start plan --resume PATH_TO_PLANNER`. Review and confirm the operational scope,
+then export the validated plan. Use its generated command for the chosen v2 task
+and condition. The export path is private, versioned and preserved on later edits.
+Saving a draft or export starts no recording.
+
+After recording, `./start finish PATH_TO_RECORDING` opens guided browser prompts
+for trusted code execution and actual operational verification. Choose the
+separate assessor flow when the captured version is ready for independent
+judgment. `./start assess PATH_TO_RECORDING` opens that flow directly. Keep the
+terminal open while using either page. The terminal interface remains available
+with `--terminal`; direct `handoff finish` retains terminal compatibility unless
+`--browser` is supplied.
+
+For an observed saved report, `./start reference PATH_TO_REPORT` opens the
+observer worksheet. Record the actual observer, permitted method and permission
+reference. Unknown seconds remain blank. Include anyone missed by the recorder.
+Save a draft or lock the reviewed observations. Locking binds the exact report
+manifest and the original sealed plan thresholds, then opens the diagnostic.
+Recorder totals remain undisclosed in the worksheet before lock. Preserve the
+observer's independent original notes. A known threshold violation requires repair
+even when another cell is unknown.
+
+The full route, implemented boundaries and human dependencies are mapped in
+[UX_DELIVERY.md](UX_DELIVERY.md).
 
 ## Try a personal review
 

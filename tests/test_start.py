@@ -270,7 +270,11 @@ def test_repeat_run_reuses_local_tool_and_regular_commands_are_passed_through(ch
                 "ordinary",
             ],
         ),
+        ("plan", "plan", ["--out", "private plans", "--resume", "saved plan", "--no-open"]),
+        ("reference", "reference", ["saved report", "--out", "observer", "--no-open"]),
         ("finish", "finish", ["saved recording"]),
+        ("finish", "finish", ["saved recording", "--no-open"]),
+        ("finish", "finish", ["saved recording", "--terminal"]),
         ("assess", "guided-assess", ["saved recording"]),
         (
             "summary",
@@ -291,7 +295,9 @@ def test_named_modes_forward_options_to_their_own_entrypoint(checkout, mode, com
     result = checkout.run(mode, *options)
     assert result.returncode == 0, result.stderr
     forwarded = options
-    if mode == "practice" and not ({"--browser", "--terminal"} & set(options)):
+    if mode in {"practice", "finish", "assess"} and not (
+        {"--browser", "--terminal"} & set(options)
+    ):
         forwarded = ["--browser", *options]
     expected = ["scopebench", "handoff", command, *forwarded]
     assert checkout.commands()[-1]["args"][-len(expected) :] == expected
@@ -423,7 +429,7 @@ def test_mode_help_is_available_before_setup(checkout, args):
         ("demo", "--resume", "old run"),
         ("finish",),
         ("assess", "first", "second"),
-        ("finish", "saved run", "--no-open"),
+        ("finish", "saved run", "--terminal", "--no-open"),
         ("summary", "saved report", "--plan", "plan.json"),
     ],
 )

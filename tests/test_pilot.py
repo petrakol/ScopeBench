@@ -267,3 +267,157 @@ def test_bound_unknown_tolerance_cannot_establish_passing_pilot(tmp_path):
     assert value["tolerances_bound_to_collection_plan"] is True
     assert value["status"] == "inconclusive"
     assert value["comparison"]["timing"] == "unknown"
+
+
+def test_observer_workspace_hides_recorder_times_and_locks_exact_reference(tmp_path):
+    from scopebench.handoffs.reference import ReferenceWorkspace
+
+    report, supplied = pilot_report(tmp_path)
+    before = {p.relative_to(report): p.read_bytes() for p in report.rglob("*") if p.is_file()}
+    workspace = ReferenceWorkspace(report, tmp_path / "worksheets")
+    initial = workspace.state()
+    assert initial["revision"] == 0 and not initial["locked"]
+    assert initial["reference"]["observer_id"] == ""
+    assert initial["reference"]["observations"][0]["reference_seconds"] is None
+    assert "recorded_seconds" not in json.dumps(initial)
+    assert initial["reference"]["predeclared_tolerances"] == LIMITS
+    supplied["observations"].append(
+        supplied["observations"][0]
+        | {
+            "actor_id": "not-recorded",
+            "activity": "response",
+            "reference_seconds": 20,
+            "recording_burden_seconds": None,
+            "omitted_work_reason": "test omitted response",
+        }
+    )
+    saved = workspace.update("save", 0, supplied)
+    assert saved["revision"] == 1
+    assert workspace.update("save", 0, supplied) == saved
+    reopened = ReferenceWorkspace(report, tmp_path / "unused", workspace.directory)
+    assert reopened.state() == saved
+    with pytest.raises(ValueError, match="changed"):
+        workspace.update("save", 0, supplied | {"observer_id": "another"})
+    locked = reopened.update("lock", 1, supplied)
+    assert locked["locked"] and locked["result_url"] == "/result"
+    result = workspace.directory / "result"
+    diagnostic = json.loads((result / "diagnostic.json").read_text())
+    assert diagnostic["status"] == "repair_required"
+    assert diagnostic["observed_omitted_actor_stages"] == 1
+    assert "The recorder needs repair." in (result / "diagnostic.html").read_text()
+    assert "not-recorded" in (result / "diagnostic.html").read_text()
+    assert reopened.update("lock", 1, supplied) == locked
+    with pytest.raises(ValueError, match="locked"):
+        reopened.update("save", 2, supplied)
+    assert before == {
+        p.relative_to(report): p.read_bytes() for p in report.rglob("*") if p.is_file()
+    }
+
+
+def test_observer_workspace_refuses_changed_thresholds_manifest_and_ambiguous_draft(tmp_path):
+    from scopebench.handoffs.reference import ReferenceWorkspace
+
+    report, supplied = pilot_report(tmp_path)
+    workspace = ReferenceWorkspace(report, tmp_path / "worksheets")
+    before = (workspace.directory / "draft.json").read_bytes()
+    for value in [
+        supplied | {"source_report_manifest_sha256": "0" * 64},
+        supplied | {"predeclared_tolerances": LIMITS | {"max_missing_actor_stages": 1}},
+        supplied | {"observations": []},
+        supplied | {"observations": [supplied["observations"][0] | {"reference_seconds": True}]},
+    ]:
+        with pytest.raises(ValueError):
+            workspace.update("lock", 0, value)
+        assert (workspace.directory / "draft.json").read_bytes() == before
+    path = workspace.directory / "draft.json"
+    path.write_text('{"schema_version":"x","schema_version":"y"}')
+    with pytest.raises(ValueError, match="duplicate"):
+        ReferenceWorkspace(report, tmp_path / "unused", workspace.directory)
+
+
+def test_observer_lock_can_recover_diagnostic_failure_without_revising_reference(
+    tmp_path, monkeypatch
+):
+    from scopebench.handoffs import reference as module
+
+    report, supplied = pilot_report(tmp_path)
+    workspace = module.ReferenceWorkspace(report, tmp_path / "worksheets")
+    original = module.diagnose_pilot
+    monkeypatch.setattr(
+        module, "diagnose_pilot", lambda *args: (_ for _ in ()).throw(OSError("interrupted"))
+    )
+    with pytest.raises(OSError, match="interrupted"):
+        workspace.update("lock", 0, supplied)
+    locked_bytes = (workspace.directory / "draft.json").read_bytes()
+    assert workspace.state()["locked"] and workspace.state()["result_url"] is None
+    monkeypatch.setattr(module, "diagnose_pilot", original)
+    assert workspace.update("lock", 0, supplied)["result_url"] == "/result"
+    assert (workspace.directory / "draft.json").read_bytes() == locked_bytes
+
+
+def test_observer_worksheet_http_refuses_cross_origin_tokens_ambiguous_and_large_requests(tmp_path):
+    import http.client
+    import socket
+    import threading
+
+    import uvicorn
+    from scopebench.handoffs.reference import ReferenceWorkspace, create_app
+
+    report, supplied = pilot_report(tmp_path)
+    workspace = ReferenceWorkspace(report, tmp_path / "worksheets")
+    app = create_app(workspace)
+    ready = threading.Event()
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            ready.set()
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        server = Server(
+            uvicorn.Config(app, access_log=False, log_level="error", timeout_graceful_shutdown=1)
+        )
+        thread = threading.Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
+        thread.start()
+
+        def request(method, path, body=None, headers=None):
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                connection.request(method, path, body, headers or {})
+                response = connection.getresponse()
+                return response.status, response.read().decode()
+            finally:
+                connection.close()
+
+        try:
+            assert ready.wait(3) and server.started
+            assert request("GET", "/", headers={"Host": "evil.example"})[0] == 403
+            assert request("GET", "/", headers={"Host": "["})[0] == 403
+            assert request("GET", "/result")[0] == 409
+            payload = json.dumps({"action": "lock", "revision": 0, "reference": supplied})
+            assert request("POST", "/api/action", payload)[0] == 403
+            headers = {"X-ScopeBench-Token": app.state.token, "Origin": f"http://127.0.0.1:{port}"}
+            assert (
+                request(
+                    "POST", "/api/action", payload, headers | {"Origin": "https://evil.example"}
+                )[0]
+                == 403
+            )
+            assert (
+                request("POST", "/api/action", '{"action":"save","action":"lock"}', headers)[0]
+                == 409
+            )
+            assert request("POST", "/api/action", "x" * 262145, headers)[0] == 409
+            assert workspace.state()["revision"] == 0
+            status, page = request("GET", "/")
+            assert status == 200 and "Recorder times and discrepancies remain hidden" in page
+            status, value = request("POST", "/api/action", payload, headers)
+            assert status == 200 and json.loads(value)["locked"]
+            assert request("GET", "/result")[0] == 200
+        finally:
+            server.should_exit = True
+            thread.join(3)
+            assert not thread.is_alive()
