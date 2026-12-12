@@ -401,3 +401,182 @@ def test_recording_commands_use_exact_paths_and_retained_report_target(tmp_path)
         str(directory / "run"),
     ]
     assert "Submission keeps this server running" in context["lifecycle"]
+
+
+def test_pilot_planning_drafts_validate_and_export_without_recording(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scopebench.handoffs.planning import (
+        completed_plan,
+        create_app,
+        initial_worksheet,
+        prepare,
+    )
+    from scopebench.handoffs.pilot import PILOT_TEXT_FIELDS, TOLERANCES
+    from scopebench.handoffs.study import read_json
+
+    directory = prepare(tmp_path)
+    app = create_app(directory)
+    client = TestClient(app, base_url="http://127.0.0.1:51312")
+    headers = {"x-scopebench-token": app.state.token, "Origin": "http://127.0.0.1:51312"}
+    draft = initial_worksheet()
+    body = {
+        "action": "save",
+        "operation_id": "save-1",
+        "expected_revision": 0,
+        "worksheet": draft,
+        "page": 2,
+        "confirmed": False,
+    }
+    assert client.post("/api/action", json=body).status_code == 403
+    assert client.get("/api/state", headers={"Host": "["}).status_code == 403
+    assert (
+        client.post(
+            "/api/action", json=body, headers={**headers, "Origin": "https://example.com"}
+        ).status_code
+        == 403
+    )
+    saved = client.post("/api/action", json=body, headers=headers)
+    assert saved.status_code == 200 and saved.json()["revision"] == 1
+    assert client.post("/api/action", json=body, headers=headers).json() == saved.json()
+    assert not list(directory.rglob("session.json"))
+    assert not list(directory.rglob("assignment.json"))
+    assert stat.S_IMODE((directory / "draft.json").stat().st_mode) == 0o600
+    resumed = TestClient(create_app(prepare(tmp_path, directory)), base_url="http://127.0.0.1")
+    assert resumed.get("/api/state").json()["page"] == 2
+    draft.update({key: "Synthetic software test declaration" for key in PILOT_TEXT_FIELDS})
+    draft.update({key: "0" for key in TOLERANCES})
+    draft.update(
+        task="retry_policy",
+        condition="ordinary",
+        source_commit="a" * 40,
+        people=[
+            {"id": "r17", "role": "reviewer", "work": ["review", "clarification"]},
+            {"id": "o17", "role": "respondent", "work": ["response"]},
+        ],
+    )
+    body.update(
+        action="export",
+        operation_id="export-1",
+        expected_revision=1,
+        worksheet=draft,
+        page=4,
+        confirmed=True,
+    )
+    reply = client.post("/api/action", json=body, headers=headers)
+    assert reply.status_code == 200, reply.text
+    receipt = reply.json()["export"]
+    path = directory / "exports/export-1/plan.json"
+    assert read_json(path) == completed_plan(draft, True)
+    assert receipt["reviewer_id"] == "r17"
+    assert "retry_policy" in receipt["command"] and str(path) in receipt["command"]
+    original = path.read_bytes()
+    assert client.post("/api/action", json=body, headers=headers).json()["export"] == receipt
+    body["worksheet"]["operational_endpoint"] = "Changed after export"
+    assert client.post("/api/action", json=body, headers=headers).status_code == 400
+    assert path.read_bytes() == original
+    body.update(action="save", operation_id="stale", expected_revision=0)
+    assert client.post("/api/action", json=body, headers=headers).status_code == 409
+    assert not list(directory.rglob("session.json"))
+
+
+def test_pilot_planning_refuses_ambiguous_malformed_and_linked_drafts(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from scopebench.handoffs.planning import completed_plan, create_app, initial_worksheet, prepare
+
+    directory = prepare(tmp_path)
+    app = create_app(directory)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    headers = {"x-scopebench-token": app.state.token}
+    original = (directory / "draft.json").read_bytes()
+    for raw in [b'{"action":"save","action":"export"}', b'{"n":NaN}', b"[" * 2000, b"x" * 131073]:
+        assert client.post("/api/action", content=raw, headers=headers).status_code == 400
+    body = {
+        "action": "save",
+        "operation_id": "../escaped",
+        "expected_revision": 0,
+        "worksheet": initial_worksheet(),
+        "page": 0,
+        "confirmed": False,
+    }
+    assert client.post("/api/action", json=body, headers=headers).status_code == 400
+    body.update(operation_id="invalid")
+    body["worksheet"]["people"][0]["work"] = ["review", "review"]
+    assert client.post("/api/action", json=body, headers=headers).status_code == 400
+    assert (directory / "draft.json").read_bytes() == original
+    with pytest.raises(ValueError, match="confirm"):
+        completed_plan(initial_worksheet(), False)
+    alias = tmp_path / "linked"
+    alias.symlink_to(directory, target_is_directory=True)
+    with pytest.raises(ValueError, match="original"):
+        prepare(tmp_path, alias)
+    path = directory / "draft.json"
+    path.write_text('{"schema_version":"unknown"}')
+    with pytest.raises(ValueError, match="Unsupported"):
+        prepare(tmp_path, directory)
+    assert path.read_text() == '{"schema_version":"unknown"}'
+
+
+def test_pilot_planning_real_tcp_launch_and_saved_resume(tmp_path):
+    logfile = tmp_path / "planner.log"
+
+    def launch(args):
+        log = logfile.open("w")
+        process = subprocess.Popen(
+            [sys.executable, "-u", "-m", "scopebench.cli", "handoff", "plan", "--no-open", *args],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and process.poll() is None:
+            match = re.search(
+                r"Open your pilot planner: http://127\.0\.0\.1:(\d+)/", logfile.read_text()
+            )
+            if match:
+                return process, log, int(match.group(1))
+            time.sleep(0.02)
+        process.terminate()
+        process.wait(timeout=5)
+        log.close()
+        pytest.fail(logfile.read_text())
+
+    process, log, port = launch(["--out", str(tmp_path / "plans")])
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        conn.request("GET", "/")
+        html = conn.getresponse().read().decode()
+        token = re.search(r"const token='([^']+)'", html).group(1)
+        conn.request("GET", "/api/state")
+        saved = json.loads(conn.getresponse().read())
+        directory = saved["directory"]
+        saved["worksheet"]["workflow"] = "Real TCP synthetic persistence check"
+        body = {
+            "action": "save",
+            "operation_id": "tcp-save",
+            "expected_revision": 0,
+            "worksheet": saved["worksheet"],
+            "page": 1,
+            "confirmed": False,
+        }
+        conn.request("POST", "/api/action", json.dumps(body), {"x-scopebench-token": token})
+        response = conn.getresponse()
+        assert response.status == 200
+        response.read()
+        conn.close()
+    finally:
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        log.close()
+    process, log, port = launch(["--resume", directory])
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        conn.request("GET", "/api/state")
+        resumed = json.loads(conn.getresponse().read())
+        conn.close()
+        assert resumed["worksheet"]["workflow"] == "Real TCP synthetic persistence check"
+        assert resumed["page"] == 1
+    finally:
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=5)
+        log.close()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from html import escape
 from typing import Any, get_args
 from uuid import uuid4
 
@@ -306,6 +307,7 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
     def build(stage: Path) -> None:
         atomic_new_json(stage / "diagnostic.json", result)
         atomic_new_json(stage / "reference.json", supplied)
+        (stage / "diagnostic.html").write_text(render_diagnostic(result), encoding="utf-8")
         text = (
             f"# Measurement pilot diagnostic\n\nOutcome: {status}\n\n"
             f"Covered assignments: {len(assignments)}; assignment/actor/stage cells: {len(rows)}.\n\n"
@@ -329,3 +331,66 @@ def diagnose_pilot(report_dir: Path, reference: Path, out: Path) -> Path:
 
     atomic_bundle(target, build)
     return target
+
+
+def render_diagnostic(result: dict) -> str:
+    """Readable view of the existing diagnostic; no new measurement calculations."""
+    labels = {
+        "repair_required": "The recorder needs repair.",
+        "inconclusive": "The measurement evidence is incomplete.",
+        "within_supplied_tolerances": "Within the supplied measurement limits.",
+    }
+    next_step = {
+        "repair_required": "Inspect exceeded limits and affected stages. Follow the agreed stop and repair rule before collecting a comparison.",
+        "inconclusive": "Ask the observer or facilitator for the missing evidence. If it is unavailable, preserve the gap and report an inconclusive pilot.",
+        "within_supplied_tolerances": "Review observation quality, participant feedback and the planned stop rule. A method reviewer decides whether measurement is adequate for the next stage.",
+    }
+
+    def esc(value):
+        return escape(str(value))
+
+    def seconds(value):
+        return "Unknown" if value is None else f"{value:g} s"
+
+    def metric(name, value, limit, known):
+        status = result["comparison"][name]
+        return f"<article><h2>{name.title()}</h2><strong>{esc(value)}</strong><p>Limit {esc(limit)} · {esc(status)}</p><p>{known}/{result['actor_stage_cell_count']} stages known</p><p>{esc(METRIC_DEFINITIONS[name])}</p></article>"
+
+    limits = result["predeclared_tolerances"]
+    metrics = metric(
+        "timing",
+        seconds(result["maximum_absolute_discrepancy_seconds"]),
+        seconds(limits["max_absolute_timing_error_seconds"]),
+        result["known_timing_discrepancy_cell_count"],
+    )
+    metrics += metric(
+        "coverage",
+        str(result["observed_omitted_actor_stages"]) + " observed omissions",
+        limits["max_missing_actor_stages"]
+        if limits["max_missing_actor_stages"] is not None
+        else "Unknown",
+        result["known_reference_cell_count"],
+    )
+    burden = seconds(result["recording_burden_seconds"])
+    if result["recording_burden_seconds"] is None:
+        burden = "At least " + seconds(result["recording_burden_seconds_lower_bound"])
+    metrics += metric(
+        "burden",
+        burden,
+        seconds(limits["max_recording_burden_seconds"]),
+        result["known_burden_cell_count"],
+    )
+    rows = "".join(
+        f'<article class="row"><h3>{esc(row["actor_id"])} · {esc(row["activity"])}</h3>'
+        f'<p class="quiet">{esc(row["assignment_id"])}</p><dl>'
+        f"<div><dt>Recorded work</dt><dd>{seconds(row['recorded_seconds_lower_bound']) + ('' if row['recorded_actor_stage_complete'] else ' lower bound') if row['has_recorded_interval'] else 'No interval'}</dd></div>"
+        f"<div><dt>Observer</dt><dd>{seconds(row['reference_seconds'])}</dd></div>"
+        f"<div><dt>Absolute gap</dt><dd>{seconds(row['absolute_discrepancy_seconds'])}</dd></div>"
+        f"<div><dt>Recording burden</dt><dd>{seconds(row['recording_burden_seconds'])}</dd></div></dl>"
+        f"<p>{esc(row['omitted_work_reason'] or '')}</p></article>"
+        for row in result["observations"]
+    )
+    status = result["status"]
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Measurement diagnostic · ScopeBench</title><style>
+    *{{box-sizing:border-box}}body{{background:#f6f7f3;color:#19352b;font:16px/1.55 system-ui,sans-serif;margin:0}}main{{max-width:1060px;margin:auto;padding:28px 20px 50px}}header{{font-weight:750;border-bottom:1px solid #d5dfd4;padding-bottom:20px}}h1{{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;letter-spacing:-.04em}}h2,h3{{line-height:1.2}}article,section{{background:#fff;border:1px solid #d5dfd4;border-radius:12px;padding:20px;margin-top:16px}}.grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}.grid article{{margin:0}}strong{{font-size:1.5rem}}.quiet{{color:#526a5c;font-size:.92rem}}.notice{{background:#e8f3ea;padding:16px;border-radius:10px}}a{{color:#166747;text-underline-offset:3px}}a:focus-visible,summary:focus-visible{{outline:3px solid #075acc;outline-offset:3px}}dl{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}}dt{{font-size:.9rem;color:#526a5c}}dd{{margin:0;font-weight:650}}p,dd,code,h3{{overflow-wrap:anywhere}}summary{{cursor:pointer;padding:12px 0;color:#166747;font-weight:650}}@media(max-width:700px){{.grid{{grid-template-columns:1fr}}dl{{grid-template-columns:1fr 1fr}}article,section{{padding:17px}}}}
+    </style></head><body><main><header>ScopeBench · Measurement pilot diagnostic</header><h1>{labels[status]}</h1><p class="notice">{next_step[status]}</p><p>{result["covered_assignment_count"]} assignments · {result["actor_stage_cell_count"]} person/stage cells. Limits apply to this whole report.</p><div class="grid">{metrics}</div><section><h2>Follow the discrepancy</h2>{rows}<p class="quiet">Complete timing pairs alone determine absolute gaps. A missing interval and an incomplete recorded lower bound remain distinct.</p></section><section><h2>Evidence and scope</h2><p>Observer {esc(result["observer_id"])} · {esc(result["timing_reference_description"])}</p><p>Permission reference · {esc(result["permission_reference"])}</p><p>Limits bound to the collection plan · {result["tolerances_bound_to_collection_plan"]}</p><p>Missing reference stages · {result["missing_reference_actor_stages"]}</p><details><summary>Snapshot fingerprints</summary><p>Report manifest <code>{esc(result["source_report_manifest_sha256"])}</code></p><p>Reference <code>{esc(result["reference_sha256"])}</code></p></details><p class="quiet">These measurements support a review of the recorder. They cannot establish a winning handoff. Identity, permission and reference independence remain supplied declarations.</p></section></main></body></html>"""

@@ -67,10 +67,13 @@ def _snapshot_details(report_dir: Path, run_dir: Path | None) -> str:
             commands.extend(
                 [
                     ("Continue review or repair", _command("record", "--resume", str(directory))),
-                    ("Verify or assess and save a new result", _command("finish", str(directory))),
+                    (
+                        "Verify or assess and save a new result",
+                        _command("finish", str(directory), "--browser"),
+                    ),
                     (
                         "Continue the independent assessor audit",
-                        _command("guided-assess", str(directory)),
+                        _command("guided-assess", str(directory), "--browser"),
                     ),
                 ]
             )
@@ -86,6 +89,13 @@ def _snapshot_details(report_dir: Path, run_dir: Path | None) -> str:
                     _command("summary", str(fresh), "--run", str(run_dir)),
                 ),
             ]
+        )
+    if read_json(report_dir / "report.json")["evidence_kind"] == "observed":
+        commands.append(
+            (
+                "Prepare a timing-reference worksheet for this snapshot",
+                _command("reference", str(report_dir)),
+            )
         )
     body = "".join(
         f"<h3>{escape(label)}</h3><pre><code>{escape(command)}</code></pre>"
@@ -106,6 +116,64 @@ def _snapshot_details(report_dir: Path, run_dir: Path | None) -> str:
         )
         + body
         + "</details></section>"
+    )
+
+
+def _overview(report: dict) -> str:
+    """Present the decision boundary from canonical all-assignment counts."""
+    assigned = report["assigned_attempts"]
+    conditions = report["conditions"]
+    verified = sum(c["verified_completions"] for c in conditions)
+    missing = sum(c["missing_sessions"] for c in conditions)
+    unknown_quality = sum(c["quality_unknown_cases"] for c in conditions)
+    errors = sum(c["material_error_cases"] for c in conditions)
+    title = "What this evidence supports"
+    if report["evidence_kind"] == "fixture":
+        decision = "A worked accounting example"
+        reason = "Authored times and outcomes explain the instrument. A workflow recommendation needs observed work and a frozen comparison method."
+    else:
+        decision = "Review the evidence before choosing a workflow"
+        reason = "This snapshot describes recorded assignments. A handoff recommendation also needs a validated recorder, fair conditions and the predeclared quality, completion and uncertainty analysis."
+    cards = "".join(
+        f'<div class="metric"><span>{escape(label)}</span><strong>{escape(value)}</strong></div>'
+        for label, value in [
+            (
+                "Fixture completions"
+                if report["evidence_kind"] == "fixture"
+                else "Verified usable",
+                f"{verified} / {assigned}",
+            ),
+            ("Missing sessions", str(missing)),
+            ("Quality incomplete", str(unknown_quality)),
+            ("Current error cases", str(errors)),
+        ]
+    )
+    return (
+        f'<section class="decision" aria-labelledby="decision-title"><p class="eyebrow">{title}</p>'
+        f'<h2 id="decision-title">{decision}</h2><p>{reason}</p>'
+        f'<div class="metrics">{cards}</div>'
+        '<p class="muted">Counts can overlap. A passing example, an accepted result and complete effort coverage answer different questions.</p></section>'
+    )
+
+
+def _interactions(session: dict | None) -> str:
+    if session is None:
+        return ""
+    events = derive(parse_session(session))["interactions"]
+    rows = [
+        [
+            escape(e["actor_id"]),
+            "Question" if e["event_type"] == "question" else "Answer",
+            escape(e["text"]),
+        ]
+        for e in events
+    ]
+    return (
+        "<details><summary>Questions and answers</summary>"
+        + _table(["Person", "Action", "Recorded text"], rows)
+        + "</details>"
+        if rows
+        else ""
     )
 
 
@@ -201,6 +269,7 @@ def render_summary(
                 key = (interval["actor_id"], roles[interval["actor_id"]], interval["activity"])
                 work[session["condition_id"]][key] += interval["duration_seconds"]
 
+    session_index = {s["assignment_id"]: s for s in sessions}
     sections = []
     for condition in report["conditions"]:
         identity = condition["condition_id"]
@@ -208,6 +277,10 @@ def render_summary(
         metrics = [
             ["Assigned attempts", str(condition["assigned_attempts"])],
             ["Verified completions", str(condition["verified_completions"])],
+            ["Unresolved / abandoned", f"{condition['unresolved']} / {condition['abandoned']}"],
+            ["Missing sessions", str(condition["missing_sessions"])],
+            ["In progress", str(condition["in_progress"])],
+            ["Resolved without verified acceptance", str(condition["unverified_resolved"])],
             [
                 "Recorded operational effort · lower bound",
                 _duration(condition["observed_operational_seconds_lower_bound"]),
@@ -312,6 +385,7 @@ def render_summary(
                     if row["terminal_reason"]
                     else ""
                 )
+                + _interactions(session_index.get(row["assignment_id"]))
                 + f"<details><summary>Work coverage and submitted evidence</summary><p>Work scope {'declared' if row['coverage_scope_declared'] else 'undeclared'}.</p>"
                 + (f"<ul>{coverage}</ul>" if coverage else "<p>Coverage declarations pending.</p>")
                 + (
@@ -358,7 +432,13 @@ def render_summary(
             )
         sections.append(
             f"<section><h2>{escape(identity)}</h2>"
+            + '<div class="condition-total"><p>Total operational effort</p><strong>'
+            + escape(_duration(total * 60 if total is not None else None))
+            + "</strong><p>Recorded work across every assignment · at least "
+            + escape(_duration(condition["observed_operational_seconds_lower_bound"]))
+            + "</p></div><details><summary>All counts and effort measures</summary>"
             + _table(["Measure", "Value"], metrics)
+            + "</details>"
             + "<h3>Recorded operational work</h3>"
             + person_table
             + "<h3>Assigned work and current decisions</h3>"
@@ -387,6 +467,7 @@ def render_summary(
         "sections": "".join(sections),
         "links": evidence,
         "snapshot": _snapshot_details(report_dir, run_dir),
+        "overview": _overview(report),
     }
     return Template(
         Path(__file__).with_name("summary.html").read_text(encoding="utf-8")

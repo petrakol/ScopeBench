@@ -39,6 +39,7 @@ def test_summary_is_separate_repeatable_and_links_exact_bundle(tmp_path):
     assert "Unknown" in html and "Start the assigned review." in html
     links = Links()
     links.feed(html)
+    links.links = [href for href in links.links if not href.startswith("#")]
     assert len(links.links) == (7 if (evidence / "inputs/assessment_attempts.json").exists() else 6)
     assert all((output.parent / unquote(href)).is_file() for href in links.links)
     assert original == {
@@ -230,3 +231,15 @@ def test_summary_distinguishes_current_and_retained_human_judgments(tmp_path):
     html = write_summary(evidence).read_text()
     assert "<td>Rejected</td><td>1</td><td>Retained</td>" in html
     assert "<td>Accepted · independence declared</td><td>0</td><td>Current</td>" in html
+
+
+def test_summary_decision_keeps_denominator_and_unknowns_visible(tmp_path):
+    evidence = tmp_path / "example"
+    cli.demo(evidence)
+    html = write_summary(evidence).read_text()
+    assert "A worked accounting example" in html
+    assert "<span>Fixture completions</span><strong>1 / 3</strong>" in html
+    assert "<span>Missing sessions</span><strong>1</strong>" in html
+    assert "Unresolved / abandoned</td><td>1 / 0" in html
+    assert "Prepare a timing-reference worksheet for this snapshot" not in html
+    assert "workflow recommendation needs observed work" in html

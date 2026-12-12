@@ -11,7 +11,7 @@
     body { margin: 0; }
     [hidden] { display: none !important; }
     button, input, textarea { font: inherit; }
-    button { cursor: pointer; border: 1px solid #becdc3; border-radius: 7px; color: #214f40; background: white; padding: .65rem .95rem; font-weight: 600; }
+    button { min-height: 44px; cursor: pointer; border: 1px solid #becdc3; border-radius: 7px; color: #214f40; background: white; padding: .65rem .95rem; font-weight: 600; }
     button:hover { background: #f0f5ef; border-color: #7e9b87; }
     button:disabled { cursor: wait; opacity: .5; }
     button.primary { color: white; background: #1d6048; border-color: #1d6048; }
@@ -20,11 +20,14 @@
     button.quiet { font-weight: 500; }
     button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #b66c20; outline-offset: 3px; }
     a { color: #175f48; text-underline-offset: .2em; }
+    .skip { position: absolute; left: 1rem; top: -5rem; }
+    .skip:focus { top: .5rem; z-index: 3; background: white; padding: .6rem; }
     main { max-width: 1080px; margin: auto; padding: 1.5rem 1.6rem 3rem; }
     .masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #cdd7cd; }
     .wordmark { font-weight: 750; font-size: 1.4rem; letter-spacing: -.05em; }
     .masthead small { color: #52635a; }
     h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); line-height: 1.14; letter-spacing: -.04em; margin: .4rem 0 1rem; }
+    h1:focus, h2:focus, main:focus { outline: none; }
     h2 { font-size: 1.3rem; line-height: 1.3; letter-spacing: -.02em; margin: 0 0 .65rem; }
     h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
     p { margin: .6rem 0; }
@@ -54,9 +57,9 @@
     .bottom-actions { border-top: 1px solid #dde4d9; margin-top: 1.5rem; padding-top: 1rem; }
     .notice { padding: .8rem 1rem; border-left: 3px solid #a86e26; background: #fff4dc; border-radius: 0 6px 6px 0; margin: 1rem 0; }
     .saved-notice { border-color: #9db59f; background: #eef4eb; color: #40594a; font-size: .9rem; padding: .55rem .8rem; }
-    .saved-context { margin: 1.3rem 0; }
-    .saved-context h2 { font-size: 1rem; margin-bottom: .3rem; }
-    .saved-context p { margin: 0; }
+    .saved-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; margin: .9rem 0; }
+    .saved-context h2 { font-size: .92rem; margin: 0; }
+    .saved-context p { margin: 0; font-size: .86rem; }
     .error { border-color: #a74433; background: #fff0e9; color: #7f3024; }
     .success { border-color: #33734c; background: #eaf5e8; }
     .message { margin: 1rem 0; }
@@ -69,7 +72,10 @@
     .rail button { width: 100%; margin-top: .6rem; }
     .small { font-size: .83rem; color: #607066; }
     details { margin-top: 1rem; }
-    summary { cursor: pointer; color: #22573f; font-weight: 600; }
+    summary { list-style: none; min-height: 44px; padding: .5rem 0; cursor: pointer; color: #22573f; font-weight: 600; }
+    summary::-webkit-details-marker { display: none; }
+    summary::before { content: '+'; display: inline-block; width: 1.25em; font-weight: 650; }
+    details[open] > summary::before { content: '−'; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f5ef; border-radius: 6px; padding: .9rem; font-size: .85rem; line-height: 1.6; margin-bottom: 0; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .table-scroll { overflow-x: auto; }
@@ -89,6 +95,17 @@
     .check-label { display: flex; gap: .6rem; align-items: flex-start; font-size: .9rem; margin-top: 1rem; }
     .check-label input { flex: 0 0 auto; margin-top: .3rem; }
     .saved-location { word-break: break-word; }
+    .outcome { padding: .9rem 1rem; border: 1px solid #d5ded2; border-radius: 8px; background: #f3f6f0; }
+    .outcome p:first-child { margin-top: 0; }
+    .wait-change { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin-top: .8rem; }
+    .wait-change p { margin: 0; }
+    .wait-change strong { display: block; font-size: 1.3rem; }
+    .history-details { margin-top: 0; }
+    .history-details > summary { font-size: 1.1rem; }
+    .journey { margin-top: 1rem; }
+    .journey pre { margin-top: .4rem; }
+    .connection-message { border: 0; }
+
     footer { border-top: 1px solid #d3ddce; margin-top: 2rem; padding-top: 1rem; color: #647367; font-size: .8rem; }
     @media (max-width: 760px) {
       main { padding: 1rem 1rem 2rem; }
@@ -101,14 +118,26 @@
       .intro { margin-top: 2rem; }
       .code-comparison { grid-template-columns: 1fr; }
     }
+    @media (max-width: 520px) {
+      .masthead { align-items: flex-start; flex-direction: column; gap: .2rem; }
+      .history-table thead { display: none; }
+      .history-table, .history-table tbody { display: block; }
+      .history-table tr { display: block; padding: .8rem 0; border-top: 1px solid #dee5d9; }
+      .history-table td { display: block; border: 0; padding: .3rem 0; }
+      .history-table td:first-child::before { content: 'Attempt '; }
+      .history-table td:first-child { font-weight: 650; color: #214f40; }
+      .history-table td:last-child::before { content: 'Checks · '; font-weight: 650; }
+      .table-scroll { overflow: visible; }
+    }
     @media (max-width: 430px) { .rail { grid-template-columns: 1fr; } .actions > button { width: 100%; } .receipt dl { grid-template-columns: 1fr; gap: .2rem; } .receipt dd { margin-bottom: .6rem; } }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
   </style>
 </head>
 <body>
-<main>
+<a class="skip" href="#practice-main">Skip to review</a>
+<main id="practice-main" tabindex="-1">
   <header class="masthead"><span class="wordmark">ScopeBench</span><small>Personal practice · Saved on this computer</small></header>
-  <div id="connection-message" class="notice saved-notice message" role="status" aria-live="polite">Opening your saved exercise…</div>
+  <div id="connection-message" class="notice saved-notice message connection-message" role="status" aria-live="polite">Opening your saved exercise…</div>
   <div id="error-message" class="notice error message" role="alert" tabindex="-1" hidden></div>
   <div id="recovery-actions" class="actions" hidden>
     <button id="retry-action">Retry the same action</button><button id="refresh-state" class="quiet">Read saved progress</button><button id="reload-page" class="quiet" hidden>Reload this page</button>
@@ -124,6 +153,7 @@
     <ol><li>Look up the missing policy.</li><li>Decide which maximum the code should use.</li><li>Check your submission and inspect the work needed to get there.</li></ol>
     <button id="start-review" class="primary primary-action" data-action>Start my review</button>
     <p class="muted">The timer starts when you begin. You can pause, save and return at any time.</p>
+    <p class="small">Planning a pilot? Use a different training task for its participants. Seeing this policy can affect later retry-task decisions.</p>
     <p class="small">This tiny rehearsal supports about five minutes of active practice and a few attempts. Longer practice remains outside its measured storage and response budget.</p>
   </section>
 
@@ -168,15 +198,16 @@
           <p id="result-summary" class="result-number"></p>
           <p id="failure-example" class="notice" hidden></p>
           <p id="result-explanation"></p>
+          <div id="result-insight" class="outcome" hidden><p id="result-learning"></p><div class="wait-change"><p class="small">Original at retry 6<strong id="original-wait"></strong></p><p class="small">Captured at retry 6<strong id="captured-wait"></strong></p></div></div>
           <details id="result-check-details"><summary>Inspect every submitted task check</summary><ul id="check-details" class="check-list"></ul></details>
           <div class="actions"><button id="continue-check-draft" class="primary" data-action hidden>Continue and check draft</button><button id="repair-change" class="primary" data-action>Review and repair the change</button><button id="finish-review" data-action>Finish and save result</button></div>
           <p class="small">Task checks cover the stated examples. Independent human acceptance remains unassessed in personal practice.</p>
         </section>
 
         <section id="attempts-panel" class="panel" hidden aria-labelledby="attempts-title">
-          <h2 id="attempts-title">Your review history</h2>
-          <div class="table-scroll" tabindex="0" aria-label="Submitted attempts"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="attempts"></tbody></table></div>
-          <p class="small">Every attempt and its repair work stays in this exercise. Recorded work is combined across attempts; per-attempt effort is unavailable.</p>
+          <details class="history-details"><summary id="attempts-title">Your review history</summary>
+          <div class="table-scroll" tabindex="0" aria-label="Submitted attempts"><table class="history-table"><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="attempts"></tbody></table></div>
+          <p class="small">Every attempt and its repair work stays in this exercise. Recorded work is combined across attempts; per-attempt effort is unavailable.</p></details>
         </section>
       </div>
       <aside class="rail" aria-label="Recorded work and session controls">
@@ -190,9 +221,10 @@
     <h1 id="saved-title" tabindex="-1">Your result is saved.</h1>
     <p id="saved-message" class="lead"></p>
     <div class="panel"><dl><dt>Recorded work</dt><dd id="saved-time"></dd><dt>Submitted attempts</dt><dd id="saved-attempts"></dd><dt>Latest task checks</dt><dd id="saved-checks"></dd></dl><p id="saved-blocker" class="notice saved-notice" hidden></p><p class="small">Independent acceptance and total team effort remain unmeasured in this personal exercise.</p></div>
-    <section id="saved-history-panel" class="panel" hidden aria-labelledby="saved-history-title"><h2 id="saved-history-title">From first attempt to latest result</h2><div class="table-scroll" tabindex="0" aria-label="Saved attempt history"><table><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="saved-history"></tbody></table></div><p class="small">Earlier attempts and the active work between them remain in the same exercise.</p></section>
+    <section id="saved-history-panel" class="panel" hidden aria-labelledby="saved-history-title"><h2 id="saved-history-title">From first attempt to latest result</h2><div class="table-scroll" tabindex="0" aria-label="Saved attempt history"><table class="history-table"><thead><tr><th scope="col">Attempt</th><th scope="col">Your decision</th><th scope="col">Task checks</th></tr></thead><tbody id="saved-history"></tbody></table></div><p class="small">Earlier attempts and the active work between them remain in the same exercise.</p></section>
     <div class="actions"><button id="continue-saved" class="primary" data-action>Continue this exercise</button></div>
     <p class="muted">You can keep this page open or close it after saving.</p>
+    <section class="panel journey" aria-labelledby="team-journey-title"><h2 id="team-journey-title">Measure the whole team next</h2><p>You found the policy, checked the code or kept a blocker visible. A team study also needs the author’s preparation, the policy owner’s answers, ordinary sign-off and an independent assessment of the captured change.</p><p class="muted">Prepare the actual people, work stages, timing reference and permissions in the pilot planner. Stop this local server with Ctrl-C in its terminal, then run:</p><pre><code>./start plan</code></pre><p class="small">Personal practice is kept separate from study records. Choose unrelated training for participants who will review retry tasks.</p></section>
     <details><summary>Saved files and terminal resume command</summary><p id="receipt-path" class="saved-location muted"></p><pre><code id="resume-command"></code></pre></details>
     <details><summary>Start a separate exercise</summary><p class="muted">Keep this result and begin with a fresh handoff. Stop the local server with Ctrl-C in its terminal, then run:</p><pre><code>./start practice --new</code></pre></details>
   </section>
@@ -253,7 +285,7 @@
   const seconds = value => {
     const total = Math.max(0, Math.round(Number(value) || 0));
     const minutes = Math.floor(total / 60);
-    return minutes ? `${minutes} min ${total % 60} s` : `${total} seconds`;
+    return minutes ? `${minutes} min ${total % 60} s` : `${total} second${total === 1 ? '' : 's'}`;
   };
   const maximumText = value => value == null ? 'No maximum' : `${value} second${value === 1 ? '' : 's'}`;
 
@@ -334,7 +366,7 @@
         row.lastElementChild.append(detail);
       }
       if (attempt.reason) {
-        const reason = document.createElement('p'); reason.textContent = `Recorded blocker: ${attempt.reason}`; row.children[1].append(reason);
+        const detail = document.createElement('details'); const label = document.createElement('summary'); label.textContent = 'Reason saved with this attempt'; const reason = document.createElement('p'); reason.textContent = attempt.reason; detail.append(label, reason); row.children[1].append(detail);
       }
       const sourceDetail = document.createElement('details');
       const sourceSummary = document.createElement('summary'); sourceSummary.textContent = 'Inspect captured submission';
@@ -424,18 +456,24 @@
     const unchecked = !!lastAttempt && !latest;
     $('check-details').replaceChildren(...checkList(lastAttempt).children);
     $('result-check-details').hidden = !(lastAttempt?.check_details || []).length;
-    $('results-title').textContent = unresolved ? 'Your saved attempt was left unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
+    $('results-title').textContent = unchecked && state.selected_maximum != null ? `Your draft caps retries at ${maximumText(state.selected_maximum)}.` : unresolved ? 'Your saved attempt was left unresolved.' : latest ? 'Your check result' : 'Your change is captured.';
     $('result-summary').textContent = latest?.summary || 'Task checks not run';
     $('failure-example').hidden = !latest?.first_failed_example;
     $('failure-example').textContent = latest?.first_failed_example || '';
     const allPassed = latest?.checks?.length > 0 && latest.checks.every(check => check.passed === true);
     const blocker = state.unresolved_reason || lastAttempt?.reason || 'See the saved attempt.';
-    $('result-explanation').textContent = unresolved ? `Reason saved with that attempt: ${blocker}` : allPassed ? 'The submitted change passes all fixed task checks. You can finish and inspect the work recorded across every attempt.' : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'The task outcome is unknown. Continue to check the saved draft, or review or edit it first.';
+    $('result-explanation').textContent = unchecked ? 'The earlier attempt stopped before checks ran. Continue to check the draft, or review it first. Its original reason stays in history.' : unresolved ? `Reason saved with that attempt: ${blocker}` : allPassed ? (known ? 'The submitted change passes all six examples. You looked up the missing rule and checked the repair. Finish to see the work recorded across your attempts.' : 'All six examples passed. The owner’s rule has yet to be looked up in this exercise. Review the draft and confirm that rule before relying on this result.') : lastAttempt?.check_status === 'execution_error' ? 'The local check execution failed. The task outcome is unknown; no failed task check has been established. Review the captured source and retry after repair.' : latest?.first_failed_example ? 'Use the failing example to review the change, then submit another attempt. The earlier attempt will stay in your history.' : 'The task outcome is unknown. Continue to check the saved draft, or review or edit it first.';
+    $('result-insight').hidden = !state.captured_wait_example || !latest;
+    if (state.captured_wait_example) {
+      $('original-wait').textContent = maximumText(state.captured_wait_example.original_seconds);
+      $('captured-wait').textContent = maximumText(state.captured_wait_example.captured_seconds);
+      $('result-learning').textContent = known ? 'The handoff omitted a decision that someone still had to find. The fixed checks cover their stated examples; independent acceptance is still open.' : 'The saved exercise has no policy lookup. Passing examples alone cannot record that the owner’s decision was checked.';
+    }
     $('continue-check-draft').hidden = !unchecked;
-    $('repair-change').textContent = unchecked ? 'Review or edit draft' : allPassed ? 'Review the change again' : 'Review and repair the change';
-    $('repair-change').classList.toggle('primary', !allPassed && !unchecked);
+    $('repair-change').textContent = unchecked ? 'Review or edit draft' : allPassed && !known ? 'Confirm the policy' : allPassed ? 'Review the change again' : 'Review and repair the change';
+    $('repair-change').classList.toggle('primary', (!allPassed || !known) && !unchecked);
     $('finish-review').textContent = unchecked ? 'Save and leave' : 'Finish and save result';
-    $('finish-review').classList.toggle('primary', allPassed);
+    $('finish-review').classList.toggle('primary', allPassed && known);
     $('saved-message').textContent = state.status === 'in_progress' ? 'Your draft is ready to continue whenever you return.' : unresolved ? 'The unresolved attempt and its blocker are retained. Continue when you are ready to review it again.' : 'Your submissions, task checks and recorded work are kept together.';
     $('saved-time').textContent = seconds(state.recorded_seconds);
     $('saved-attempts').textContent = String((state.attempts || []).length);
@@ -577,7 +615,7 @@
   const closeAndFocus = (dialog, id) => { $(dialog).close(); requestAnimationFrame(() => $(id).focus()); };
   $('use-policy').onclick = async () => { if (await applyMaximum(state.policy_maximum)) closeAndFocus('mismatch-dialog', 'next-action'); };
   $('keep-maximum').onclick = async () => { if (await applyMaximum(pendingMaximum, true)) closeAndFocus('mismatch-dialog', 'next-action'); };
-  $('cancel-mismatch').onclick = () => $('mismatch-dialog').close();
+  $('cancel-mismatch').onclick = () => closeAndFocus('mismatch-dialog', 'maximum');
   $('confirm-checks').onclick = async () => { if (await act('submit', {run_checks: true})) closeAndFocus('checks-dialog', 'results-title'); };
   $('cancel-checks').onclick = () => closeAndFocus('checks-dialog', 'next-action');
   $('checks-dialog').addEventListener('cancel', () => requestAnimationFrame(() => $('next-action').focus()));
@@ -594,7 +632,7 @@
   };
   $('continue-saved').onclick = () => act(state.status === 'in_progress' ? 'resume_work' : 'repair');
   $('show-unresolved').onclick = () => { $('confirm-unresolved').checked = false; $('unresolved-dialog').showModal(); controls(); };
-  $('cancel-unresolved').onclick = () => $('unresolved-dialog').close();
+  $('cancel-unresolved').onclick = () => closeAndFocus('unresolved-dialog', 'show-unresolved');
   $('blocker').oninput = () => { saveLocalDraft(); controls(); };
   $('confirm-unresolved').onchange = controls;
   $('unresolved-form').onsubmit = async event => {
@@ -602,6 +640,7 @@
     if (!$('blocker').value.trim() || !$('confirm-unresolved').checked) return;
     if (await act('unresolved', {reason: $('blocker').value.trim()})) closeAndFocus('unresolved-dialog', 'results-title');
   };
+  document.querySelector('.skip').onclick = event => { event.preventDefault(); $('practice-main').focus(); };
   $('retry-action').onclick = () => uncertain && send(uncertain);
   $('refresh-state').onclick = refresh;
   $('reload-page').onclick = () => { saveLocalDraft(); location.reload(); };

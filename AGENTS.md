@@ -14,6 +14,11 @@ in the existing owner. More features, tasks or tests do not by themselves advanc
 the research. The next empirical milestone is a measurement-validity pilot;
 do not skip it or substitute templates and fixtures for observations.
 
+For the implemented user journeys, read [UX_DELIVERY.md](docs/UX_DELIVERY.md).
+Use the actual planner, recorder, guided assessment and observer worksheet owners
+when extending a step. Keep personal practice and authored demonstrations outside
+observed study data.
+
 ## Purpose and ownership
 
 ScopeBench measures human checking, clarification and repair through a verified

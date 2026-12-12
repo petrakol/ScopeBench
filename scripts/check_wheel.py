@@ -48,6 +48,14 @@ pilot_dir = study_dir.parent / 'software_handoff_pilot_v2'
 pilot = load_study(pilot_dir)
 assert len(pilot['cases']) >= 3
 assert (package / 'handoffs/summary.html').is_file()
+for page in ('planning.html', 'reference.html', 'assessment.html'):
+    assert (package / 'handoffs' / page).is_file()
+from scopebench.handoffs.planning import initial_worksheet, completed_plan
+from scopebench.handoffs.reference import ReferenceWorkspace
+from scopebench.handoffs.assessment_browser import browser_follow_up
+assert initial_worksheet()['people'][0]['role'] == 'reviewer'
+assert callable(completed_plan) and callable(ReferenceWorkspace) and callable(browser_follow_up)
+
 from scopebench.handoffs.assessment_flow import follow_up
 from scopebench.handoffs.assessment_attempts import parse_assessment_attempt
 from scopebench.handoffs.pilot import diagnose_pilot
@@ -69,6 +77,7 @@ print(json.dumps({'wheel_package': str(package), 'resources': 'ok', 'runtime_dep
 
 SERVER_SMOKE = """
 import http.client
+import json
 import socket
 import sys
 import threading
@@ -107,6 +116,15 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             connection.request('GET', '/')
             response = connection.getresponse()
             assert response.status == 200 and 'ScopeBench' in response.read().decode()
+        finally:
+            connection.close()
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+        try:
+            connection.request('GET', '/api/state')
+            response = connection.getresponse()
+            state = json.loads(response.read())
+            assert state['participant'] == {} and state['artifact'] is None
+            assert state['next_action']['target'] == 'takeover'
         finally:
             connection.close()
     finally:

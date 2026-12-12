@@ -15,40 +15,48 @@ less total human effort at the required quality.
 > **Current stage:** development instrument with authored task packs.
 > Human measurement validation and comparative findings remain pending.
 
-## Run the offline demo
+## See the work behind a handoff
 
-**Counting only the completion hides half the recorded work in this example.**
-In the demo, one review of a small Python change passes its
-fixture check after 2 min 20 s of preparation and review. A second review ends
-unresolved after another 2 min 20 s. A third has no session. The records account
-for **at least 4 min 40 s**. The total is unknown. All three are authored examples
-with invented timings. You can inspect the code, handoff and accounting locally.
+The offline example starts with a partner API retry function. It passes **19 of
+23 checks**. Two defects remain — a request can repeat without a stable ID, and
+both kinds of retry delay can exceed the policy limit. Apply either fix, inspect
+the changed code and follow the work through review, repair and assessment.
 
-If you already have the repository, run this from inside your checkout:
+Then compare three hypothetical handoffs. A format that saves the reviewer a
+minute can still cost the team more time to prepare. ScopeBench keeps both costs
+in view, alongside quality and missing evidence.
 
-```bash
-cd "$(git rev-parse --show-toplevel)" && git pull --ff-only && ./start demo
-```
-
-For a new checkout:
+For an existing checkout, run this inside the repository.
 
 ```bash
-git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start demo
+git pull --ff-only && ./start
 ```
 
-| What would you like to do? | Command | What you get |
+For a new checkout, run this once.
+
+```bash
+git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start
+```
+
+| Your next step | Command | Result |
 |---|---|---|
-| See how the accounting works | `./start demo` | A worked example, a readable local report and the evidence to replay it. `./start` opens the same demo. |
-| Try a review yourself | `./start practice` | A guided local browser workspace. Continue your saved review, inspect the policy and change, run checks, and compare attempts and recorded effort. |
-| Explore the recorder | `./start record` | An exploratory pagination review from the v1 development pack. Choose the actual people and stages; inspect the saved report and follow-up instructions. |
-| Prepare a measurement pilot | [Pilot guide](docs/PILOT.md) | The v2 request-retry pack, a private work plan and an actual timing reference. Complete the human decisions before collection. |
+| Explore the example | `./start` | Inspect actual saved Python checks, a team rehearsal and an illustrative comparison. The original three-assignment accounting example and offline replay remain available. |
+| Try a review | `./start practice` | Continue your saved exercise, look up the policy, change the code and run local checks. |
+| Prepare a pilot | `./start plan` | Save a private draft, review the people, stages, permission references and limits, then export a validated plan and its recording command. |
+| Record planned work | Use the command from the planner | Time the actual people, save editor changes, capture versions and account for missing work. |
+| Verify and assess | `./start finish RECORDING` | Open browser prompts for trusted fixed checks or a separate assessor’s findings. |
+| Check recording fidelity | `./start reference REPORT` | Enter the observer’s independent timings, lock the reference to the saved report and inspect discrepancies. |
 
-On macOS or Linux, first setup needs Git, `curl` and internet access to install
-the pinned tools and dependencies. All experiences run locally without a
-model API key. Use `./start demo --no-open` for terminal output only and
-`./start --help` for options. New runs get fresh folders under `.scopebench-runs/`;
-practice continues saved work unless you choose `--new`.
-[Setup recovery and recording guide](docs/REPRODUCING.md)
+All experiences run locally without a model API key. First setup on macOS or
+Linux needs Git, `curl` and internet access to install the pinned runtime.
+`--no-open` prints the address or file path. Keep the terminal open while a local
+workspace is running. Use `./start --help` for options and
+[the recording guide](docs/REPRODUCING.md) for recovery.
+
+The demonstration uses authored tasks. Its Python checks are real software
+results. Its example human timings and workflow comparisons are illustrative.
+Actual participant observations and independent judgments belong in a planned
+pilot. Paid model collection remains pending.
 
 ## Guided practice
 
@@ -78,12 +86,12 @@ The saved plan stays with the recording when you resume it.
 ./start finish PATH_TO_RECORDING
 ```
 
-This default recording is exploratory. For planned pilot collection, follow the
+This default recording is exploratory. `./start plan` prepares the v2 pilot route without manually editing JSON. For planned pilot collection, follow the
 [v2 retry-task procedure](docs/PILOT.md) with its filled private plan and actual
 observation permissions. The [readiness checklist](docs/READINESS.md) separates
 software acceptance from the people and decisions still needed.
 
-The finish command offers ordinary verification and a guided assessor audit.
+The finish command opens ordinary verification and a guided assessor audit in the browser. Use `--terminal` for terminal prompts.
 Verification records the operator’s work. An assessor supplies their own findings
 against the exact captured code. Each new snapshot keeps the earlier evidence
 and opens a readable summary of work, assessment and missing information.

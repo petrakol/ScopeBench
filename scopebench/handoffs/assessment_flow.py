@@ -6,6 +6,7 @@ import re
 import shlex
 import sys
 import time
+from contextvars import ContextVar
 from argparse import Namespace
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +17,24 @@ from .storage import atomic_bundle, atomic_new_json, atomic_replace_json
 from .study import IDENTIFIER, file_hash, read_json
 from .web import checkpoint_artifact
 from .workflow import assessor_packet, now, run_assessment_attempts, run_records
+
+
+# Each browser worker owns its input/output adapter. Terminal callers use the
+# same domain flow with ordinary input, output and monotonic time.
+_interaction: ContextVar = ContextVar("assessment_interaction", default=None)
+
+
+def _say(*values, **options):
+    interaction = _interaction.get()
+    if interaction is None:
+        print(*values, **options)
+    else:
+        interaction.write(options.get("sep", " ").join(str(v) for v in values))
+
+
+def _clock():
+    interaction = _interaction.get()
+    return time.monotonic() if interaction is None else interaction.confirmed_clock()
 
 
 def _context(directory: Path):
@@ -48,9 +67,12 @@ class _Back(Exception):
     pass
 
 
-def _read(prompt: str, checkpoint=None) -> str:
+def _read(prompt: str, checkpoint=None, choices=None) -> str:
     try:
-        value = input(prompt).strip()
+        interaction = _interaction.get()
+        value = (
+            input(prompt) if interaction is None else interaction.read(prompt, checkpoint, choices)
+        ).strip()
     finally:
         if checkpoint is not None:
             checkpoint()
@@ -66,30 +88,50 @@ def _required(prompt: str, checkpoint=None) -> str:
         value = _read(prompt, checkpoint)
         if value:
             return value
-        print("Supply a finding and its reason, or type cancel to save and leave.")
+        _say("Supply a finding and its reason, or type cancel to save and leave.")
 
 
 def _yes(prompt: str, checkpoint=None) -> bool:
     while True:
-        value = _read(prompt, checkpoint).lower()
+        value = _read(prompt, checkpoint, choices=["yes", "no"]).lower()
         if value in {"y", "yes", "n", "no", ""}:
             return value in {"y", "yes"}
-        print("Answer yes or no, or type cancel to leave.")
+        _say("Answer yes or no, or type cancel to leave.")
 
 
 def _publish(directory: Path) -> None:
     from .record import publish_report
 
-    publish_report(directory)
+    target = publish_report(directory)
+    interaction = _interaction.get()
+    if interaction is not None:
+        interaction.report = target
 
 
 def _verify(directory: Path) -> int:
     from .cli import _verify as verify
 
     assignment, session, artifact, submission, _ = _context(directory)
-    print("The local checks execute the captured Python function in a bounded worker.")
-    if not _yes("Run these checks on code you trust here? [y/N] "):
-        return 0
+    interaction = _interaction.get()
+
+    def show_code():
+        _say(
+            f"Captured submission {submission['submission_id']} · SHA-256 {submission['artifact_hash']}"
+        )
+        _say(artifact.read_text(encoding="utf-8"))
+        _say("The local checks execute this captured Python function in a bounded worker.")
+
+    # Terminal opt-out remains read-only. In the browser, selecting the actual
+    # operator begins verification before the captured code is disclosed, so
+    # inspection and the execution decision stay in the operational interval.
+    if interaction is None:
+        show_code()
+        if not _yes("Run these checks on code you trust here? [y/N] "):
+            return 0
+    else:
+        _say(
+            "Choose the actual operator before opening the captured code. This starts their verification timer. Execution still needs a separate explicit decision."
+        )
     actor = _required("Your planned operator ID for this verification: ")
     allowed = {
         p.actor_id
@@ -97,7 +139,7 @@ def _verify(directory: Path) -> int:
         if p.role not in {"assessor", "observer", "measurement_operator"}
     }
     while actor not in allowed:
-        print(
+        _say(
             "Choose an operator from the recorded operational roster: " + ", ".join(sorted(allowed))
         )
         actor = _required("Your planned operator ID for this verification: ")
@@ -109,27 +151,44 @@ def _verify(directory: Path) -> int:
         expected_revision=len(session.events),
     )
     recorder.start(actor, "verification")
-    output = directory / "run/checks" / f"automatic-{uuid4().hex}.json"
+    if interaction is not None:
+        interaction.verification = (recorder, actor)
     args = Namespace(
         assignment=directory / "work/assignment.json",
         session=directory / "work/session.json",
         submission=submission["submission_id"],
         allow_code_execution=True,
-        out=output,
+        out=directory / "run/checks" / f"automatic-{uuid4().hex}.json",
     )
+    reviewed = False
     try:
+        if interaction is not None:
+            show_code()
+            if not _yes("Run these checks on code you trust here? [y/N] "):
+                _say(
+                    "Checks were not run. Your code-inspection work is retained. The captured submission remains available; continue ordinary review when ready."
+                )
+                return 0
         result = verify(args)
-        print(
+        _say(
             f"Checks passed {sum(c['passed'] for c in result['checks'])} of {len(result['checks'])}."
         )
         if result["error"]:
-            print(f"Task quality remains unknown. {result['error']}")
+            _say(f"Task quality remains unknown. {result['error']}")
         _read("Press Enter when you have reviewed the check result, or cancel to leave. ")
+        ready = _yes("Submit this checked candidate for independent assessment? [y/N] ")
+        reviewed = True
     finally:
         state = recorder.snapshot()
         if any(active["actor_id"] == actor for active in state["active"]):
-            recorder.pause(actor)
-    ready = _yes("Submit this checked candidate for independent assessment? [y/N] ")
+            if interaction is not None and interaction.interrupted:
+                recorder.recover()
+            else:
+                recorder.pause(actor)
+        if interaction is not None:
+            interaction.verification = None
+            if not reviewed:
+                _publish(directory)
     if ready:
         fingerprint = checkpoint_artifact(directory / "work/assignment.json", assignment)
         if fingerprint != submission["artifact_hash"]:
@@ -137,13 +196,13 @@ def _verify(directory: Path) -> int:
                 "the workspace changed during checking; resume review before submitting"
             )
         recorder.submit("resolved", fingerprint, reason="Operator completed ordinary verification")
-        # A new operational submission has a new identifier. Check its captured
-        # bytes through the existing owner instead of relabeling the earlier outcome.
+        # The operational submission has a new identifier. Check its own captured
+        # bytes instead of relabeling the earlier outcome.
         args.submission = recorder.snapshot()["submission_id"]
         args.out = directory / "run/checks" / f"automatic-{uuid4().hex}.json"
         result = verify(args)
     else:
-        print("The assignment is open for further review or repair. Earlier checks are retained.")
+        _say("The assignment is open for further review or repair. Earlier checks are retained.")
     _publish(directory)
     return 3 if result["error"] else 0
 
@@ -171,7 +230,7 @@ def _drafts(directory: Path, actor: str) -> list[tuple[Path, dict]]:
 def _assessment(directory: Path) -> int:
     # One interactive writer owns recovery state; a lost process releases this
     # operating-system lock without turning its downtime into assessment effort.
-    with _locked(directory / "work/assessment-flow"):
+    with _locked(directory / "work/assessment-flow", blocking=_interaction.get() is None):
         return _assessment_locked(directory)
 
 
@@ -180,15 +239,15 @@ def _assessment_locked(directory: Path) -> int:
     from .cli import _assess
 
     assignment, session, artifact, submission, checks = _context(directory)
-    print("This records an extra study-only acceptance audit of the captured submission.")
-    print(
+    _say("This records an extra study-only acceptance audit of the captured submission.")
+    _say(
         "Type cancel to save and leave; back returns to the preceding criterion or leaves a prompt."
     )
     if not _yes("Begin or resume an assessment you will perform yourself? [y/N] "):
         return 0
     actor = _required("Your assessor ID: ")
     while not IDENTIFIER.fullmatch(actor):
-        print("Use letters, digits, dots, dashes or underscores for the assessor ID.")
+        _say("Use letters, digits, dots, dashes or underscores for the assessor ID.")
         actor = _required("Your assessor ID: ")
     all_drafts = _drafts(directory, actor)
     current_binding = {
@@ -201,7 +260,7 @@ def _assessment_locked(directory: Path) -> int:
         (path, value) for path, value in all_drafts if value.get("binding") == current_binding
     ]
     if not drafts and all_drafts:
-        print(
+        _say(
             "An earlier draft is bound to another submission. Its findings and effort are retained."
         )
         choice = _read(
@@ -281,7 +340,7 @@ def _assessment_locked(directory: Path) -> int:
                     recovered_findings = True
         if recovered_findings:
             atomic_replace_json(draft_path, draft)
-        print(f"Continuing assessment {draft['attempt_id']} for {submission['submission_id']}.")
+        _say(f"Continuing assessment {draft['attempt_id']} for {submission['submission_id']}.")
     else:
         independent = _yes(
             "Are you independent of the people who prepared, reviewed or repaired it? [y/N] "
@@ -298,9 +357,9 @@ def _assessment_locked(directory: Path) -> int:
         supersedes = None
         supersession_reason = None
         if previous:
-            print("Your earlier judgments for this captured submission are retained.")
+            _say("Your earlier judgments for this captured submission are retained.")
             for row in previous:
-                print(f"{row['record_id']} accepted={row['accepted']}")
+                _say(f"{row['record_id']} accepted={row['accepted']}")
             while True:
                 supersedes = (
                     _read("Earlier record ID to correct, or Enter to add a separate judgment: ")
@@ -308,7 +367,7 @@ def _assessment_locked(directory: Path) -> int:
                 )
                 if supersedes is None or supersedes in {row["record_id"] for row in previous}:
                     break
-                print("Choose one of your earlier judgments for this exact submission.")
+                _say("Choose one of your earlier judgments for this exact submission.")
             if supersedes is not None:
                 supersession_reason = _required("Why is that earlier judgment being corrected? ")
         attempt_id = uuid4().hex
@@ -416,14 +475,18 @@ def _assessment_locked(directory: Path) -> int:
         # No wall-clock gap is charged after a lost process. Last checkpoint is
         # a lower bound and the unobserved part of that segment remains unknown.
         close_segment("interrupted", unknown=True)
-        print(
+        _say(
             "Recovered the last timed checkpoint. Unobserved time remains unknown; downtime is excluded."
         )
 
-    print(f"\n{packet['title']}\n{packet['task']}\n")
-    print((packet_dir / "submitted_solution.py").read_text(encoding="utf-8"))
-    print(f"Captured code, criteria and draft are saved at {packet_dir}")
-    started = time.monotonic()
+    _say(f"\n{packet['title']}\n{packet['task']}\n")
+    _say((packet_dir / "submitted_solution.py").read_text(encoding="utf-8"))
+    _say(f"Captured code, criteria and draft are saved at {packet_dir}")
+    for finding in draft["findings"].values():
+        _say(
+            f"Saved finding {finding['criterion_id']}: {finding['satisfied']} · {finding['rationale']}"
+        )
+    started = _clock()
     draft["active_segment"] = {
         "record_id": uuid4().hex,
         "segment_index": len(draft["segments"]) + 1,
@@ -436,16 +499,20 @@ def _assessment_locked(directory: Path) -> int:
     def checkpoint():
         if draft["active_segment"] is None:
             return
-        draft["active_segment"]["seconds_lower_bound"] = max(0.0, time.monotonic() - started)
+        draft["active_segment"]["seconds_lower_bound"] = max(0.0, _clock() - started)
         save()
 
     def find(criterion: dict, index: int):
-        print(f"\n{criterion['requirement']}")
+        _say(f"\n{criterion['requirement']}")
         while True:
-            answer = _required("Criterion satisfied? [yes/no/unknown] ", checkpoint).lower()
+            answer = _read(
+                "Criterion satisfied? [yes/no/unknown] ",
+                checkpoint,
+                choices=["yes", "no", "unknown"],
+            ).lower()
             if answer in {"yes", "no", "unknown"}:
                 break
-            print("Choose yes, no or unknown for this criterion.")
+            _say("Choose yes, no or unknown for this criterion.")
         rationale = _required("Your finding and supporting reason: ", checkpoint)
         value = {
             "criterion_id": criterion["criterion_id"],
@@ -461,6 +528,7 @@ def _assessment_locked(directory: Path) -> int:
         atomic_new_json(target, value)
         draft["finding_files"][criterion["criterion_id"]] = target.name
         checkpoint()
+        _say(f"Saved finding: {answer} · {rationale}")
 
     try:
         index = 0
@@ -484,7 +552,7 @@ def _assessment_locked(directory: Path) -> int:
             index += 1
         criteria = [draft["findings"][c["criterion_id"]] for c in packet["criteria"]]
         if any(row["satisfied"] is None for row in criteria):
-            print(
+            _say(
                 "The assessment remains unfinished. Resume this draft to complete the unknown findings."
             )
             incomplete = packet_dir / "incomplete-findings.json"
@@ -499,7 +567,7 @@ def _assessment_locked(directory: Path) -> int:
                 "Do you accept this submitted result for its stated task? [y/N] ", checkpoint
             )
             if accepted and not all(row["satisfied"] for row in criteria):
-                print(
+                _say(
                     "An accepted result requires every criterion to be satisfied. Type back to revise a finding."
                 )
                 continue
@@ -510,13 +578,13 @@ def _assessment_locked(directory: Path) -> int:
                 "Number of material errors you found (including zero): ", checkpoint
             )
             if not material.isascii() or not material.isdecimal() or len(material) > 8:
-                print("Material errors must be a nonnegative integer.")
+                _say("Material errors must be a nonnegative integer.")
                 continue
             if draft["accepted"] and int(material):
-                print("Acceptance requires zero material errors.")
+                _say("Acceptance requires zero material errors.")
                 continue
             if int(material) and all(row["satisfied"] for row in criteria):
-                print(
+                _say(
                     "Material errors require a corresponding unsatisfied criterion; type back to revise."
                 )
                 continue
@@ -567,12 +635,16 @@ def _assessment_locked(directory: Path) -> int:
         draft["active_segment"] = None
         draft["status"] = "completed"
         save()
-        print(f"Assessment saved at {target}")
+        _say(
+            f"Your judgment: {'accepted' if draft['accepted'] else 'rejected'} · {draft['material_errors']} material errors. {draft['rationale']}"
+        )
+        _say(f"Assessment saved at {target}")
         _publish(directory)
         return 0
     except (KeyboardInterrupt, EOFError):
         checkpoint()
-        close_segment("interrupted")
+        interaction = _interaction.get()
+        close_segment("interrupted", unknown=interaction is not None and interaction.interrupted)
         _publish(directory)
         raise
     except (_Cancelled, _Back) as exc:
@@ -582,7 +654,7 @@ def _assessment_locked(directory: Path) -> int:
         checkpoint()
         close_segment("cancelled")
         _publish(directory)
-        print(
+        _say(
             "Assessment paused. Findings and timed work are retained; relaunch to resume this exact draft."
         )
         return 0
@@ -609,7 +681,7 @@ def follow_up(directory: Path, *, action: str = "choose") -> int:
         _, sessions, _ = run_records(directory / "run")
         state = derive(parse_session(sessions[0])) if sessions else None
         if state is None or state["status"] == "in_progress" or state["active"]:
-            print("The recorded assignment still needs review or explicit timer recovery.")
+            _say("The recorded assignment still needs review or explicit timer recovery.")
             resume = shlex.join(
                 [
                     sys.executable,
@@ -621,10 +693,10 @@ def follow_up(directory: Path, *, action: str = "choose") -> int:
                     str(directory),
                 ]
             )
-            print(f"Resume the same recording with {resume}")
+            _say(f"Resume the same recording with {resume}")
             return 0
     _context(directory)
-    print(f"Saved recording {directory}")
+    _say(f"Saved recording {directory}")
     try:
         if action == "choose":
             while True:
@@ -634,7 +706,7 @@ def follow_up(directory: Path, *, action: str = "choose") -> int:
                 action = {"v": "verify", "a": "assess", "": "leave"}.get(value, value)
                 if action in {"verify", "assess", "leave"}:
                     break
-                print("Choose verification, assessment or leave.")
+                _say("Choose verification, assessment or leave.")
         if action == "verify":
             return _verify(directory)
         if action == "assess":
@@ -643,8 +715,8 @@ def follow_up(directory: Path, *, action: str = "choose") -> int:
             return 0
         raise ValueError("choose verification, assessment or leave")
     except (_Cancelled, _Back):
-        print("Follow-up cancelled. Existing recording and drafts are retained.")
+        _say("Follow-up cancelled. Existing recording and drafts are retained.")
         return 0
     except (KeyboardInterrupt, EOFError):
-        print("\nFollow-up stopped. Existing recording and completed results are retained.")
+        _say("\nFollow-up stopped. Existing recording and completed results are retained.")
         return 130

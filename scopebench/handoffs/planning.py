@@ -1,0 +1,407 @@
+"""Private pilot planning through the existing work-plan validators.
+
+A saved worksheet is authoring material. It creates no session and grants no
+permission. Exported versions are immutable and remain separate from drafts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import math
+import re
+import secrets
+import socket
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+
+from .pilot import PILOT_TEXT_FIELDS, TOLERANCES, pilot_missing_decisions
+from .quickstart import open_local
+from .record import _command, _work_plan
+from .recorder import _locked
+from .storage import (
+    atomic_bundle,
+    atomic_new_json,
+    atomic_replace_json,
+    encoded_json,
+    validate_run_parent,
+)
+from .study import default_study_dir, read_json
+
+SCHEMA = "scopebench.pilot.worksheet.v1"
+TASKS = {"retry_clean", "retry_repair", "retry_policy"}
+CONDITIONS = {"ordinary", "checklist", "evidence"}
+ROLES = {"", "preparer", "reviewer", "respondent", "maintainer", "verifier", "facilitator"}
+STAGES = {"preparation", "review", "clarification", "response", "repair", "recheck", "verification"}
+TEXT_KEYS = PILOT_TEXT_FIELDS | TOLERANCES
+LIMIT = 131072
+
+
+def initial_worksheet() -> dict:
+    return {
+        "task": "",
+        "condition": "",
+        "people": [{"id": "", "role": "reviewer", "work": []}],
+        **{key: "" for key in TEXT_KEYS},
+        "workflow": "Partner API retry policy maintenance review",
+    }
+
+
+def parse_worksheet(value: object) -> dict:
+    if not isinstance(value, dict) or set(value) != set(initial_worksheet()):
+        raise ValueError("The worksheet has missing or unsupported fields.")
+    for key in TEXT_KEYS | {"task", "condition"}:
+        if not isinstance(value[key], str) or len(value[key]) > 8000:
+            raise ValueError("Worksheet fields must be text of at most 8,000 characters.")
+    if value["task"] not in TASKS | {""} or value["condition"] not in CONDITIONS | {""}:
+        raise ValueError("Choose a supported pilot task and handoff.")
+    people = value["people"]
+    if not isinstance(people, list) or not 1 <= len(people) <= 100:
+        raise ValueError("The worksheet needs between 1 and 100 people.")
+    for i, person in enumerate(people):
+        if not isinstance(person, dict) or set(person) != {"id", "role", "work"}:
+            raise ValueError("Each person needs an ID, role and planned stages.")
+        if not isinstance(person["id"], str) or len(person["id"]) > 96:
+            raise ValueError("A person ID must be at most 96 characters.")
+        if not isinstance(person["role"], str) or person["role"] not in ROLES:
+            raise ValueError("Choose a supported operational role.")
+        if i == 0 and person["role"] != "reviewer":
+            raise ValueError("The first person is the assigned reviewer.")
+        work = person["work"]
+        if (
+            not isinstance(work, list)
+            or any(not isinstance(s, str) or s not in STAGES for s in work)
+            or len(work) != len(set(work))
+        ):
+            raise ValueError("Choose each supported operational stage once per person.")
+    return value
+
+
+def completed_plan(worksheet: dict, confirmed: object) -> dict:
+    value = parse_worksheet(worksheet)
+    if confirmed is not True:
+        raise ValueError(
+            "Review the plan and confirm the actual operational scope before exporting."
+        )
+    if value["task"] not in TASKS or value["condition"] not in CONDITIONS:
+        raise ValueError("Choose the assigned task and handoff.")
+    pilot = {key: value[key].strip() or None for key in PILOT_TEXT_FIELDS}
+    tolerances = {}
+    for key in TOLERANCES:
+        raw = value[key].strip()
+        if not re.fullmatch(r"(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", raw):
+            raise ValueError("Enter all three limits as finite nonnegative numbers.")
+        number = float(raw)
+        if not math.isfinite(number) or (number == 0 and any(c in "123456789" for c in raw)):
+            raise ValueError("Limits must be finite and large enough to retain their value.")
+        if key == "max_missing_actor_stages" and (not raw.isdecimal() or number > 9007199254740991):
+            raise ValueError("Missed stages must be a whole count from 0 to 9007199254740991.")
+        tolerances[key] = number
+    pilot["predeclared_tolerances"] = tolerances
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", str(pilot["source_commit"])):
+        raise ValueError("Use the full 40-character source revision.")
+    people = value["people"]
+    plan = _work_plan(
+        {
+            "participants": [{"actor_id": p["id"].strip(), "role": p["role"]} for p in people],
+            "work_scope_declared": True,
+            "work_requirements": [
+                {"actor_id": p["id"].strip(), "activity": stage}
+                for p in people
+                for stage in p["work"]
+            ],
+            "pilot": pilot,
+        },
+        people[0]["id"].strip(),
+    )
+    if "review" not in people[0]["work"]:
+        raise ValueError("Include Review for the assigned reviewer.")
+    if value["task"] == "retry_policy" and (
+        "clarification" not in people[0]["work"]
+        or not any(p["role"] == "respondent" and "response" in p["work"] for p in people[1:])
+    ):
+        raise ValueError(
+            "The missing-policy task needs the reviewer to ask and a separate policy owner to answer."
+        )
+    missing = pilot_missing_decisions(pilot)
+    if missing:
+        raise ValueError("Complete these pilot decisions: " + ", ".join(missing))
+    return plan
+
+
+def _read_draft(directory: Path) -> dict:
+    path = directory / "draft.json"
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
+        raise ValueError("The saved planning draft is missing, linked or too large.")
+    value = read_json(path)
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"schema_version", "revision", "worksheet", "page", "operation"}
+        or value["schema_version"] != SCHEMA
+    ):
+        raise ValueError("Unsupported planning draft. Keep its original bytes.")
+    if (
+        type(value["revision"]) is not int
+        or value["revision"] < 0
+        or type(value["page"]) is not int
+        or not 0 <= value["page"] <= 4
+    ):
+        raise ValueError("Invalid draft revision or step.")
+    parse_worksheet(value["worksheet"])
+    op = value["operation"]
+    if op is not None and (
+        not isinstance(op, dict)
+        or set(op) != {"id", "sha256"}
+        or not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", str(op["id"]))
+        or not re.fullmatch(r"[a-f0-9]{64}", str(op["sha256"]))
+    ):
+        raise ValueError("Invalid saved planning operation.")
+    return value
+
+
+def prepare(out: Path, resume: Path | None = None) -> Path:
+    if resume is not None:
+        raw = resume.expanduser().absolute()
+        if raw.is_symlink():
+            raise ValueError("Resume the original planning directory.")
+        directory = validate_run_parent(raw)
+        _read_draft(directory)
+        return directory
+    parent = validate_run_parent(out)
+    parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="plan-", dir=parent))
+    atomic_new_json(
+        directory / "draft.json",
+        {
+            "schema_version": SCHEMA,
+            "revision": 0,
+            "worksheet": initial_worksheet(),
+            "page": 0,
+            "operation": None,
+        },
+    )
+    return directory
+
+
+def create_app(directory: Path) -> FastAPI:
+    directory = prepare(directory, resume=directory)
+    token = secrets.token_urlsafe(32)
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.token = token
+    app.state.directory = directory
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        try:
+            host = urlsplit("http://" + request.headers.get("host", ""))
+        except ValueError:
+            return JSONResponse(
+                {"detail": "Use this planner on its local address."}, status_code=403
+            )
+        if (
+            host.hostname != "127.0.0.1"
+            or request.client is None
+            or request.client.host not in {"127.0.0.1", "testclient"}
+        ):
+            return JSONResponse(
+                {"detail": "Use this planner on its local address."}, status_code=403
+            )
+        origin = request.headers.get("origin")
+        if origin is not None and origin != "http://" + request.headers.get("host", ""):
+            return JSONResponse(
+                {"detail": "The page origin does not match this planner."}, status_code=403
+            )
+        if request.method != "GET" and request.headers.get("x-scopebench-token") != token:
+            return JSONResponse(
+                {"detail": "Reopen the local planner page before saving."}, status_code=403
+            )
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        )
+        return response
+
+    def state():
+        return {
+            **_read_draft(directory),
+            "directory": str(directory),
+            "resume_command": _command("plan", "--resume", str(directory)),
+        }
+
+    @app.get("/", response_class=HTMLResponse)
+    def page():
+        return Path(__file__).with_name("planning.html").read_text().replace("__TOKEN__", token)
+
+    @app.get("/api/state")
+    def get_state():
+        with _locked(directory / "draft.json"):
+            return state()
+
+    @app.post("/api/action")
+    async def action(request: Request):
+        try:
+            raw = bytearray()
+            async for chunk in request.stream():
+                raw.extend(chunk)
+                if len(raw) > LIMIT:
+                    raise ValueError("The worksheet exceeds 128 KiB. Shorten the entries.")
+
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("Duplicate JSON fields are refused.")
+                    result[key] = value
+                return result
+
+            def constant(value):
+                raise ValueError("Numbers must be finite.")
+
+            body = json.loads(raw, object_pairs_hook=unique, parse_constant=constant)
+            if not isinstance(body, dict) or set(body) != {
+                "action",
+                "operation_id",
+                "expected_revision",
+                "worksheet",
+                "page",
+                "confirmed",
+            }:
+                raise ValueError("The planning action has missing or unsupported fields.")
+            if (
+                body["action"] not in {"save", "export"}
+                or not isinstance(body["operation_id"], str)
+                or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", body["operation_id"])
+            ):
+                raise ValueError("Unsupported planning operation.")
+            if (
+                type(body["expected_revision"]) is not int
+                or body["expected_revision"] < 0
+                or type(body["page"]) is not int
+                or not 0 <= body["page"] <= 4
+                or type(body["confirmed"]) is not bool
+            ):
+                raise ValueError("Invalid planning revision, step or confirmation.")
+            parse_worksheet(body["worksheet"])
+            fingerprint = hashlib.sha256(
+                json.dumps(body, sort_keys=True, allow_nan=False).encode()
+            ).hexdigest()
+            op = {"id": body["operation_id"], "sha256": fingerprint}
+            with _locked(directory / "draft.json"):
+                current = _read_draft(directory)
+                exports = directory / "exports"
+                if exports.is_symlink():
+                    raise ValueError("The export directory cannot be a symbolic link.")
+                export = exports / body["operation_id"]
+                if export.is_symlink():
+                    raise ValueError("An exported version cannot be a symbolic link.")
+                if export.exists():
+                    if (export / "receipt.json").is_symlink() or (
+                        export / "plan.json"
+                    ).is_symlink():
+                        raise ValueError("An exported version cannot contain symbolic links.")
+                    receipt = read_json(export / "receipt.json")
+                    if receipt["operation"] != op:
+                        raise ValueError("This operation ID belongs to different content.")
+                    return {**state(), "export": receipt}
+                if (
+                    current["operation"] is not None
+                    and current["operation"]["id"] == body["operation_id"]
+                ):
+                    if current["operation"] != op:
+                        raise ValueError("This operation ID belongs to different content.")
+                    return state()
+                if current["revision"] != body["expected_revision"]:
+                    raise HTTPException(
+                        409,
+                        "This draft changed in another page. Reopen to inspect the saved version; your current entries remain visible.",
+                    )
+                if body["action"] == "save":
+                    updated = {
+                        "schema_version": SCHEMA,
+                        "revision": current["revision"] + 1,
+                        "worksheet": body["worksheet"],
+                        "page": body["page"],
+                        "operation": op,
+                    }
+                    if len(encoded_json(updated)) > LIMIT:
+                        raise ValueError("The saved draft exceeds 128 KiB. Shorten the entries.")
+                    atomic_replace_json(directory / "draft.json", updated)
+                    return state()
+                plan_value = completed_plan(body["worksheet"], body["confirmed"])
+                study = default_study_dir().with_name("software_handoff_pilot_v2")
+                target = export / "plan.json"
+                command = _command(
+                    "record",
+                    "--study",
+                    str(study),
+                    "--case",
+                    body["worksheet"]["task"],
+                    "--condition",
+                    body["worksheet"]["condition"],
+                    "--plan",
+                    str(target),
+                )
+                receipt = {
+                    "operation": op,
+                    "path": str(target),
+                    "reviewer_id": plan_value["participants"][0]["actor_id"],
+                    "command": command,
+                    "task": body["worksheet"]["task"],
+                    "condition": body["worksheet"]["condition"],
+                }
+
+                def build(stage):
+                    atomic_new_json(stage / "plan.json", plan_value)
+                    atomic_new_json(stage / "receipt.json", receipt)
+
+                atomic_bundle(export, build)
+                return {**state(), "export": receipt}
+        except HTTPException:
+            raise
+        except (ValueError, KeyError, TypeError, RecursionError, UnicodeError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    return app
+
+
+def plan(out: Path, *, resume: Path | None = None, open_browser: bool = True) -> int:
+    directory = prepare(out, resume)
+    with (
+        _locked(directory / "planner-server", blocking=False),
+        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener,
+    ):
+        listener.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/"
+        app = create_app(directory)
+
+        class PlannerServer(uvicorn.Server):
+            async def startup(self, sockets=None):
+                await super().startup(sockets=sockets)
+                if self.started:
+                    print(f"Open your pilot planner: {url}", flush=True)
+                    print(f"Private draft: {directory}", flush=True)
+                    print(
+                        f"Resume later: {_command('plan', '--resume', str(directory))}", flush=True
+                    )
+                    print(
+                        "Save in the page before closing. Ctrl-C stops the planner. Saving a plan never starts a recording.",
+                        flush=True,
+                    )
+                    if open_browser:
+                        await asyncio.to_thread(open_local, url)
+
+        try:
+            PlannerServer(uvicorn.Config(app, access_log=False, log_level="warning")).run(
+                sockets=[listener]
+            )
+        except KeyboardInterrupt:
+            pass
+    return 0

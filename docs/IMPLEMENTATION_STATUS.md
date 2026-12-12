@@ -12,6 +12,31 @@ is the concrete handoff for those actual people and decisions.
 The exact merged source, commands, results, local artifact checksums and blocked
 checks for 0.8.0 are recorded in [VERIFICATION_0.8.0.md](VERIFICATION_0.8.0.md).
 
+The complete 12 December product routes and their evidence boundaries are mapped
+in [UX_DELIVERY.md](UX_DELIVERY.md).
+
+## Connected workflow delivery, 12 December 2026
+
+The 0.9.0 interfaces connect the actual private planner, recorder, guided browser
+verification/assessment and observer worksheet to the existing mutation and
+analysis owners. The offline demo now opens with two defects and saved real
+Python check outputs. Personal practice preserves the existing drafts and
+history. Reports lead with all assigned work, quality and missing effort.
+[UX_DELIVERY.md](UX_DELIVERY.md) maps each route and its evidence boundary.
+[VERIFICATION_0.9.0.md](VERIFICATION_0.9.0.md) records the exact verification scope,
+commands, observed results and unresolved platform/human checks.
+
+Browser verification now records preflight reading, execution consent, result
+inspection and sign-off under the actual operator, including refusal/cancel
+without code execution. Earlier captures and incomplete effort are retained.
+
+The full suite passed on both supported Python branches, clean package and
+source rebuild checks passed, and both dependency audits found no known
+vulnerabilities. Native Linux WebKit checks covered the specific wide/narrow
+journeys listed in the receipt. Mac and assistive-technology acceptance, actual
+pilot observations, practitioner/method decisions and outside reproduction
+remain pending. Version 0.9.0 is prepared in source; no new release tag is claimed.
+
 ## Delivery of the eleven targeted tasks
 
 | Task | Software and preparation delivered | Remaining acceptance or human input |

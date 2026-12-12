@@ -24,20 +24,24 @@ Usage: ./start [demo] [--no-open] [--out PATH]
                         [--browser | --terminal]
        ./start record [--out PATH] [--resume PATH] [--plan FILE]
                       [--study PATH] [--case ID] [--condition ID] [--no-open]
-       ./start finish PATH
-       ./start assess PATH
+       ./start plan [--out PATH] [--resume PATH] [--no-open]
+       ./start reference REPORT [--out PATH] [--resume PATH] [--no-open]
+       ./start finish PATH [--browser | --terminal] [--no-open]
+       ./start assess PATH [--browser | --terminal] [--no-open]
        ./start summary REPORT [--run PATH] [--out FILE] [--no-open]
        ./start -- <scopebench arguments>
 
   demo          Explore a worked example with invented times (the default).
   practice      Continue your latest browser review, or begin your first.
   record        Record or resume a local review with the planned people.
+  plan          Prepare and save a private pilot plan in the browser.
+  reference     Compare an observer reference with an exact saved report.
   finish        Inspect a saved recording and choose its next action.
   assess        Record an assessor's own findings for the captured submission.
   summary       Open a readable summary of a saved report.
 
-  --browser     Open practice in the local browser (the default).
-  --terminal    Use the practice prompts in this terminal.
+  --browser     Open practice, finish or assessment in the browser (default).
+  --terminal    Use prompts for practice, finish or assessment in this terminal.
   --new         Start a separate browser practice exercise.
   --no-open     Print the report path or local URL without opening a browser.
   --out PATH    Save output beneath PATH (or to FILE for summary).
@@ -57,8 +61,10 @@ validate_options() {
         case "$1" in
             -h|--help) usage; exit 0 ;;
             --browser|--terminal)
-                [ "$scopebench_mode" = practice ] ||
-                    fail "Option $1 is available only for practice." 'Run ./start practice --help.'
+                case "$scopebench_mode" in
+                    practice|finish|assess) ;;
+                    *) fail "Option $1 applies to practice, finish or assess." 'Run ./start --help.' ;;
+                esac
                 scopebench_requested_interface=${1#--}
                 if [ -n "$scopebench_practice_interface_set" ] &&
                     [ "$scopebench_practice_interface" != "$scopebench_requested_interface" ]; then
@@ -77,14 +83,14 @@ validate_options() {
             --no-open)
                 scopebench_no_open=1
                 case "$scopebench_mode" in
-                    demo|practice|record|summary) ;;
+                    demo|practice|record|summary|plan|reference|finish|assess) ;;
                     *) fail 'This command runs in the terminal.' "Run ./start $scopebench_mode --help." ;;
                 esac
                 shift
                 ;;
             --out|--resume|--study|--case|--condition|--plan|--run)
                 case "$scopebench_mode:$1" in
-                    demo:--out|practice:--out|practice:--resume|record:--out|record:--resume|record:--study|record:--case|record:--condition|record:--plan|summary:--out|summary:--run) ;;
+                    plan:--out|plan:--resume|reference:--out|reference:--resume|demo:--out|practice:--out|practice:--resume|record:--out|record:--resume|record:--study|record:--case|record:--condition|record:--plan|summary:--out|summary:--run) ;;
                     *) fail "Option $1 is unavailable for $scopebench_mode." "Run ./start $scopebench_mode --help." ;;
                 esac
                 case "${2:-}" in
@@ -98,16 +104,15 @@ validate_options() {
             -*) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
             *)
                 case "$scopebench_mode" in
-                    finish|assess|summary) scopebench_target_count=$((scopebench_target_count + 1)) ;;
+                    finish|assess|summary|reference) scopebench_target_count=$((scopebench_target_count + 1)) ;;
                     *) fail "Unknown start option: $1" 'Run ./start --help for the supported commands.' ;;
                 esac
                 shift
                 ;;
         esac
     done
-    if [ "$scopebench_mode" = practice ] &&
-        [ "$scopebench_practice_interface" = terminal ] && [ "$scopebench_no_open" -eq 1 ]; then
-        fail '--no-open applies to browser practice.' 'Run ./start practice --terminal without --no-open.'
+    if [ "$scopebench_practice_interface" = terminal ] && [ "$scopebench_no_open" -eq 1 ]; then
+        fail '--no-open applies to a browser workspace.' 'Remove --no-open when using --terminal.'
     fi
     if [ "$scopebench_practice_new" -eq 1 ]; then
         [ "$scopebench_practice_interface" = browser ] ||
@@ -116,7 +121,7 @@ validate_options() {
             fail 'Choose a new exercise or a saved exercise.' 'Run ./start practice --new, or ./start practice --resume PATH.'
     fi
     case "$scopebench_mode:$scopebench_target_count" in
-        finish:1|assess:1|summary:1|demo:0|practice:0|record:0) ;;
+        finish:1|assess:1|summary:1|reference:1|plan:0|demo:0|practice:0|record:0) ;;
         *) fail 'Supply one saved recording or report path.' "Run ./start $scopebench_mode --help." ;;
     esac
 }
@@ -128,11 +133,19 @@ case "${1:-}" in
         scopebench_mode=command
         ;;
     *)
-        case "${1:-}" in demo|practice|record|finish|assess|summary) scopebench_mode=$1; shift ;; esac
+        case "${1:-}" in demo|practice|record|finish|assess|summary|plan|reference) scopebench_mode=$1; shift ;; esac
         validate_options "$@"
         case "$scopebench_mode" in
             demo) set -- handoff quickstart "$@" ;;
-            assess) set -- handoff guided-assess "$@" ;;
+            assess|finish)
+                scopebench_flow=$scopebench_mode
+                [ "$scopebench_flow" != assess ] || scopebench_flow=guided-assess
+                if [ -z "$scopebench_practice_interface_set" ]; then
+                    set -- handoff "$scopebench_flow" --browser "$@"
+                else
+                    set -- handoff "$scopebench_flow" "$@"
+                fi
+                ;;
             practice)
                 if [ -z "$scopebench_practice_interface_set" ]; then
                     set -- handoff practice --browser "$@"
@@ -292,6 +305,8 @@ case "$scopebench_mode" in
         ;;
     record) progress 3 'Preparing your local recording' ;;
     finish|assess|summary) progress 3 'Opening the saved result' ;;
+    plan) progress 3 'Opening your private pilot planner' ;;
+    reference) progress 3 'Opening the observer worksheet' ;;
 esac
 # The recorder treats Ctrl-C as a request to close and save. Release the setup
 # shell so its interrupt handler cannot override the command's exit status.

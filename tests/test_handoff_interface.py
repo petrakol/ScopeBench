@@ -254,8 +254,11 @@ def test_local_mutations_require_host_origin_and_token(tmp_path):
         == 403
     )
     state = c.get("/api/state").json()
-    assert "acceptance_criteria" in state["participant"]
-    assert "grader" not in json.dumps(state["participant"])
+    assert state["participant"] == {} and state["artifact"] is None
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    exposed = action(c, app, "reveal", actor_id="reviewer").json()
+    assert "acceptance_criteria" in exposed["participant"]
+    assert "grader" not in json.dumps(exposed["participant"])
     assert c.get("/").headers["cache-control"] == "no-store"
 
 
@@ -669,7 +672,8 @@ def test_saved_submission_survives_later_workspace_edits(tmp_path):
         == 0
     )
     assert json.loads((tmp_path / "assessment.json").read_text())["artifact_hash"] == digest
-    preview = c.get("/api/state").json()
+    assert c.get("/api/state").json()["artifact"] is None
+    preview = action(c, app, "preview", actor_id="reviewer").json()
     assert preview["artifact_source"] == "submitted"
     assert preview["artifact"] != "Edited after submission"
     assert hashlib.sha256(preview["artifact"].encode()).hexdigest() == digest
@@ -1197,7 +1201,9 @@ def test_real_http_continuous_contact_allows_normal_external_editor_work(local_h
     assert paused["session"]["intervals"][0]["duration_seconds"] == 20
     assert not paused["session"]["intervals"][0]["recovered"]
     assert paused["workspace_file"] == str(http.directory / "workspace/solution.py")
-    assert paused["artifact"].startswith("# Saved in an external editor: 3")
+    assert paused["artifact"] is None
+    preview = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert preview["artifact"].startswith("# Saved in an external editor: 3")
 
 
 @pytest.mark.parametrize(
@@ -1443,3 +1449,98 @@ def test_two_actual_review_servers_refuse_second_console_and_release_lease_after
         assert recovered.status == 200
         interval = json.loads(recovered.body)["session"]["intervals"][0]
         assert interval["recovered"] and interval["timing_basis"] == "last_checkpoint_lower_bound"
+
+
+def test_real_http_material_is_deliberate_and_capture_matches_preview(local_http, monkeypatch):
+    http = local_http
+    before = (http.directory / "session.json").read_bytes()
+    hidden = json.loads(http.request("GET", "/api/state").body)
+    assert hidden["participant"] == {} and hidden["artifact"] is None
+    assert http.send("reveal", actor_id="reviewer").status == 400
+    assert http.send("preview", actor_id="reviewer").status == 400
+    assert (http.directory / "session.json").read_bytes() == before
+    assert http.send("start", actor_id="reviewer", activity="preparation").status == 200
+    assert http.send("reveal", actor_id="reviewer").status == 400
+    assert http.send("switch", actor_id="reviewer", activity="review").status == 200
+    before = (http.directory / "session.json").read_bytes()
+    material = json.loads(http.send("reveal", actor_id="reviewer").body)
+    assert material["participant"]["task"] and material["artifact"].startswith("def clamp")
+    assert (http.directory / "session.json").read_bytes() == before
+    hidden = json.loads(http.request("GET", "/api/state").body)
+    assert hidden["participant"] == {} and hidden["artifact"] is None
+    assert http.send("preview", actor_id="reviewer").status == 400
+    assert http.send("pause", actor_id="reviewer").status == 200
+    preview = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert preview["participant"] == {} and preview["artifact"]
+    assert http.send("reveal", actor_id="reviewer").status == 400
+    path = http.directory / "workspace/solution.py"
+    path.write_text("# Later editor save\n" + preview["artifact"])
+    before = (http.directory / "session.json").read_bytes()
+    refused = http.send(
+        "submit", status="resolved", expected_artifact_hash=preview["artifact_hash"]
+    )
+    assert refused.status == 409 and "changed after preview" in refused.body
+    assert (http.directory / "session.json").read_bytes() == before
+    refreshed = json.loads(http.send("preview", actor_id="reviewer").body)
+    assert refreshed["artifact_hash"] != preview["artifact_hash"]
+    # A save racing the immutable publication cannot replace the confirmed bytes.
+    original_publish = web._publish_artifact_bytes
+
+    def edit_after_preflight(assignment_path, raw):
+        path.write_text("# Save after preview preflight\n")
+        return original_publish(assignment_path, raw)
+
+    monkeypatch.setattr(web, "_publish_artifact_bytes", edit_after_preflight)
+    result = http.send(
+        "submit", status="resolved", expected_artifact_hash=refreshed["artifact_hash"]
+    )
+    assert result.status == 200
+    digest = json.loads(result.body)["session"]["submitted_artifact_hash"]
+    assert digest == refreshed["artifact_hash"]
+    assert (http.directory / "artifacts" / (digest + ".py")).read_text() == refreshed["artifact"]
+    assert path.read_text() != refreshed["artifact"]
+
+
+def test_material_actions_refuse_other_person_stale_writer_and_recovery(tmp_path):
+    directory = prepared(tmp_path, respondent="owner")
+    c, app = client(directory)
+    action(c, app, "start", actor_id="reviewer", activity="review")
+    action(c, app, "start", actor_id="owner", activity="response")
+    assert action(c, app, "reveal", actor_id="owner").status_code == 400
+    before = (directory / "session.json").read_bytes()
+    stale = action(c, app, "reveal", actor_id="reviewer", client_id="other-page")
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "stale_client"
+    app.state.recovery_required = True
+    assert action(c, app, "reveal", actor_id="reviewer").status_code == 409
+    assert (directory / "session.json").read_bytes() == before
+
+
+def test_next_step_names_recovery_work_preview_and_missing_coverage(tmp_path):
+    directory = tmp_path / "work"
+    prepare_assignment(
+        default_study_dir(),
+        "clamp_correct",
+        "ordinary",
+        "reviewer",
+        directory,
+        participants=[{"actor_id": "reviewer", "role": "reviewer"}],
+        work_scope_declared=True,
+        work_requirements=[{"actor_id": "reviewer", "activity": "review"}],
+    )
+    c, app = client(directory)
+    state = c.get("/api/state", params={"client_id": c.scopebench_client_id}).json()
+    assert state["next_action"]["target"] == "start"
+    started = action(c, app, "start", actor_id="reviewer", activity="review").json()
+    assert started["next_action"]["target"] == "pause"
+    paused = action(c, app, "pause", actor_id="reviewer").json()
+    assert paused["next_action"]["target"] == "preview"
+    captured = action(c, app, "submit", status="resolved").json()
+    assert captured["next_action"]["target"] == "coverage-status"
+    assert captured["next_action"]["actor_id"] == "reviewer"
+    app.state.recovery_required = True
+    assert (
+        c.get("/api/state", params={"client_id": c.scopebench_client_id}).json()["next_action"][
+            "target"
+        ]
+        == "recover"
+    )

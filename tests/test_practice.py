@@ -738,3 +738,35 @@ def test_terminal_interrupted_edit_preserves_last_durable_draft(tmp_path, monkey
         reopened.dispatch("set_maximum", maximum=30)
         reopened.dispatch("submit", run_checks=True)
         assert reopened.dispatch("finish")["latest_check"]["summary"] == "6 of 6 passed"
+
+
+def test_passing_guess_and_confirmed_policy_keep_the_same_captured_example(tmp_path):
+    with practice.PracticeSession(tmp_path) as session:
+        initial = session.state()
+        assert initial["policy_fact"] is None and initial["captured_wait_example"] is None
+        session.dispatch("start")
+        session.dispatch("set_maximum", maximum=30)
+        checked = session.dispatch("submit", run_checks=True)
+        assert checked["latest_check"]["summary"] == "6 of 6 passed"
+        assert checked["policy_fact"] is None
+        assert checked["captured_wait_example"] == {
+            "attempt": 6,
+            "original_seconds": 32,
+            "captured_seconds": 30,
+        }
+        captured = checked["attempts"][0]
+        artifact = session.run / "artifacts" / f"{captured['artifact_hash']}.py"
+        original_bytes = artifact.read_bytes()
+        session.dispatch("repair")
+        confirmed = session.dispatch("lookup")
+        assert confirmed["policy_maximum"] == 30
+        assert confirmed["policy_fact"] == "The selected maximum delay is 30 seconds."
+        session.dispatch("set_maximum", maximum=1, confirm_mismatch=True)
+        edited = session.state()
+        assert edited["selected_maximum"] == 1
+        assert edited["captured_wait_example"] == checked["captured_wait_example"]
+        assert edited["attempts"][0] == captured
+        assert artifact.read_bytes() == original_bytes
+        finished = session.dispatch("save")
+        data = json.loads(Path(finished["receipt_path"]).read_text())
+        assert data["human_assessment"] == "unassessed" and data["team_effort_seconds"] is None

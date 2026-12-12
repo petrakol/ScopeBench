@@ -240,7 +240,7 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         expect(page.locator("#saved-context-title")).to_contain_text("resumed your saved exercise")
         expect(page.locator("#saved-context-description")).to_contain_text("30 seconds")
         expect(page.locator("#results-title")).to_have_text(
-            "Your saved attempt was left unresolved."
+            "Your draft caps retries at 30 seconds."
         )
         expect(page.locator("#result-explanation")).to_contain_text(original_attempt["reason"])
         expect(page.locator("#result-check-details")).to_be_hidden()
@@ -352,6 +352,7 @@ def check_browser(
                 expect(page.locator("#workspace-file")).to_have_attribute("readonly", "")
                 screenshots(page, output, "review-working")
                 expect(page.locator("#start")).to_be_disabled()
+                page.locator("#question-details > summary").click()
                 page.locator("#question").fill(
                     "Automated fixture question; not a human observation."
                 )
@@ -402,6 +403,7 @@ def check_browser(
                 choose("reviewer", "verification")
                 click("switch")
                 click("pause")
+                click("preview")
                 page.locator("#outcome").select_option("resolved")
                 page.locator("#finish-reason").fill("First synthetic candidate.")
                 click("submit")
@@ -429,11 +431,14 @@ def check_browser(
                 choose("reviewer", "verification")
                 click("start")
                 click("pause")
+                page.locator("#coverage-details > summary").click()
                 for requirement in assignment["work_requirements"]:
                     choose(requirement["actor_id"], requirement["activity"])
                     page.locator("#coverage-status").select_option("recorded")
                     page.locator("#coverage-reason").fill("Synthetic browser fixture coverage.")
                     click("coverage")
+                choose("reviewer", "verification")
+                click("preview")
                 page.locator("#outcome").select_option("resolved")
                 page.locator("#finish-reason").fill("Final synthetic candidate.")
                 click("submit")

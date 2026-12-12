@@ -799,3 +799,223 @@ def test_committed_criterion_file_recovers_after_lost_draft_index_update(tmp_pat
     assert finding.read_bytes() == before
     (judgment,) = run_records(directory / "run")[2]
     assert judgment["criteria"][0]["rationale"] == "committed first finding"
+
+
+def browser_flow(tmp_path, monkeypatch, *, action="choose"):
+    from fastapi.testclient import TestClient
+    from scopebench.handoffs.assessment_browser import create_app
+
+    directory, recorder = recorded(tmp_path)
+    monkeypatch.setattr(flow, "_publish", lambda _: None)
+    app = create_app(directory, action=action)
+    client = TestClient(app, base_url="http://127.0.0.1:8001")
+    client.headers.update(
+        {"x-scopebench-token": app.state.token, "Origin": "http://127.0.0.1:8001"}
+    )
+    return directory, recorder, app, client
+
+
+def browser_state(client, actor="page-a"):
+    return client.get("/api/state", params={"client_id": actor}).json()
+
+
+def browser_send(client, action, actor="page-a", **values):
+    from uuid import uuid4
+
+    state = browser_state(client, actor)
+    return client.post(
+        "/api/action",
+        json={
+            "action": action,
+            "operation_id": uuid4().hex,
+            "client_id": actor,
+            "expected_revision": state["revision"],
+            **values,
+        },
+    )
+
+
+def browser_wait(client, *, actor="page-a", done=False):
+    import time
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        state = browser_state(client, actor)
+        if not state["running"] if done else state["prompt"] is not None:
+            return state
+        time.sleep(0.01)
+    pytest.fail("browser flow did not reach its saved prompt")
+
+
+def browser_answer(client, value):
+    state = browser_wait(client)
+    response = browser_send(client, "answer", answer=value, prompt_id=state["prompt"]["id"])
+    assert response.status_code == 200, response.text
+    # The next prompt must have a different identity, including local re-prompts.
+    import time
+
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        current = browser_state(client)
+        if not current["running"] or (
+            current["prompt"] and current["prompt"]["id"] != state["prompt"]["id"]
+        ):
+            return current
+        time.sleep(0.01)
+    pytest.fail("browser did not consume the confirmed answer")
+
+
+def test_browser_assessment_preserves_domain_judgment_and_explicit_start(tmp_path, monkeypatch):
+    directory, recorder, app, client = browser_flow(tmp_path, monkeypatch, action="assess")
+    before = recorder.path.read_bytes()
+    try:
+        assert client.get("/").status_code == 200
+        assert browser_state(client)["status"] == "ready"
+        assert not list(directory.glob("assessments/*"))
+        assert recorder.path.read_bytes() == before
+        assert browser_send(client, "attach").status_code == 200
+        assert browser_send(client, "begin", mode="assess").status_code == 200
+        for value in assessment_answers():
+            browser_answer(client, value)
+        final = browser_wait(client, done=True)
+        assert final["result"] == 0
+        checks = run_records(directory / "run")[2]
+        assert len(checks) == 1
+        assert checks[0]["accepted"] and checks[0]["independence_declared"]
+        assert checks[0]["submission_id"] == recorder.snapshot()["submission_id"]
+        assert recorder.path.read_bytes() == before
+        assert len(run_assessment_attempts(directory / "run")) == 1
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_browser_followup_retries_same_prompt_and_denies_another_page(tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    directory, recorder, app, client = browser_flow(tmp_path, monkeypatch)
+    try:
+        assert (
+            client.post("/api/action", json={}, headers={"x-scopebench-token": "wrong"}).status_code
+            == 403
+        )
+        assert client.get("/api/state", headers={"Host": "evil.example"}).status_code == 403
+        assert (
+            client.get("/api/state", headers={"Origin": "https://evil.example"}).status_code == 403
+        )
+        assert (
+            client.post("/api/action", content='{"action":"begin","action":"answer"}').status_code
+            == 400
+        )
+        assert browser_send(client, "attach").status_code == 200
+        assert browser_send(client, "begin", mode="assess").status_code == 200
+        state = browser_wait(client)
+        body = {
+            "action": "answer",
+            "answer": "yes",
+            "prompt_id": state["prompt"]["id"],
+            "client_id": "page-a",
+            "expected_revision": state["revision"],
+            "operation_id": uuid4().hex,
+        }
+        assert client.post("/api/action", json=body).status_code == 200
+        assert client.post("/api/action", json=body).status_code == 200
+        assert browser_wait(client)["prompt"]["text"] == "Your assessor ID: "
+        contact = app.state.interaction.contact
+        browser_state(client, "page-b")
+        assert app.state.interaction.contact == contact
+        assert (
+            browser_send(
+                client, "answer", actor="page-b", answer="assessor", prompt_id=state["prompt"]["id"]
+            ).status_code
+            == 409
+        )
+        assert browser_send(client, "attach", actor="page-b", takeover=True).status_code == 200
+        # An old retry cannot reclaim the new writer or answer the next prompt.
+        assert client.post("/api/action", json=body).status_code == 409
+        assert browser_wait(client, actor="page-b", done=True)["interrupted"]
+        assert run_records(directory / "run")[2] == []
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_browser_audit_contact_loss_keeps_findings_and_unknown_gap(tmp_path, monkeypatch):
+    directory, recorder, app, client = browser_flow(tmp_path, monkeypatch, action="assess")
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="assess")
+        for value in ["yes", "assessor", "yes", "yes", "criterion one retained"]:
+            browser_answer(client, value)
+        state = browser_wait(client)
+        assert state["prompt"]["text"] == "Criterion satisfied? [yes/no/unknown] "
+        with app.state.interaction.condition:
+            app.state.interaction.contact -= 16
+        final = browser_wait(client, done=True)
+        assert final["interrupted"]
+        (attempt,) = run_assessment_attempts(directory / "run")
+        assert attempt["status"] == "interrupted"
+        assert attempt["criteria"][0]["rationale"] == "criterion one retained"
+        assert attempt["assessment_seconds_lower_bound"] < 3
+        draft = read_json(next(directory.glob("assessments/*/draft.json")))
+        assert draft["status"] == "paused"
+        assert draft["active_segment"] is None
+        assert run_records(directory / "run")[2] == []
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+@pytest.mark.parametrize("execution_answer", ["no", "cancel"])
+def test_browser_verification_times_inspection_even_without_execution(
+    tmp_path, monkeypatch, execution_answer
+):
+    publish = flow._publish
+    directory, recorder, app, client = browser_flow(tmp_path, monkeypatch)
+    monkeypatch.setattr(flow, "_publish", publish)
+    original = recorder.snapshot()["submissions"][0]
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="verify")
+        first = browser_wait(client)
+        assert first["prompt"]["text"] == "Your planned operator ID for this verification: "
+        assert not any("def clamp" in m for m in first["messages"])
+        assert not recorder.snapshot()["active"]
+        consent = browser_answer(client, "reviewer")
+        assert consent["prompt"]["text"].startswith("Run these checks")
+        assert any("def clamp" in m for m in consent["messages"])
+        active = recorder.snapshot()["active"]
+        assert len(active) == 1 and active[0]["activity"] == "verification"
+        browser_answer(client, execution_answer)
+        done = browser_wait(client, done=True)
+        assert done["result"] == 0 and done["has_report"]
+        assert not recorder.snapshot()["active"]
+        assert recorder.snapshot()["submissions"] == [original]
+        assert run_records(directory / "run")[2] == []
+        assert any(i["activity"] == "verification" for i in recorder.snapshot()["intervals"])
+        assert client.get("/result", params={"client_id": "page-a"}).status_code == 200
+    finally:
+        app.state.interaction.stop()
+        client.close()
+
+
+def test_browser_verified_submission_retains_inspection_and_signoff_work(tmp_path, monkeypatch):
+    directory, recorder, app, client = browser_flow(tmp_path, monkeypatch)
+    original = recorder.snapshot()["submission_id"]
+    try:
+        browser_send(client, "attach")
+        browser_send(client, "begin", mode="verify")
+        for value in ["reviewer", "yes", "", "yes"]:
+            browser_answer(client, value)
+        assert browser_wait(client, done=True)["result"] == 0
+        state = recorder.snapshot()
+        assert len(state["submissions"]) == 2
+        assert state["submissions"][0]["submission_id"] == original
+        assert not state["active"]
+        assert len([r for r in state["intervals"] if r["activity"] == "verification"]) == 1
+        checks = run_records(directory / "run")[2]
+        assert len(checks) == 2 and all(r["accepted"] for r in checks)
+        assert {r["submission_id"] for r in checks} == {original, state["submission_id"]}
+    finally:
+        app.state.interaction.stop()
+        client.close()

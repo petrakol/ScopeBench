@@ -10,7 +10,6 @@ import sys
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from string import Template
 from uuid import uuid4
 
 from .storage import atomic_bundle, is_report_directory, validate_run_parent
@@ -82,9 +81,17 @@ def render_preview(report: dict, packet: dict, replay_command: str, practice_com
         "replay": escape(replay_command),
         "practice": escape(practice_command),
     }
-    return Template(
-        Path(__file__).with_name("preview.html").read_text(encoding="utf-8")
-    ).substitute(values)
+    # Generic callers can inspect this accounting without executing any scripts.
+    return f"""<section class="stack"><div class="pagehead"><div class="kicker">Synthetic records</div>
+      <h1 tabindex="-1">Every assignment stays in the account</h1></div>
+      <div class="notice"><strong>{values["takeaway"]}</strong><p>Times and outcomes are invented.</p></div>
+      <section class="card stack"><h2>Three assignments</h2><table><thead><tr><th>Assignment</th><th>Outcome</th><th>Recorded effort</th></tr></thead><tbody>{values["rows"]}</tbody></table>
+      <p>Across the recorded sessions, preparation took {values["preparation"]} and review took {values["review"]}.</p>
+      <p><strong>Total effort across all assignments: {values["effort"]}.</strong> Missing sessions: {values["missing"]}.</p>
+      <details><summary>Inspect the handoff and original code</summary><p>{values["handoff"]}</p><p>{values["task"]}</p><pre>{values["source"]}</pre></details>
+      <div class="line"><a href="evidence/report.md">Read report</a><a href="evidence/report.json">Report JSON</a><a href="evidence/manifest.json">Manifest</a><a href="evidence/inputs/sessions.json">Session events</a></div>
+      <details><summary>Reproduce this report in your terminal</summary><pre>{values["replay"]}</pre></details>
+      <h2>Try a review yourself</h2><p>Open the guided review workspace in your browser.</p><pre>{values["practice"]}</pre></section></section>"""
 
 
 def quickstart(out: Path, *, open_browser: bool = True) -> Path:
@@ -114,7 +121,22 @@ def quickstart(out: Path, *, open_browser: bool = True) -> Path:
         report = replay_report(stage / "evidence")
         first = report["attempts"][0]
         packet = participant_view(load_study(), first["case_id"], first["condition_id"])
-        preview_html = render_preview(report, packet, replay_command, practice_command)
+        from .example import build_example, inline_json
+
+        example = build_example(stage / "example", stage / "evidence")
+        example["accounting"] = render_preview(report, packet, replay_command, practice_command)
+        plan_command = (
+            "./start plan" if practice_command == "./start practice" else join_args([*cli, "plan"])
+        )
+        example["commands"] = {
+            "practice": practice_command,
+            "plan": plan_command,
+            "reference": "Prepare a pilot with "
+            + plan_command
+            + ", then use its report with the timing-reference worksheet.",
+        }
+        preview_html = Path(__file__).with_name("preview.html").read_text(encoding="utf-8")
+        preview_html = preview_html.replace("__SCOPEBENCH_DATA__", inline_json(example))
         (stage / "index.html").write_text(preview_html, encoding="utf-8")
         # The nested atomic evidence publication leaves a cooperative lock next
         # to its target. It is not part of this read-only demonstration package.
@@ -123,7 +145,9 @@ def quickstart(out: Path, *, open_browser: bool = True) -> Path:
 
     takeaway = atomic_bundle(run, build)
     preview = run / "index.html"
-    print("Demo ready. Saved evidence reproduced exactly.")
+    print("Demo ready. Explore two repair decisions, team effort and saved evidence.")
+    print("Retry checks: original 19/23; each fix 21/23; both fixes 23/23.")
+    print("Saved accounting evidence reproduced exactly.")
     print("Synthetic demonstration: no human observations or model runs.")
     print(takeaway)
     print("The missing session leaves total effort unknown.")

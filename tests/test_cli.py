@@ -99,7 +99,7 @@ def test_quickstart_is_repeatable_and_keeps_replay_bundle_separate(tmp_path, cap
         run = preview.parent
         runs.append(run)
         assert run.parent == out
-        assert set(p.name for p in run.iterdir()) == {"index.html", "evidence"}
+        assert set(p.name for p in run.iterdir()) == {"index.html", "evidence", "example"}
         report = cli.replay_report(run / "evidence")
         assert report["assigned_attempts"] == 3
         assert report["evidence_kind"] == "fixture"
@@ -885,3 +885,56 @@ def test_direct_correction_loads_nested_attempt_bound_evidence_from_sealed_run(t
     restored = cli.replay_report(report)
     assert restored["conditions"][0]["assessment_seconds_lower_bound"] == 5
     assert len(restored["outcome_records"]) == 2
+
+
+def test_quickstart_retry_example_binds_actual_checks_and_keeps_fixture_report(tmp_path):
+    """The interactive result comes from these captured files and the real verifier."""
+    from scopebench.handoffs.study import file_hash, read_json
+
+    run = introduction.quickstart(tmp_path, open_browser=False)
+    example = run / "example"
+    manifest = read_json(example / "manifest.json")
+    checks = read_json(example / "checks.json")
+    assert manifest["evidence_kind"] == "authored_demo_with_automated_checks"
+    assert manifest["human_assessment"] is None
+    assert manifest["accounting_manifest_sha256"] == file_hash(run / "evidence/manifest.json")
+    assert [sum(row["passed"] for row in result["checks"]) for result in checks] == [19, 21, 21, 23]
+    for number, result in enumerate(checks):
+        candidate = example / f"candidate-{number}.py"
+        assert result["artifact_hash"] == file_hash(candidate)
+        assert result["case_id"] == "retry_repair"
+        assert result["evidence_kind"] == "automated_checks"
+        assert result["verification_status"] == "completed"
+        assert result["session_evidence_kind"] == "fixture"
+        assert result["error"] is None
+    policy_checks = read_json(example / "policy-checks.json")
+    assert [sum(row["passed"] for row in result["checks"]) for result in policy_checks] == [21, 23]
+    assert all(result["case_id"] == "retry_policy" for result in policy_checks)
+    for name, digest in manifest["files"].items():
+        assert file_hash(example / name) == digest
+    report = cli.replay_report(run / "evidence")
+    assert report["assigned_attempts"] == 3 and report["evidence_kind"] == "fixture"
+
+
+def test_retry_example_failure_keeps_demo_publication_atomic(tmp_path, monkeypatch):
+    from scopebench.handoffs import example
+
+    def fail(*args, **kwargs):
+        raise ValueError("injected verifier failure")
+
+    monkeypatch.setattr(example, "verify_artifact", fail)
+    with pytest.raises(ValueError, match="injected verifier failure"):
+        introduction.quickstart(tmp_path / "demos", open_browser=False)
+    assert not list((tmp_path / "demos").glob("*/index.html"))
+    assert not [path for path in (tmp_path / "demos").iterdir() if path.is_dir()]
+
+
+def test_inline_example_json_cannot_close_a_script():
+    import json
+
+    from scopebench.handoffs.example import inline_json
+
+    value = {"packet": '</script><img src=x onerror="danger">&\u2028'}
+    encoded = inline_json(value)
+    assert "<" not in encoded and "&" not in encoded
+    assert json.loads(encoded) == value

@@ -28,6 +28,8 @@ _BODY_LIMIT = 65536
 _CONTINUITY_SECONDS = 15.0
 _FIELDS = {
     "attach": set(),
+    "reveal": set(),
+    "preview": set(),
     "start": {"activity"},
     "switch": {"activity"},
     "pause": set(),
@@ -81,7 +83,7 @@ async def _action_body(request: Request) -> dict:
     if not isinstance(operation, str) or operation not in _FIELDS:
         raise ValueError("Choose an available recorder action.")
     common = {"action", "client_id", "operation_id", "expected_revision", "actor_id"}
-    optional = {"reason"} if operation == "submit" else set()
+    optional = {"reason", "expected_artifact_hash"} if operation == "submit" else set()
     if set(body) - common - _FIELDS[operation] - optional or _FIELDS[operation] - set(body):
         raise ValueError("The action has missing or unsupported fields.")
     for key in ("client_id", "operation_id"):
@@ -112,6 +114,11 @@ async def _action_body(request: Request) -> dict:
             not isinstance(body[key], str) or not body[key].strip() or len(body[key]) > _TEXT_LIMIT
         ):
             raise ValueError(f"{key} needs a nonempty note of at most 8,000 characters.")
+    if "expected_artifact_hash" in body and (
+        not isinstance(body["expected_artifact_hash"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", body["expected_artifact_hash"])
+    ):
+        raise ValueError("Refresh and preview the saved file before capture.")
     for key in ("question_id", "interval_id"):
         if key in body and (
             not isinstance(body[key], str) or not re.fullmatch(IDENTIFIER, body[key])
@@ -170,7 +177,12 @@ def _artifact_bytes(path: Path) -> bytes:
 
 def checkpoint_artifact(assignment_path: Path, assignment: dict) -> str:
     """Publish complete immutable bytes before any event refers to the blob."""
-    data = _artifact_bytes(artifact_path(assignment_path, assignment))
+    return _publish_artifact_bytes(
+        assignment_path, _artifact_bytes(artifact_path(assignment_path, assignment))
+    )
+
+
+def _publish_artifact_bytes(assignment_path: Path, data: bytes) -> str:
     fingerprint = hashlib.sha256(data).hexdigest()
     directory = assignment_path.parent / "artifacts"
     if directory.is_symlink():
@@ -250,6 +262,90 @@ def validated_assignment(assignment_path: Path) -> tuple[dict, dict]:
     ):
         raise ValueError("assignment is not bound to the current frozen study and handoff")
     return assignment, participant
+
+
+def _next_action(saved: dict, ownership: str, recovery: bool, context: dict | None) -> dict:
+    """Describe one useful continuation without changing the saved recording."""
+
+    def choice(target: str, title: str, detail: str, **values: str) -> dict:
+        return {"target": target, "title": title, "detail": detail, **values}
+
+    if ownership != "current":
+        return choice(
+            "takeover",
+            "Connect this console",
+            "Use the current page or deliberately take control before recording.",
+        )
+    if recovery:
+        return choice(
+            "recover",
+            "Recover the saved checkpoints",
+            "Uncertain time stays outside confirmed work.",
+        )
+    active = saved["active"]
+    if active:
+        row = active[0]
+        return choice(
+            "pause",
+            f"{row['actor_id']} is recording {row['activity']}",
+            "Continue the work, or pause this person before changing their coverage or capturing a file.",
+            actor_id=row["actor_id"],
+            activity=row["activity"],
+        )
+    if saved["status"] == "in_progress":
+        if any(
+            row["actor_id"] == saved["reviewer_id"]
+            and row["activity"] in {"review", "verification", "clarification", "repair", "recheck"}
+            for row in saved["intervals"]
+        ):
+            return choice(
+                "preview",
+                "Preview the saved file",
+                "Save your editor changes, inspect the exact bytes, then choose a disposition.",
+                actor_id=saved["reviewer_id"],
+            )
+        required = saved.get("work_requirements", [])
+        row = next(
+            (
+                r
+                for r in required
+                if r["activity"] == "preparation"
+                and not any(
+                    i["actor_id"] == r["actor_id"] and i["activity"] == r["activity"]
+                    for i in saved["intervals"]
+                )
+            ),
+            None,
+        )
+        row = row or {"actor_id": saved["reviewer_id"], "activity": "review"}
+        return choice(
+            "start",
+            "Start the first person's work",
+            "Select the actual person and stage before work begins.",
+            **row,
+        )
+    coverage = saved.get("work_coverage", [])
+    missing = next((r for r in coverage if r.get("coverage") == "unknown"), None)
+    if missing:
+        return choice(
+            "coverage-status",
+            f"Review {missing['actor_id']}'s {missing['activity']} coverage",
+            "A saved result can still have unknown effort. Check this stage or leave it explicitly unknown.",
+            actor_id=missing["actor_id"],
+            activity=missing["activity"],
+        )
+    commands = (context or {}).get("next_commands", {})
+    if commands.get("finish"):
+        return choice(
+            "next-steps",
+            "Continue checks and ordinary sign-off",
+            "Stop the recorder when work is paused, then use this recording's finish command.",
+        )
+    return choice(
+        "receipt-heading",
+        "Inspect the saved submission",
+        "Submission retains the candidate. Checks and independent human acceptance still need their own evidence.",
+    )
 
 
 def create_app(
@@ -396,7 +492,9 @@ def create_app(
             app.state.recovery_required = True
             app.state.recovery_reason = app.state.recovery_reason or "contact_gap"
 
-    def state(result: dict | None = None, *, client_id: str | None = None):
+    def state(
+        result: dict | None = None, *, client_id: str | None = None, material: str | None = None
+    ):
         saved = result or recorder.snapshot()
         notice_contact_gap(saved)
         artifact, artifact_error = None, None
@@ -436,9 +534,18 @@ def create_app(
         ownership = "unattached" if owner is None else "current" if client_id == owner else "other"
         gap = contact_gap() if saved["active"] else None
         return {
-            "participant": participant,
+            # The ordinary state response contains no task or source bytes.
+            # A token-protected, current-writer action deliberately returns them.
+            "participant": participant if material == "reveal" else {},
             "session": saved,
-            "artifact": artifact,
+            "artifact": artifact if material in {"reveal", "preview"} else None,
+            "artifact_hash": hashlib.sha256(artifact.encode()).hexdigest()
+            if artifact is not None
+            else None,
+            "material": material,
+            "next_action": _next_action(
+                saved, ownership, app.state.recovery_required, recording_context
+            ),
             "artifact_name": assignment["artifact_path"],
             "workspace_file": str(assignment_path.parent / assignment["artifact_path"]),
             "workspace_directory": str(_workspace_root(assignment_path)),
@@ -528,6 +635,38 @@ def create_app(
                         "recording_conflict",
                         "The session revision changed. Refresh before continuing.",
                     )
+                if operation in {"reveal", "preview"}:
+                    if app.state.recovery_required:
+                        refusal(
+                            "recovery_required",
+                            "Recover the saved checkpoints before inspecting task material.",
+                        )
+                    if body.get("actor_id") != assignment["participant_id"]:
+                        raise ValueError(
+                            "Select the assigned reviewer before inspecting task material."
+                        )
+                    if operation == "reveal" and not any(
+                        row["actor_id"] == assignment["participant_id"]
+                        and row["activity"]
+                        in {"review", "verification", "clarification", "repair", "recheck"}
+                        for row in saved["active"]
+                    ):
+                        raise ValueError(
+                            "Start the assigned reviewer's review, verification, clarification, repair or recheck before reveal."
+                        )
+                    if operation == "preview":
+                        if saved["active"]:
+                            raise ValueError("Pause every participant before previewing a capture.")
+                        if saved["status"] == "in_progress" and not any(
+                            row["actor_id"] == assignment["participant_id"]
+                            and row["activity"]
+                            in {"review", "verification", "clarification", "repair", "recheck"}
+                            for row in saved["intervals"]
+                        ):
+                            raise ValueError(
+                                "The assigned reviewer must record their review and pause before previewing a capture."
+                            )
+                    return state(client_id=client_id, material=operation)
                 if operation == "attach":
                     if saved["active"] and client_id != app.state.attached_client:
                         app.state.recovery_required = True
@@ -601,6 +740,18 @@ def create_app(
                 elif operation == "reopen":
                     result = recorder.reopen(actor, body["reason"], **options)
                 elif operation == "submit":
+                    # Compare and publish the very same bytes under the session
+                    # transaction. A later editor save cannot silently become
+                    # the file the reviewer confirmed in the browser.
+                    expected_artifact = body.get("expected_artifact_hash")
+                    preview_bytes = None
+                    if expected_artifact is not None:
+                        preview_bytes = _artifact_bytes(artifact_path(assignment_path, assignment))
+                        if hashlib.sha256(preview_bytes).hexdigest() != expected_artifact:
+                            refusal(
+                                "recording_conflict",
+                                "The saved file changed after preview. Preview the saved file again before capture.",
+                            )
                     recorder.validate_batch(
                         [
                             {
@@ -611,9 +762,14 @@ def create_app(
                             }
                         ]
                     )
-                    fingerprint = _optional_checkpoint(
-                        assignment_path, assignment, required=body["status"] == "resolved"
-                    )
+                    if preview_bytes is not None:
+                        fingerprint = _publish_artifact_bytes(assignment_path, preview_bytes)
+                    else:
+                        # Direct CLI/API clients retain their capture-at-submit
+                        # contract. The browser always supplies its preview hash.
+                        fingerprint = _optional_checkpoint(
+                            assignment_path, assignment, required=body["status"] == "resolved"
+                        )
                     events = []
                     if fingerprint:
                         events.append(

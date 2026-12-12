@@ -555,6 +555,21 @@ def main(argv: list[str] | None = None) -> int:
     ):
         command = sub.add_parser(name, help=description)
         command.add_argument("directory", type=Path)
+        interface = command.add_mutually_exclusive_group()
+        interface.add_argument(
+            "--browser", action="store_true", help="Continue in the local browser."
+        )
+        interface.add_argument("--terminal", action="store_true", help="Use terminal prompts.")
+        command.add_argument("--no-open", action="store_true")
+    command = sub.add_parser("plan", help="Prepare a private pilot plan in the local browser.")
+    command.add_argument("--out", type=Path, default=Path(".scopebench-runs/pilot-plans"))
+    command.add_argument("--resume", type=Path)
+    command.add_argument("--no-open", action="store_true")
+    command = sub.add_parser("reference", help="Record the observer reference for an exact report.")
+    command.add_argument("report", type=Path)
+    command.add_argument("--out", type=Path, default=Path(".scopebench-runs/pilot-references"))
+    command.add_argument("--resume", type=Path)
+    command.add_argument("--no-open", action="store_true")
     command = sub.add_parser("summary", help="Open a readable summary of saved report evidence.")
     command.add_argument("report", type=Path)
     command.add_argument(
@@ -710,7 +725,27 @@ def main(argv: list[str] | None = None) -> int:
                     "--no-open and --new apply to the browser workspace; add --browser"
                 )
             return practice(args.out, resume=args.resume)
+        if args.command == "plan":
+            from .planning import plan
+
+            return plan(args.out, resume=args.resume, open_browser=not args.no_open)
+        if args.command == "reference":
+            from .reference import reference
+
+            return reference(
+                args.report, args.out, resume=args.resume, open_browser=not args.no_open
+            )
         if args.command in {"finish", "guided-assess"}:
+            if args.browser:
+                from .assessment_browser import browser_follow_up
+
+                return browser_follow_up(
+                    args.directory,
+                    action="assess" if args.command == "guided-assess" else "choose",
+                    open_browser=not args.no_open,
+                )
+            if args.no_open:
+                raise ValueError("--no-open requires --browser")
             from .assessment_flow import follow_up
 
             return follow_up(
