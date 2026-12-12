@@ -1,6 +1,8 @@
 """The launcher crosses actual child-process and local HTTP boundaries."""
 
 import json
+
+import pytest
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -89,3 +91,47 @@ def test_saved_live_planner_reuses_its_owner_without_rewriting_draft(tmp_path):
         processes = [item["process"] for item in launch.children.values()]
         launch.close()
     assert all(process.poll() is not None for process in processes)
+
+
+@pytest.mark.parametrize("first_action,second_action", [("finish", "assess"), ("assess", "finish")])
+def test_verification_and_assessment_reuse_one_followup_owner(
+    tmp_path, first_action, second_action
+):
+    from test_assessment_flow import recorded
+
+    directory, recorder = recorded(tmp_path)
+    before = recorder.path.read_bytes()
+    launcher = LocalWorkspaces(tmp_path)
+    try:
+        first = launcher.start(first_action, directory=directory)
+        second = launcher.start(second_action, directory=directory)
+        assert second["url"] == first["url"]
+        assert len(launcher.children) == 1
+        with urlopen(second["url"] + "api/state", timeout=3) as response:
+            state = json.load(response)
+        assert state["allowed_actions"] == ["verify", "assess"]
+        assert state["prompt"] is None and not state["owns"]
+        assert recorder.path.read_bytes() == before
+    finally:
+        children = [item["process"] for item in launcher.children.values()]
+        launcher.close()
+    assert all(process.poll() is not None for process in children)
+
+
+def test_child_return_route_accepts_only_the_inherited_loopback_workspace(monkeypatch):
+    from scopebench.handoffs.quickstart import workspace_link, WORKSPACE_HOME_ENV
+
+    original = "<html><header>Review</header><main>Private work</main></html>"
+    for value in [
+        "https://outside.example/",
+        "http://127.0.0.1:50001/private",
+        "http://127.0.0.1:50001/?secret=1",
+        "javascript:alert(1)",
+        "http://user@127.0.0.1:50001/",
+    ]:
+        monkeypatch.setenv(WORKSPACE_HOME_ENV, value)
+        assert workspace_link(original) == original
+    monkeypatch.setenv(WORKSPACE_HOME_ENV, "http://127.0.0.1:50001/")
+    result = workspace_link(original)
+    assert 'href="http://127.0.0.1:50001/"' in result
+    assert "Pause active work before leaving." in result and "Private work" in result

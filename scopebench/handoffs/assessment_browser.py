@@ -27,7 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import assessment_flow as flow
-from .quickstart import open_local
+from .quickstart import open_local, workspace_link
 from .study import file_hash, read_json
 from .storage import atomic_replace_json
 from .recorder import _locked
@@ -283,7 +283,9 @@ def create_app(directory: Path, *, action: str = "choose") -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def page():
-        return Path(__file__).with_name("assessment.html").read_text().replace("__TOKEN__", token)
+        return workspace_link(
+            Path(__file__).with_name("assessment.html").read_text().replace("__TOKEN__", token)
+        )
 
     @app.get("/api/state")
     def state(client_id: str | None = None):

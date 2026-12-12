@@ -11,9 +11,40 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from .storage import atomic_bundle, is_report_directory, validate_run_parent
 from .study import load_study, participant_view
+
+
+WORKSPACE_HOME_ENV = "SCOPEBENCH_WORKSPACE_URL"
+
+
+def workspace_link(page: str) -> str:
+    """Offer a return route inherited from the running local workspace."""
+    value = os.environ.get(WORKSPACE_HOME_ENV, "")
+    try:
+        url = urlsplit(value)
+        if (
+            url.scheme != "http"
+            or url.hostname not in {"127.0.0.1", "localhost"}
+            or not url.port
+            or url.path != "/"
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+        ):
+            return page
+    except ValueError:
+        return page
+    target = f"http://127.0.0.1:{url.port}/"
+    navigation = (
+        '<nav aria-label="Workspace" style="width:calc(100% - 40px);max-width:1040px;margin:12px auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
+        f'<a href="{escape(target, quote=True)}" style="display:inline-flex;align-items:center;min-height:44px">Your workspace</a>'
+        "<span>Pause active work before leaving.</span></nav>"
+    )
+    return page.replace("</header>", "</header>" + navigation, 1)
 
 
 def open_local(target: Path | str) -> bool:

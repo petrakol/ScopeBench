@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .pilot import OBSERVATION_FIELDS, TOLERANCES, _seconds, diagnose_pilot, parse_tolerances
-from .quickstart import open_local
+from .quickstart import open_local, workspace_link
 from .recorder import _locked
 from .records import Activity, derive, parse_session
 from .storage import atomic_bundle, atomic_new_json, atomic_replace_json, validate_run_parent
@@ -419,7 +419,7 @@ def create_app(workspace: ReferenceWorkspace) -> FastAPI:
 
     @app.get("/", response_class=HTMLResponse)
     def page():
-        return (
+        return workspace_link(
             Path(__file__)
             .with_name("reference.html")
             .read_text()

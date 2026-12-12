@@ -27,7 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .quickstart import open_local
+from .quickstart import WORKSPACE_HOME_ENV, open_local
 from .storage import validate_run_parent
 from .study import read_json
 
@@ -48,6 +48,7 @@ class LocalWorkspaces:
         self.root = validate_run_parent(root.expanduser().absolute())
         self.children: dict[tuple, dict] = {}
         self.lock = threading.RLock()
+        self.home_url = os.environ.get(WORKSPACE_HOME_ENV)
 
     def start(
         self,
@@ -82,7 +83,8 @@ class LocalWorkspaces:
                 raise ValueError("Export and confirm a plan before starting a recording.")
         elif action in {"finish", "assess"} and directory is not None:
             args += [
-                "finish" if action == "finish" else "guided-assess",
+                # Reuse the chooser while its in-page actions enforce operator roles.
+                "finish",
                 str(directory.resolve()),
                 "--browser",
             ]
@@ -126,7 +128,9 @@ class LocalWorkspaces:
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
-                env=os.environ | {"PYTHONUNBUFFERED": "1"},
+                env=os.environ
+                | {"PYTHONUNBUFFERED": "1"}
+                | ({WORKSPACE_HOME_ENV: self.home_url} if self.home_url else {}),
             )
             item = {"process": process, "url": None, "output": [], "thread": None, "action": action}
             self.children[key] = item
@@ -415,6 +419,7 @@ if(!document.querySelector('header a[href="/"]')){const home=document.createElem
                 report = Path(chosen["report"]) if "report" in chosen else None
             elif action not in {"practice", "plan"}:
                 raise ValueError("Choose saved work or start practice or planning.")
+            launcher.home_url = str(request.base_url)
             return await asyncio.to_thread(
                 launcher.start, action, directory=directory, report=report
             )

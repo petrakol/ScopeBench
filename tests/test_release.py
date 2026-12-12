@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 import io
+import hashlib
+import shutil
 import os
 import json
 import subprocess
@@ -15,9 +17,10 @@ from scripts.release_guard import (
     parse_api_response,
     validate_publication,
     validate_request,
+    tag_commit,
 )
 from scripts.check_package import source_files, verify_sdist
-from scripts.check_wheel import ROOT, run
+from scripts.check_wheel import ROOT, STUDY_PACKS, frozen_study_inventory, run
 
 
 @pytest.fixture
@@ -197,9 +200,101 @@ def test_release_receipt_records_manual_reference_without_claiming_execution(tmp
         check=True,
         timeout=10,
     )
-    validation = json.loads((output / "validation-receipt.json").read_text(encoding="utf-8"))[
-        "validation"
-    ]
+    receipt = json.loads((output / "validation-receipt.json").read_text(encoding="utf-8"))
+    assert receipt["schema_version"] == "scopebench.release_receipt.v2"
+    assert receipt["study_freeze_manifests"] == {
+        name: hashlib.sha256(
+            (ROOT / "studies" / name / "freeze_manifest.json").read_bytes()
+        ).hexdigest()
+        for name in STUDY_PACKS
+    }
+    assert set(receipt["receipt_environment"]) == {"python", "platform"}
+    assert "build_environment" not in receipt and "study_freeze_sha256" not in receipt
+    sums = (output / "SHA256SUMS").read_text()
+    assert hashlib.sha256(artifact.read_bytes()).hexdigest() + "  " + artifact.name in sums
+    assert (
+        hashlib.sha256((output / "validation-receipt.json").read_bytes()).hexdigest()
+        + "  validation-receipt.json"
+        in sums
+    )
+    validation = receipt["validation"]
     assert validation["verification_reference"] == "local-verification-2026-12-10.md"
     assert "make audit" in validation["required_checks"]
     assert "does not establish that checks ran or passed" in validation["receipt_boundary"]
+
+
+def test_annotated_tag_for_exact_reviewed_commit_is_accepted(monkeypatch):
+    from scripts import release_guard
+
+    commit, tag = "a" * 40, "b" * 40
+    seen = []
+
+    def fetch(repository, suffix):
+        seen.append((repository, suffix))
+        return {"object": {"type": "commit", "sha": commit}}
+
+    monkeypatch.setattr(release_guard, "github_object", fetch)
+    resolved = tag_commit("owner/repository", {"object": {"type": "tag", "sha": tag}})
+    validate_publication(commit, commit, resolved, False)
+    assert seen == [("owner/repository", "git/tags/" + tag)]
+    assert tag_commit("owner/repository", {"object": {"type": "commit", "sha": commit}}) == commit
+
+
+def test_annotated_tag_for_another_commit_is_never_moved(monkeypatch):
+    from scripts import release_guard
+
+    monkeypatch.setattr(
+        release_guard,
+        "github_object",
+        lambda *args: {"object": {"type": "commit", "sha": "c" * 40}},
+    )
+    resolved = tag_commit("owner/repository", {"object": {"type": "tag", "sha": "b" * 40}})
+    with pytest.raises(ValueError, match="tag points elsewhere"):
+        validate_publication("a" * 40, "a" * 40, resolved, False)
+
+
+@pytest.mark.parametrize(
+    "kind", ["missing", "cycle", "blob", "invalid_sha", "invalid_object", "depth"]
+)
+def test_annotated_tag_resolution_refuses_ambiguous_objects(monkeypatch, kind):
+    from scripts import release_guard
+
+    counter = 0
+
+    def fetch(*args):
+        nonlocal counter
+        counter += 1
+        if kind == "missing":
+            return None
+        if kind == "cycle":
+            return {"object": {"type": "tag", "sha": "b" * 40}}
+        if kind == "blob":
+            return {"object": {"type": "blob", "sha": "c" * 40}}
+        if kind == "invalid_sha":
+            return {"object": {"type": "commit", "sha": "short"}}
+        if kind == "invalid_object":
+            return {"object": None}
+        return {"object": {"type": "tag", "sha": f"{counter:040x}"}}
+
+    monkeypatch.setattr(release_guard, "github_object", fetch)
+    with pytest.raises(ValueError):
+        tag_commit("owner/repository", {"object": {"type": "tag", "sha": "b" * 40}})
+    assert counter <= 10
+
+
+@pytest.mark.parametrize("pack", STUDY_PACKS)
+def test_release_inventory_validates_every_frozen_pack_before_receipt(tmp_path, pack):
+    for name in STUDY_PACKS:
+        shutil.copytree(
+            ROOT / "studies" / name,
+            tmp_path / "studies" / name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+    inventory = frozen_study_inventory(tmp_path)
+    assert {name for name in inventory if name.endswith("/freeze_manifest.json")} == {
+        name + "/freeze_manifest.json" for name in STUDY_PACKS
+    }
+    changed = tmp_path / "studies" / pack / "cases.json"
+    changed.write_bytes(changed.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="changed after freeze"):
+        frozen_study_inventory(tmp_path)

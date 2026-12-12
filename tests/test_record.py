@@ -760,22 +760,52 @@ def test_planner_launch_uses_immutable_export_and_requires_reviewer_choice(tmp_p
     directory = prepare(tmp_path)
     export = directory / "exports/test-export"
     export.mkdir(parents=True)
-    value = _bound_pilot_plan()
+    import hashlib
+    from datetime import datetime, timezone
+    from scopebench.handoffs.planning import (
+        EXPORT_SCHEMA,
+        _worksheet_hash,
+        completed_plan,
+        initial_worksheet,
+    )
+    from scopebench.handoffs.pilot import PILOT_TEXT_FIELDS, TOLERANCES
+    from scopebench.handoffs.storage import encoded_json
+
+    worksheet = initial_worksheet()
+    worksheet.update({key: "Synthetic test reference" for key in PILOT_TEXT_FIELDS})
+    worksheet.update({key: "2" for key in TOLERANCES})
+    worksheet.update(
+        task="retry_clean",
+        condition="ordinary",
+        source_commit="a" * 40,
+        people=[{"id": "r17", "role": "reviewer", "work": ["review"]}],
+    )
+    value = completed_plan(worksheet, True)
     atomic_new_json(export / "plan.json", value)
+    atomic_new_json(export / "worksheet.json", worksheet)
     atomic_new_json(
         export / "receipt.json",
         {
-            "operation": {"id": "test-export"},
+            "schema_version": EXPORT_SCHEMA,
+            "plan_sha256": hashlib.sha256(encoded_json(value)).hexdigest(),
+            "worksheet_sha256": _worksheet_hash(worksheet),
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "operation": {"id": "test-export", "sha256": "b" * 64},
             "reviewer_id": "r17",
             "path": str(export / "plan.json"),
+            "task": "retry_clean",
+            "condition": "ordinary",
+            "command": "trusted test command",
         },
     )
     app = create_app(directory)
     calls = []
+    from scopebench.handoffs.workspace import LocalWorkspaces
+
     monkeypatch.setattr(
-        app.state.launcher,
+        LocalWorkspaces,
         "start",
-        lambda action, **kwargs: (
+        lambda self, action, **kwargs: (
             calls.append((action, kwargs)) or {"url": "http://127.0.0.1:50001/", "action": action}
         ),
     )
@@ -807,3 +837,223 @@ def test_bare_record_cli_opens_planning_without_selecting_an_unreviewed_task(tmp
     assert cli.main(["record", "--no-open", "--out", str(tmp_path / "record")]) == 0
     assert calls == [(tmp_path / "pilot-plans", {"open_browser": False})]
     assert not (tmp_path / "record").exists()
+
+
+def _exported_planner(tmp_path):
+    from fastapi.testclient import TestClient
+    from scopebench.handoffs.planning import create_app, prepare, initial_worksheet
+    from scopebench.handoffs.pilot import PILOT_TEXT_FIELDS, TOLERANCES
+
+    directory = prepare(tmp_path)
+    app = create_app(directory)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    headers = {"x-scopebench-token": app.state.token}
+    worksheet = initial_worksheet()
+    worksheet.update({key: "Synthetic software test declaration" for key in PILOT_TEXT_FIELDS})
+    worksheet.update({key: "2" for key in TOLERANCES})
+    worksheet.update(
+        task="retry_clean",
+        condition="ordinary",
+        source_commit="a" * 40,
+        people=[{"id": "r17", "role": "reviewer", "work": ["review"]}],
+    )
+    body = {
+        "action": "save",
+        "operation_id": "saved-method",
+        "expected_revision": 0,
+        "worksheet": worksheet,
+        "page": 4,
+        "confirmed": False,
+    }
+    assert client.post("/api/action", json=body, headers=headers).status_code == 200
+    body.update(
+        action="export", operation_id="reviewed-version", expected_revision=1, confirmed=True
+    )
+    response = client.post("/api/action", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    return directory, app, client, headers, body, response.json()["export"]
+
+
+def test_saved_planner_versions_survive_restart_and_bind_original_worksheet(tmp_path):
+    from fastapi.testclient import TestClient
+    from scopebench.handoffs.planning import create_app
+    from scopebench.handoffs.study import read_json
+
+    directory, app, client, headers, body, receipt = _exported_planner(tmp_path)
+    original = {
+        p.relative_to(directory): p.read_bytes()
+        for p in (directory / "exports").rglob("*")
+        if p.is_file()
+    }
+    restarted = create_app(directory)
+    fresh = TestClient(restarted, base_url="http://127.0.0.1")
+    state = fresh.get("/api/state").json()
+    assert len(state["exports"]) == 1 and not state["export_errors"]
+    assert state["exports"][0]["operation"]["id"] == "reviewed-version"
+    assert state["exports"][0]["draft_matches"] is True
+    assert state["exports"][0]["integrity_verified"] is True
+    inspected = fresh.get("/api/export/reviewed-version").json()
+    assert inspected["worksheet"] == body["worksheet"]
+    assert inspected["export"]["plan_sha256"] == receipt["plan_sha256"]
+    changed = dict(body["worksheet"], operational_endpoint="A later unreviewed endpoint")
+    save = body | {
+        "action": "save",
+        "operation_id": "later-draft",
+        "worksheet": changed,
+        "confirmed": False,
+    }
+    result = fresh.post(
+        "/api/action", json=save, headers={"x-scopebench-token": restarted.state.token}
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["exports"][0]["draft_matches"] is False
+    assert fresh.get("/api/export/reviewed-version").json()["worksheet"] == body["worksheet"]
+    assert original == {
+        p.relative_to(directory): p.read_bytes()
+        for p in (directory / "exports").rglob("*")
+        if p.is_file()
+    }
+    assert read_json(directory / "draft.json")["worksheet"] == changed
+
+
+def test_export_catalog_and_launch_refuse_changed_plan_without_rewriting_it(tmp_path, monkeypatch):
+    from scopebench.handoffs.study import read_json
+    from scopebench.handoffs.workspace import LocalWorkspaces
+
+    directory, app, client, headers, body, receipt = _exported_planner(tmp_path)
+    plan_path = directory / "exports/reviewed-version/plan.json"
+    value = read_json(plan_path)
+    value["pilot"]["workflow"] = "Changed after the operator reviewed it"
+    plan_path.write_text(json.dumps(value))
+    before = plan_path.read_bytes()
+    called = []
+    monkeypatch.setattr(LocalWorkspaces, "start", lambda *args, **kwargs: called.append(args))
+    state = client.get("/api/state").json()
+    assert state["exports"] == [] and "changed after review" in state["export_errors"][0]["error"]
+    assert (
+        client.post(
+            "/api/launch",
+            json={"export_id": "reviewed-version", "confirmed": True},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert not called and plan_path.read_bytes() == before
+
+
+def test_legacy_exports_remain_visible_without_assigning_new_integrity_evidence(tmp_path):
+    from scopebench.handoffs.study import read_json
+
+    directory, app, client, headers, body, receipt = _exported_planner(tmp_path)
+    path = directory / "exports/reviewed-version/receipt.json"
+    value = read_json(path)
+    for key in ("schema_version", "plan_sha256", "worksheet_sha256", "exported_at"):
+        value.pop(key)
+    path.write_text(json.dumps(value))
+    before = path.read_bytes()
+    state = client.get("/api/state").json()
+    assert len(state["exports"]) == 1 and not state["exports"][0]["integrity_verified"]
+    assert (
+        client.post(
+            "/api/launch",
+            json={"export_id": "reviewed-version", "confirmed": True},
+            headers=headers,
+        ).status_code
+        == 400
+    )
+    assert path.read_bytes() == before
+
+
+def test_plan_launch_restart_resumes_one_sealed_assignment(tmp_path, monkeypatch):
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from scopebench.handoffs.planning import create_app
+    from scopebench.handoffs.study import prepare_assignment, default_study_dir
+    from scopebench.handoffs.workflow import initialize_run
+    from scopebench.handoffs.workspace import LocalWorkspaces
+
+    directory, app, client, headers, body, receipt = _exported_planner(tmp_path)
+    calls = []
+
+    def start(manager, action, **kwargs):
+        calls.append(kwargs)
+        if "plan" in kwargs:
+            record = manager.root / "record/review-first"
+            prepare_assignment(
+                default_study_dir().with_name("software_handoff_pilot_v2"),
+                "retry_clean",
+                "ordinary",
+                "r17",
+                record / "work",
+            )
+            initialize_run([record / "work/assignment.json"], record / "run", kwargs["plan"])
+        else:
+            record = kwargs["directory"]
+        return {"url": "http://127.0.0.1:50001/", "directory": str(record), "action": action}
+
+    monkeypatch.setattr(LocalWorkspaces, "start", start)
+    payload = {"export_id": "reviewed-version", "confirmed": True}
+    first = client.post("/api/launch", json=payload, headers=headers)
+    assert first.status_code == 200, first.text
+    record = Path(first.json()["directory"])
+    before = {p.relative_to(record): p.read_bytes() for p in record.rglob("*") if p.is_file()}
+    restarted = create_app(directory)
+    fresh = TestClient(restarted, base_url="http://127.0.0.1")
+    second = fresh.post(
+        "/api/launch", json=payload, headers={"x-scopebench-token": restarted.state.token}
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["directory"] == first.json()["directory"]
+    assert calls == [
+        {"plan": directory / "exports/reviewed-version/plan.json"},
+        {"directory": record},
+    ]
+    assert before == {
+        p.relative_to(record): p.read_bytes() for p in record.rglob("*") if p.is_file()
+    }
+
+
+@pytest.mark.parametrize("fault", ["incomplete", "multiple", "linked", "different_plan"])
+def test_plan_launch_uncertainty_never_creates_a_silent_replacement(tmp_path, monkeypatch, fault):
+    from scopebench.handoffs.workspace import LocalWorkspaces
+    from scopebench.handoffs.study import default_study_dir, prepare_assignment
+    from scopebench.handoffs.storage import atomic_new_json
+    from scopebench.handoffs.workflow import initialize_run
+
+    directory, app, client, headers, body, receipt = _exported_planner(tmp_path)
+    root = directory / "launches/reviewed-version/record"
+    record = root / "review-original"
+    record.mkdir(parents=True)
+    if fault == "multiple":
+        (root / "review-extra").mkdir()
+    if fault == "linked":
+        record.rmdir()
+        record.symlink_to(tmp_path, target_is_directory=True)
+    if fault == "different_plan":
+        prepare_assignment(
+            default_study_dir().with_name("software_handoff_pilot_v2"),
+            "retry_clean",
+            "ordinary",
+            "r17",
+            record / "work",
+        )
+        other = tmp_path / "other-plan.json"
+        atomic_new_json(other, {"different": "synthetic plan"})
+        initialize_run([record / "work/assignment.json"], record / "run", other)
+    before = {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file() and not p.is_symlink()
+    }
+    calls = []
+    monkeypatch.setattr(LocalWorkspaces, "start", lambda *args, **kwargs: calls.append(args))
+    result = client.post(
+        "/api/launch", json={"export_id": "reviewed-version", "confirmed": True}, headers=headers
+    )
+    assert result.status_code == 400, result.text
+    assert not calls
+    assert before == {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file() and not p.is_symlink()
+    }

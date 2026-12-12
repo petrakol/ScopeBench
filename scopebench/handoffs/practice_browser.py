@@ -19,7 +19,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .practice import PracticeConflict, PracticeSession, SubmissionCaptureError, _load_practice
-from .quickstart import open_local
+from .quickstart import open_local, workspace_link
 from .storage import validate_run_parent
 
 _FIELDS = {
@@ -155,7 +155,7 @@ def create_app(session: PracticeSession, *, resumed: bool = False) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def page():
         html = Path(__file__).with_name("practice.html").read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("__SESSION_TOKEN__", token))
+        return HTMLResponse(workspace_link(html.replace("__SESSION_TOKEN__", token)))
 
     @app.get("/api/state")
     def get_state():

@@ -751,7 +751,9 @@ assignment-id,person-id,review,12,0,</pre
             state.locked
               ? "Observations locked. Open the comparison to inspect the diagnostic."
               : state.reference.correction
-                ? "Correction draft created. Original observations remain unchanged. Review the copied values and save before leaving."
+                ? action === "correct"
+                  ? "Correction draft created. Original observations remain unchanged. Review the copied values and save before leaving."
+                  : "Correction draft saved on this computer. Original observations remain unchanged."
                 : "Private draft saved on this computer.",
           );
         } catch (e) {

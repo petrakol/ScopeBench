@@ -278,6 +278,13 @@
           flex: 1 1 140px;
         }
       }
+      .packet-list {
+        padding-left: 1.3rem;
+        overflow-wrap: anywhere;
+      }
+      .packet-list li + li {
+        margin-top: 0.5rem;
+      }
     </style>
   </head>
   <body>
@@ -427,11 +434,11 @@
           <h2 id="task-heading" tabindex="-1">Task</h2>
           <p id="task"></p>
           <h2>Acceptance criteria</h2>
-          <pre id="criteria"></pre>
+          <ul id="criteria" class="packet-list"></ul>
           <h2>Handoff</h2>
           <pre id="handoff"></pre>
           <h2>Available evidence</h2>
-          <pre id="evidence"></pre>
+          <ul id="evidence" class="packet-list"></ul>
         </section>
         <section class="card">
           <h2 id="artifact-heading">Working source</h2>
@@ -688,6 +695,24 @@
       const $ = (id) => document.getElementById(id);
       const asText = (value) =>
         typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      function showPacketList(id, value, fallback) {
+        const values = Array.isArray(value) ? value : [value];
+        const items = values
+          .filter(
+            (item) => item !== null && item !== undefined && asText(item).trim(),
+          )
+          .map((item) => {
+            const element = document.createElement("li");
+            element.textContent = asText(item);
+            return element;
+          });
+        if (!items.length) {
+          const element = document.createElement("li");
+          element.textContent = fallback;
+          items.push(element);
+        }
+        $(id).replaceChildren(...items);
+      }
       const requestTimeout = 8000;
       const draftFields = [
         "question",
@@ -1701,11 +1726,17 @@
         $("evidence-kind").textContent =
           `SCOPEBENCH · LOCAL FACILITATOR CONSOLE · ${session.evidence_kind === "observed" ? "DECLARED OBSERVED RECORDING" : "DEVELOPMENT FIXTURE — NOT HUMAN STUDY EVIDENCE"}`;
         $("task").textContent = packet.task || "";
-        $("criteria").textContent = asText(
-          packet.acceptance_criteria || "See task specification",
+        showPacketList(
+          "criteria",
+          packet.acceptance_criteria,
+          "See task specification.",
         );
         $("handoff").textContent = asText(packet.handoff || "");
-        $("evidence").textContent = asText(packet.available_evidence || "");
+        showPacketList(
+          "evidence",
+          packet.available_evidence,
+          "No extra evidence supplied.",
+        );
         $("execution-contract").textContent =
           packet.execution_contract ||
           "Development tasks use bounded pure Python functions. Fixed checks are not an OS security sandbox.";
@@ -1736,8 +1767,14 @@
         };
         $("recovery-detail").textContent =
           `${reasons[data.recovery_reason] || "Recording continuity was interrupted."} Pause real work, then recover to the last durable checkpoints. Unknown time after those checkpoints stays incomplete.`;
+        const lostOperationalTime =
+          session.clock_discontinuity ||
+          session.intervals.some(
+            (interval) => interval.recovered && interval.activity !== "measurement",
+          );
         $("incomplete").hidden =
-          session.status === "in_progress" || session.timing_complete !== false;
+          session.timing_complete !== false ||
+          (session.status === "in_progress" && !lostOperationalTime);
         replaceOptions(
           $("actor"),
           session.participants.map((p) =>
