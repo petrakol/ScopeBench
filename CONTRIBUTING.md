@@ -176,9 +176,10 @@ never human-study evidence.
 For the earlier 0.8.0 delivery the native Chromium browser could not launch: the installed
 Chromium path was a wrapper without its binary, an official download returned
 403, and the cloud browser could not reach the workspace's loopback server.
-The complete Chromium command remains unexecuted here. Current 0.10.0 native
-Linux WebKit acceptance, actual entry-point journeys and the remaining platform
-limits are recorded in [the verification receipt](docs/verification_0.10.0.md).
+The complete Chromium command has since passed on clean Linux source with a real
+native Chromium headless executable. See [the follow-up verification record](docs/verification_followup_2026-12-12.md)
+for all 34 journeys, source hashes and remaining platform limits. The earlier
+[verification receipt](docs/verification_0.10.0.md) remains historical.
 
 Reports use fresh output directories. For a repeat demonstration, choose another
 directory with `make demo DEMO_OUT=another-demo`. Follow

@@ -1,6 +1,28 @@
 # Implementation status
 
-## Current delivery · 0.10.0
+## Latest follow-up
+
+[PR 148](https://github.com/petrakol/ScopeBench/pull/148) completes the maintained
+native Chromium acceptance and fixes restart continuity. Reviewed source is
+`320ee45f1671c56edabfdc9d070d61fde0925807`. The complete run passed 34 journey
+checks with 36 desktop/mobile screenshots in 31.86 seconds. Python 3.11 passed
+601 tests and Python 3.10 passed 600 plus one expected release-helper skip.
+Installed wheel/source rebuild and both locked dependency audits passed.
+
+Reviewed planner versions now survive refresh, retain their original worksheet
+and reuse the original sealed assignment after restart. A single follow-up
+window serves verification and assessment. Recovered operational timing stays
+visibly incomplete. Child tools can return to the parent workspace. Release
+receipts v2 cover all three frozen inventories and annotated tags are checked
+against their actual commit.
+
+The 170-item register now has 131 implemented findings, 31 requirements for human
+evidence, seven retained study boundaries and one pending publication. Native Mac
+and assistive-technology acceptance remain human/platform work. Actual independent
+reviewers, measurement validation and paid model collection remain pending.
+See [the exact verification record](verification_followup_2026-12-12.md).
+
+## Previous delivery · 0.10.0
 
 The [12 December audit register](AUDIT_2026-12-12.md) accounts for all 170
 findings. It records 130 implemented changes, 31 requirements for human evidence,

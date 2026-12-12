@@ -25,8 +25,9 @@ origin, tokens, writer ownership and persistence rules. Parent shutdown closes
 the child servers. Active work must be paused, or recovered at its last saved
 checkpoint when resumed.
 
-Saved plans and recordings appear in the workspace inventory. The planner starts
-its reviewed allocation directly. Recorder controls open verification, assessment,
+Saved plans and recordings appear in the workspace inventory. The planner restores its reviewed exports after refresh and starts or resumes
+the selected version's original sealed allocation. A changed or ambiguous saved
+launch is refused. Recorder controls open verification, assessment,
 the saved summary or an observer worksheet. Commands remain available for direct
 use and recovery. Starting an older recording never silently changes its study,
 reviewer, plan or artifact.
@@ -58,8 +59,8 @@ source and does not silently regrade earlier evidence.
 
 [The audit register](AUDIT_2026-12-12.md) accounts for all 170 findings, with
 concrete remaining requirements. [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
-records executed verification. A prepared browser script and an executed native
-browser journey are separate facts.
+records executed verification. The [complete maintained Chromium run](verification_followup_2026-12-12.md) passed
+all 34 journey checks. Its hashes and screenshots bind the exact checked source.
 
 Native Mac and assistive-technology acceptance require those environments.
 Actual practitioners and participants must validate the task, method, timing
