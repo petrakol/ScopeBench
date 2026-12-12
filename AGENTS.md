@@ -19,6 +19,27 @@ Use the actual planner, recorder, guided assessment and observer worksheet owner
 when extending a step. Keep personal practice and authored demonstrations outside
 observed study data.
 
+## Public and operational journeys
+
+The default `./start` opens the local workspace. The public example asks a
+workflow question, reveals whole-team effort and then checks whether the quality
+evidence warrants a conclusion. Keep one primary next action and disclose what
+is illustrative where it affects the decision. Technical provenance belongs in
+evidence details. Generate the standalone `index.html` from the maintained
+preview with `scripts/build_public_demo.py` so the two cannot drift.
+
+Personal training uses its own versioned task pack. Preserve older exercises
+and keep pilot solutions behind explicit exposure warnings. The local launcher
+owns tool navigation. Extend its fixed argument routes instead of asking users
+to assemble commands. Saved plans bind the allocation, reviewer, study and source
+before work starts. A changed allocation requires a new reviewed plan.
+
+Track the December findings in [the audit ledger](docs/AUDIT_2026-12-12.md).
+A software fix, a tested UI, a human observation and a public release are
+separate delivery facts. Do not mark the human requirements complete by adding
+fields or tests. Keep known timing discrepancies visible when other work is
+unknown, and keep corrected observer records linked to their disclosed origin.
+
 ## Purpose and ownership
 
 ScopeBench measures human checking, clarification and repair through a verified

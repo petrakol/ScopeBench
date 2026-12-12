@@ -446,3 +446,128 @@ def test_new_study_identity_and_utf8_source_are_bound_without_rewriting_v1(study
     assert (target / "workspace/solution.py").read_bytes() == source.read_bytes()
     assert not assignment["work_scope_declared"]
     assert load_study()["study_id"] == "software_handoff_v1"
+
+
+@pytest.mark.parametrize(
+    "old,new,witness",
+    [
+        ("(429, 502,", "(429, 500, 502,", (500, "GET", 1)),
+        ('("GET", "HEAD")', '("GET", "HEAD", "PUT")', (503, "PUT", 1, None, None)),
+        ("safe = method in", "safe = status == 429 or method in", (429, "POST", 1, None, None)),
+        ("attempt >= 8", "attempt == 8", (503, "GET", 9)),
+        ("retry_after > 3600", "retry_after >= 3600", (503, "GET", 1, 3600)),
+        ("100 <= status", "100 < status", (100, "GET", 1)),
+        ("delay = retry_after if", "delay = 2 * retry_after if", (503, "GET", 1, 20)),
+        ('"retry": True', '"retry": 1', (503, "GET", 1)),
+    ],
+)
+def test_retry_policy_checks_reject_targeted_false_positives(tmp_path, old, new, witness):
+    pack = Path("studies/software_handoff_pilot_v2")
+    clean = (pack / "candidates/retry_clean.py").read_text()
+    assert clean.count(old) == 1
+    artifact = tmp_path / "changed.py"
+    artifact.write_text(clean.replace(old, new))
+    result = verify_artifact(pack, "retry_repair", artifact, allow_execution=True)
+    assert result["schema_version"] == "scopebench.handoff.verification.v3"
+    assert result["verification_status"] == "completed"
+    assert not result["accepted"]
+    assert result["policy_suite"] == "partner_retry_policy.v1"
+    assert any(not item["passed"] for item in result["policy_checks"])
+    assert result["diagnostics"]
+    invocation = f"retry_decision(*{list(witness)!r}, **{{}})"
+    assert any(item["invocation"] == invocation for item in result["diagnostics"])
+    parsed = parse_outcome(result)
+    assert not parsed.verified_success
+    altered = {**result, "accepted": True, "verified_success": True, "material_errors": 0}
+    with pytest.raises(ValueError, match="summary contradicts"):
+        parse_outcome(altered)
+
+
+def test_verification_v3_retains_frozen_pack_and_accepts_correct_behavior(tmp_path):
+    pack = Path("studies/software_handoff_pilot_v2")
+    before = {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()}
+    result = verify_artifact(
+        pack, "retry_clean", pack / "candidates/retry_clean.py", allow_execution=True
+    )
+    assert result["accepted"]
+    assert len(result["checks"]) == 23
+    assert len(result["policy_checks"]) == 740
+    assert result["diagnostics"] == []
+    assert before == {p: p.read_bytes() for p in pack.rglob("*") if p.is_file()}
+    assert parse_outcome(result).policy_suite_hash == result["policy_suite_hash"]
+    for key in ("policy_suite_hash", "policy_checks", "policy_expected_check_ids", "diagnostics"):
+        altered = dict(result)
+        del altered[key]
+        with pytest.raises(ValueError):
+            parse_outcome(altered)
+
+
+def test_saved_v2_outcome_keeps_its_original_semantics(tmp_path):
+    artifact = tmp_path / "solution.py"
+    artifact.write_bytes((default_study_dir() / "candidates/clamp_correct.py").read_bytes())
+    result = verify_artifact(None, "clamp_correct", artifact, allow_execution=True)
+    assert result["accepted"]
+    legacy = {
+        key: value
+        for key, value in result.items()
+        if not key.startswith("policy_") and key != "diagnostics"
+    }
+    legacy["schema_version"] = "scopebench.handoff.verification.v2"
+    parsed = parse_outcome(legacy)
+    assert parsed.verified_success
+    assert parse_outcome(parsed.model_dump()).verified_success
+    with pytest.raises(ValueError, match="require verification v3"):
+        parse_outcome({**legacy, "diagnostics": []})
+
+
+def test_failed_check_keeps_expected_actual_and_rejects_missing_diagnostic(tmp_path):
+    artifact = tmp_path / "solution.py"
+    artifact.write_text("def clamp(value, lower, upper):\n    return False\n")
+    result = verify_artifact(None, "clamp_correct", artifact, allow_execution=True)
+    assert not result["accepted"]
+    assert result["policy_checks"] == []
+    assert all(item["actual"] == "False" for item in result["diagnostics"])
+    assert all(
+        item["expected"] and item["invocation"].startswith("clamp(")
+        for item in result["diagnostics"]
+    )
+    with pytest.raises(ValueError, match="diagnostics must bind"):
+        parse_outcome({**result, "diagnostics": []})
+
+
+def test_legacy_all_example_pass_does_not_gain_supplemental_evidence(tmp_path):
+    pack = Path("studies/software_handoff_pilot_v2")
+    artifact = tmp_path / "legacy.py"
+    artifact.write_text(
+        (pack / "candidates/retry_clean.py")
+        .read_text()
+        .replace("safe = method in", "safe = status == 429 or method in")
+    )
+    current = verify_artifact(pack, "retry_repair", artifact, allow_execution=True)
+    assert all(row["passed"] for row in current["checks"])
+    assert not current["accepted"]
+    legacy = {
+        key: value
+        for key, value in current.items()
+        if not key.startswith("policy_") and key != "diagnostics"
+    }
+    legacy.update(
+        schema_version="scopebench.handoff.verification.v2",
+        accepted=True,
+        verified_success=True,
+        material_errors=0,
+    )
+    parsed = parse_outcome(legacy)
+    assert parsed.verified_success
+    assert parsed.policy_checks is None
+    assert parse_outcome(parsed.model_dump()).verified_success
+    altered = {
+        **current,
+        "policy_checks": [],
+        "policy_expected_check_ids": [],
+        "accepted": True,
+        "verified_success": True,
+        "material_errors": 0,
+    }
+    with pytest.raises(ValueError, match="policy inventory"):
+        parse_outcome(altered)

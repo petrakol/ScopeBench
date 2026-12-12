@@ -8,6 +8,7 @@ import socket
 import threading
 from contextlib import contextmanager
 from http.client import HTTPConnection
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -109,6 +110,14 @@ def running(session, *, resumed=False):
                 thread.join(2)
             assert not thread.is_alive(), "practice server did not stop"
             assert not failures, failures
+
+
+@pytest.fixture(autouse=True)
+def historical_retry_exercise(monkeypatch):
+    """Keep the existing retry acceptance cases exercising legacy resumes."""
+    from scopebench.handoffs import practice
+
+    monkeypatch.setattr(practice, "DEFAULT_CASE", "retry_cap", raising=False)
 
 
 @pytest.fixture
@@ -425,3 +434,83 @@ def test_latest_selection_resumes_recent_work_and_refuses_corrupt_newest(tmp_pat
     with pytest.raises(ValueError, match="--new"):
         practice_browser.latest_practice(tmp_path)
     assert _load_practice(first_run)[2] == 1
+
+
+def test_separate_exercise_keeps_old_checkpoint_and_refuses_old_page(tmp_path):
+    with PracticeSession(tmp_path) as saved:
+        saved.dispatch("start")
+        saved.dispatch("lookup")
+        saved.dispatch("pause")
+        old = saved.run
+        before = {p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()}
+        with running(saved, resumed=True) as http:
+            http.action("attach")
+            previous = http.request("GET", "/api/state").json()
+            operation = uuid4().hex
+            changed = http.action(
+                "new_exercise", operation_id=operation, practice_id=previous["practice_id"]
+            )
+            assert changed.status == 200, changed.body
+            current = changed.json()
+            try:
+                assert current["practice_id"] != previous["practice_id"]
+                assert current["phase"] == "intro" and not current["resumed"]
+                assert current["policy_maximum"] is None and not current["attempts"]
+                retry = http.action(
+                    "new_exercise",
+                    revision=previous["revision"],
+                    operation_id=operation,
+                    practice_id=previous["practice_id"],
+                )
+                assert retry.status == 200 and retry.json()["operation_replayed"]
+                assert retry.json()["practice_id"] == current["practice_id"]
+                stale = http.action("start", practice_id=previous["practice_id"])
+                assert stale.status == 409 and stale.json()["detail"]["code"] == "stale_exercise"
+                assert http.action("start").status == 409
+                assert http.action("start", practice_id=current["practice_id"]).status == 200
+                assert before == {
+                    p.relative_to(old): p.read_bytes() for p in old.rglob("*") if p.is_file()
+                }
+                assert len(list(tmp_path.glob("review-*"))) == 2
+            finally:
+                http.app.state.session.close()
+
+
+def test_starting_separate_practice_requires_a_saved_or_paused_review(local_http):
+    local_http.action("attach")
+    current = local_http.action("start").json()
+    result = local_http.action("new_exercise", practice_id=current["practice_id"])
+    assert result.status == 409 and result.json()["detail"]["code"] == "pause_required"
+    assert local_http.request("GET", "/api/state").json()["practice_id"] == current["practice_id"]
+
+
+def test_unrelated_name_training_runs_repairs_and_preserves_personal_history(tmp_path, monkeypatch):
+    from scopebench.handoffs import practice
+
+    monkeypatch.setattr(practice, "DEFAULT_CASE", "display_name")
+    with PracticeSession(tmp_path) as session, running(session) as http:
+        initial = http.request("GET", "/api/state").json()
+        assert initial["task_kind"] == "display_name"
+        assert initial["limit_unit"] == "characters"
+        assert "retry" not in initial["task"].lower()
+        assert "retry" not in initial["source"]
+        assert initial["policy_maximum"] is None
+        assert _load_practice(session.run)[0]["schema_version"] == "scopebench.practice.v3"
+        http.action("attach")
+        http.action("start")
+        assert http.action("lookup").json()["policy_maximum"] == 24
+        http.action("set_maximum", maximum=1, confirm_mismatch=True)
+        failed = http.action("submit", run_checks=True).json()
+        assert failed["latest_check"]["summary"] == "2 of 6 passed"
+        assert failed["captured_wait_example"] is None
+        assert failed["captured_example"]["captured"] == "A"
+        http.action("repair")
+        http.action("set_maximum", maximum=24)
+        passed = http.action("submit", run_checks=True).json()
+        assert passed["latest_check"]["summary"] == "6 of 6 passed"
+        assert len(passed["attempts"]) == 2
+        assert passed["attempts"][0]["artifact_hash"] != passed["attempts"][1]["artifact_hash"]
+        finished = http.action("finish").json()
+        receipt = json.loads(Path(finished["receipt_path"]).read_text())
+        assert receipt["team_effort_seconds"] is None
+        assert receipt["human_assessment"] == "unassessed"

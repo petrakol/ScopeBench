@@ -1,0 +1,30 @@
+{
+  "schema_version": "scopebench.handoff.plan.v1",
+  "study_id": "personal_practice_v3",
+  "evidence_status": "personal_training_only",
+  "registration": "local_consistency_only",
+  "instrument_source_commit": null,
+  "research_question": "Can a visitor practice looking up a missing fact, repairing code and preserving failed attempts before entering an unrelated study?",
+  "boundary": "Personal orientation only. This exercise cannot produce observed study results.",
+  "statistical_units": [
+    "task_family",
+    "reviewer"
+  ],
+  "assignment_rules": [
+    "Keep training receipts outside study datasets.",
+    "Use a display-name task unrelated to the retry-policy study."
+  ],
+  "primary_measure": "Personal recorded effort only. No workflow comparison or adoption claim.",
+  "quality_requirements": [
+    "All fixed task checks must pass.",
+    "An independent assessor examines material judgments; automatic checks alone do not establish professional acceptance.",
+    "No speed-superiority claim without the prespecified quality and completion standard."
+  ],
+  "missing_data_policy": "Missing timing is not zero. Retain all assignments; flag incomplete records and report sensitivity/exclusions with reasons.",
+  "stopping_rule": "The learner decides when to finish the exercise.",
+  "exclusion_policy": "Retain failures and abandoned tasks. Prespecify technical-invalid-session handling and disclose every exclusion.",
+  "analysis_method": "Show personal attempts and recorded effort without inferring team savings.",
+  "precision_target": "Not selected for a confirmatory claim. Set after pilot variability and reviewer availability.",
+  "model_collection": "Deferred; authored development patches are not measured model outputs.",
+  "independent_review": "Personal orientation only. No independent professional acceptance is claimed."
+}

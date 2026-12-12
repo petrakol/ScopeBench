@@ -26,6 +26,50 @@ Review the derived bundle's free text, captured code and material inventories.
 The export records disclosed path removals and original hashes. The tool leaves
 publication to the person responsible for the permission decision.
 
+## Share aggregates when raw evidence cannot be disclosed
+
+An aggregate-only export supports permission limited to condition totals. It
+contains effort, quality and coverage counts in `summary.json`, a readable
+`summary.md`, a disclosure receipt and an inventory of file hashes. It omits
+participant and assessor IDs, interactions, code, raw sessions, judgments, task
+material and the collection plan. Known handoff formats use standard labels.
+Custom condition labels become numbered formats. The private source is unchanged.
+
+First review the intended aggregate scope with the people responsible for
+publication permission. Small-group totals can still reveal sensitive
+information. Prepare a private version 2 permission receipt for one exact report.
+The authorization reference stays private. Its canonical receipt digest and the
+source manifest hash identify the declaration in the export.
+
+```json
+{
+  "schema_version": "scopebench.handoff.permission.v2",
+  "publication_authorized": false,
+  "content_scope": "condition_aggregates_only",
+  "condition_ids": ["ordinary", "checklist", "evidence"],
+  "report_manifest_sha256": "REPLACE_WITH_EXACT_MANIFEST_SHA256",
+  "collection_closed": false,
+  "authorization_reference": "REPLACE_WITH_ACTUAL_PRIVATE_AUTHORIZATION_REFERENCE"
+}
+```
+
+Use the report's actual condition IDs. On macOS or Linux, obtain the source
+manifest hash with `shasum -a 256 PATH_TO_REPORT/manifest.json`. Set the two
+booleans to true only after actual publication authorization and collection
+closure. Missing permission, a mismatched report hash, an incomplete condition
+scope or a different content scope is refused before an export is created.
+
+```bash
+./start -- handoff export --summary-only --report PATH_TO_REPORT --permission PATH_TO_AGGREGATE_PERMISSION --out PATH_TO_NEW_EXPORT
+```
+
+Review all four output files before any external publication. This command
+creates local files. The aggregate bundle cannot replay the private source,
+inspect an individual judgment or establish assessor independence. Its disclosure
+receipt states those omissions. An authorized holder of the original report can
+replay it separately and compare its manifest hash. Full evidence export retains
+its existing version 1 permission requirement and `--work-root` argument.
+
 ## Obtain an outside reconstruction
 
 Give an actual outside reproducer the permitted evidence and its exact source.

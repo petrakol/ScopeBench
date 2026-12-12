@@ -391,11 +391,33 @@ def assessor_packet(
     study = load_study(Path(assignment["study_dir"]))
     case = case_by_id(study, assignment["case_id"])
     state = derive(session)
+    selected_submission = submission_id or state["submission_id"]
+    roles = {p.actor_id: p.role for p in session.participants}
+    clarifications: list[dict] = []
+    questions: dict[str, int] = {}
+    for event in session.events:
+        if event.event_id == selected_submission:
+            break
+        if event.event_type == "question":
+            questions[event.event_id] = len(clarifications)
+            clarifications.append(
+                {
+                    "question": event.text,
+                    "answer": None,
+                    "respondent_role": None,
+                }
+            )
+        elif event.event_type == "answer" and event.reference_id in questions:
+            row = clarifications[questions[event.reference_id]]
+            row["answer"] = event.text
+            row["respondent_role"] = roles.get(event.actor_id)
     packet = {
-        "schema_version": "scopebench.handoff.assessor_packet.v1",
+        "schema_version": "scopebench.handoff.assessor_packet.v2",
         "assignment_id": assignment["assignment_id"],
         "session_id": session.session_id,
-        "submission_id": submission_id or state["submission_id"],
+        "submission_id": selected_submission,
+        "clarifications": clarifications,
+        "clarification_limit": "Only recorded exchanges before the selected submission. Participant IDs are omitted. Quoted text may identify people. Role and authority are declarations.",
         "artifact_hash": file_hash(artifact),
         "title": case["title"],
         "task": case["task"],
@@ -421,7 +443,14 @@ def assessor_packet(
     return atomic_bundle(out, build)
 
 
-def export_evidence(report_dir: Path, work_root: Path, permission: Path | None, out: Path) -> dict:
+def export_evidence(
+    report_dir: Path,
+    work_root: Path | None,
+    permission: Path | None,
+    out: Path,
+    *,
+    summary_only: bool = False,
+) -> dict:
     """Validate one private immutable input snapshot at the publication boundary."""
     from .cli import replay_report
 
@@ -435,10 +464,10 @@ def export_evidence(report_dir: Path, work_root: Path, permission: Path | None, 
         "inputs/verifications.json",
     }
     manifest = read_json(original / "manifest.json")
-    if (
-        isinstance(manifest, dict)
-        and manifest.get("schema_version") == "scopebench.handoff.report_manifest.v4"
-    ):
+    if isinstance(manifest, dict) and manifest.get("schema_version") in {
+        "scopebench.handoff.report_manifest.v4",
+        "scopebench.handoff.report_manifest.v5",
+    }:
         expected.add("inputs/assessment_attempts.json")
     actual = {p.relative_to(original).as_posix() for p in original.rglob("*") if p.is_file()}
     if actual != expected:
@@ -456,8 +485,202 @@ def export_evidence(report_dir: Path, work_root: Path, permission: Path | None, 
             target = snapshot / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(source.read_bytes())
-        replay_report(snapshot)
+        report = replay_report(snapshot)
+        if summary_only:
+            return _export_aggregate_summary(snapshot, report, permission, out)
+        if work_root is None:
+            raise ValueError(
+                "full evidence export requires --work-root; use --summary-only for permitted aggregates"
+            )
         return _export_snapshot(snapshot, work_root, permission, out)
+
+
+def _export_aggregate_summary(
+    report_dir: Path,
+    report: dict,
+    permission: Path | None,
+    out: Path,
+) -> dict:
+    """Produce a deliberately limited disclosure from a replayed private snapshot."""
+    consent = None if permission is None else read_json(permission)
+    required = {
+        "schema_version",
+        "publication_authorized",
+        "content_scope",
+        "condition_ids",
+        "report_manifest_sha256",
+        "collection_closed",
+        "authorization_reference",
+    }
+    if not isinstance(consent, dict) or set(consent) != required:
+        raise ValueError(
+            "summary-only export requires a complete explicit aggregate permission receipt"
+        )
+    if consent["schema_version"] != "scopebench.handoff.permission.v2":
+        raise ValueError("summary-only export requires permission.v2")
+    if (
+        consent["publication_authorized"] is not True
+        or consent["collection_closed"] is not True
+        or consent["content_scope"] != "condition_aggregates_only"
+    ):
+        raise ValueError("permission must authorize closed-collection condition aggregates only")
+    manifest_hash = file_hash(report_dir / "manifest.json")
+    if consent["report_manifest_sha256"] != manifest_hash:
+        raise ValueError("permission does not match the exact report manifest")
+    permitted_conditions = consent["condition_ids"]
+    if (
+        not isinstance(permitted_conditions, list)
+        or not all(isinstance(item, str) for item in permitted_conditions)
+        or len(set(permitted_conditions)) != len(permitted_conditions)
+        or set(permitted_conditions) != {c["condition_id"] for c in report["conditions"]}
+    ):
+        raise ValueError("permission condition scope must match every condition in the report")
+    if (
+        not isinstance(consent["authorization_reference"], str)
+        or not consent["authorization_reference"].strip()
+    ):
+        raise ValueError("permission needs an actual authorization reference")
+    # The allowlist is numeric, boolean or null. No dynamic role names, IDs,
+    # free-text interpretation, plan, task title or source path is copied.
+    fields = (
+        "assigned_attempts",
+        "recorded_sessions",
+        "missing_sessions",
+        "verified_completions",
+        "independence_declared_completions",
+        "automatic_check_passes",
+        "human_assessed_completions",
+        "verification_errors",
+        "material_error_cases",
+        "quality_assessed_cases",
+        "quality_unknown_cases",
+        "incorrect_acceptances",
+        "unverified_resolved",
+        "unresolved",
+        "abandoned",
+        "in_progress",
+        "incomplete_timing_sessions",
+        "corrected_intervals",
+        "observed_operational_seconds_lower_bound",
+        "measurement_seconds_lower_bound",
+        "assessment_seconds_lower_bound",
+        "assessment_time_unknown_records",
+        "assessment_scheduling_unverified_records",
+        "assessment_attempts",
+        "incomplete_assessment_attempts",
+        "unresolved_assessment_sets",
+        "prior_submission_material_error_cases",
+        "retained_submissions",
+        "failed_or_unverified_work_seconds_lower_bound",
+        "clarification_questions",
+        "unanswered_questions",
+        "assessment_scheduling_complete",
+        "timing_complete",
+        "total_active_human_minutes",
+        "observed_active_human_minutes_lower_bound",
+        "verified_completion_rate",
+        "minutes_per_verified_outcome",
+    )
+    formats = {
+        "ordinary": "Ordinary summary",
+        "checklist": "Checklist",
+        "evidence": "Evidence-linked handoff",
+    }
+    conditions = []
+    for number, condition in enumerate(report["conditions"], 1):
+        safe = {key: condition[key] for key in fields if key in condition}
+        if any(
+            value is not None and type(value) not in {int, float, bool} for value in safe.values()
+        ):
+            raise ValueError("aggregate allowlist contains a nonnumeric source field")
+        conditions.append(
+            {
+                "condition_number": number,
+                "format": formats.get(condition["condition_id"], f"Custom format {number}"),
+                **safe,
+            }
+        )
+    summary = {
+        "schema_version": "scopebench.handoff.aggregate_summary.v1",
+        "evidence_kind": report["evidence_kind"],
+        "assigned_attempts": report["assigned_attempts"],
+        "conditions": conditions,
+        "identity_and_independence_authenticated": False,
+        "source_manifest_sha256": manifest_hash,
+    }
+    disclosure = {
+        "schema_version": "scopebench.handoff.aggregate_export.v1",
+        "source_manifest_sha256": manifest_hash,
+        "permission_receipt_digest": digest(consent),
+        "permission_is_a_declaration_not_authenticated_consent": True,
+        "content_classes": [
+            "condition_aggregate_effort",
+            "condition_aggregate_quality",
+            "condition_aggregate_coverage",
+        ],
+        "omitted_content_classes": [
+            "participant_and_assessor_ids",
+            "assignment_session_and_submission_ids",
+            "raw_condition_ids",
+            "free_text",
+            "interaction_text",
+            "submitted_code",
+            "raw_sessions",
+            "raw_judgments",
+            "raw_assessment_attempts",
+            "task_and_study_material",
+            "collection_plan",
+            "machine_paths",
+            "authorization_reference",
+        ],
+        "private_source_replay_possible_from_export": False,
+        "notice": "This aggregate disclosure cannot reconstruct private source records or independently verify participant judgments. The manifest hash identifies the private snapshot. An authorized holder can replay that source separately. Aggregate disclosure permission does not establish timing validity, consent authenticity or an adoption decision. Small-group aggregates still require human disclosure review.",
+    }
+    rows = [
+        "# ScopeBench aggregate disclosure",
+        "",
+        "These condition totals were derived from a replayed private report. Publication has not been performed.",
+        "The export omits identities, free text, code and raw records. It cannot replay the private study.",
+        "",
+        "| Format | Assigned | Verified usable | Complete timing | Human minutes | Recorded lower bound in minutes |",
+        "|---|---:|---:|---|---:|---:|",
+    ]
+    for condition in conditions:
+        total = condition.get("total_active_human_minutes")
+        rows.append(
+            f"| {condition['format']} | {condition['assigned_attempts']} | {condition['verified_completions']} | "
+            f"{condition['timing_complete']} | {'Unknown' if total is None else total} | "
+            f"{condition['observed_active_human_minutes_lower_bound']} |"
+        )
+    rows += [
+        "",
+        "Review summary.json for all permitted effort, quality and coverage counts.",
+        "Unknown totals remain unknown. Numerical agreement and declared independence do not establish validated measurement.",
+        "",
+        f"Private source manifest SHA-256 `{manifest_hash}`.",
+        "",
+    ]
+
+    def build(stage: Path) -> dict:
+        atomic_new_json(stage / "summary.json", summary)
+        atomic_new_json(stage / "disclosure.json", disclosure)
+        (stage / "summary.md").write_text("\n".join(rows), encoding="utf-8")
+        files = {path.name: file_hash(path) for path in sorted(stage.iterdir())}
+        atomic_new_json(
+            stage / "inventory.json",
+            {
+                "schema_version": "scopebench.handoff.aggregate_export_inventory.v1",
+                "files": files,
+            },
+        )
+        return {
+            "files": len(files) + 1,
+            "conditions": len(conditions),
+            "evidence_kind": report["evidence_kind"],
+            "content_scope": "condition_aggregates_only",
+        }
+
+    return atomic_bundle(out, build)
 
 
 def _export_snapshot(report_dir: Path, work_root: Path, permission: Path | None, out: Path) -> dict:

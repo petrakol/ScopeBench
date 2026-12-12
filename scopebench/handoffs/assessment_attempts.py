@@ -8,6 +8,7 @@ and judgments publish together. Drafts are local recovery state, not verdicts.
 from __future__ import annotations
 
 from typing import Any, Literal
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -29,7 +30,9 @@ class AttemptFinding(BaseModel):
 
 class AssessmentAttempt(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    schema_version: Literal["scopebench.handoff.assessment_attempt.v1"]
+    schema_version: Literal[
+        "scopebench.handoff.assessment_attempt.v1", "scopebench.handoff.assessment_attempt.v2"
+    ]
     record_id: str = Field(min_length=1)
     attempt_id: str = Field(min_length=1)
     segment_index: int = Field(ge=1)
@@ -77,12 +80,48 @@ class AssessmentAttempt(BaseModel):
         return self
 
 
+class TimedAssessmentAttempt(AssessmentAttempt):
+    """New receipts retain UTC enclosure bounds for scheduling checks.
+
+    The elapsed duration still uses the recording clock. The enclosure can
+    include disconnected time and is used only to detect competing work.
+    """
+
+    schema_version: Literal["scopebench.handoff.assessment_attempt.v2"]
+    interval_ended_at: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def valid_enclosure(self) -> "TimedAssessmentAttempt":
+        start, end = [
+            datetime.fromisoformat(value) for value in (self.recorded_at, self.interval_ended_at)
+        ]
+        offsets = [value.utcoffset() for value in (start, end)]
+        if any(offset is None or offset.total_seconds() != 0 for offset in offsets):
+            raise ValueError("assessment scheduling bounds must be explicit UTC timestamps")
+        if end < start:
+            raise ValueError(
+                "assessment scheduling clock moved backwards; preserve the draft and repair the clock"
+            )
+        # ISO timestamps retain microsecond precision. A duration cannot exceed
+        # its UTC enclosure beyond that representation precision.
+        if (
+            self.assessment_seconds_lower_bound is not None
+            and self.assessment_seconds_lower_bound > (end - start).total_seconds() + 0.000001
+        ):
+            raise ValueError(
+                "assessment elapsed time exceeds its scheduling enclosure; preserve the draft and review the clock"
+            )
+        return self
+
+
 def parse_assessment_attempt(value: Any) -> AssessmentAttempt:
     if not isinstance(value, dict):
         raise ValueError("assessment attempt input must be an object")
-    if value.get("schema_version") != "scopebench.handoff.assessment_attempt.v1":
-        raise ValueError("unsupported assessment attempt schema; use its recorded source version")
-    return AssessmentAttempt.model_validate(value)
+    if value.get("schema_version") == "scopebench.handoff.assessment_attempt.v2":
+        return TimedAssessmentAttempt.model_validate(value)
+    if value.get("schema_version") == "scopebench.handoff.assessment_attempt.v1":
+        return AssessmentAttempt.model_validate(value)
+    raise ValueError("unsupported assessment attempt schema; use its recorded source version")
 
 
 class DraftBinding(BaseModel):
@@ -99,6 +138,7 @@ class ActiveSegment(BaseModel):
     segment_index: int = Field(ge=1)
     seconds_lower_bound: float = Field(ge=0)
     recorded_at: str = Field(min_length=1)
+    checkpoint_at: str | None = None
 
 
 class AssessmentDraft(BaseModel):

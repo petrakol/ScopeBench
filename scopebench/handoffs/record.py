@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import os
 import shlex
 import shutil
 import socket
@@ -28,9 +30,71 @@ from .workflow import (
     run_assessment_attempts,
     run_records,
     run_status,
+    provenance,
 )
 
 WORK_PLAN_FIELDS = {"participants", "work_scope_declared", "work_requirements"}
+PLAN_SELECTION_SCHEMA = "scopebench.record.selection.v1"
+
+
+def _selection(value: Any) -> dict:
+    fields = {"schema_version", "study_id", "study_hash", "case_id", "condition_id", "reviewer_id"}
+    if (
+        not isinstance(value, dict)
+        or set(value) != fields
+        or value["schema_version"] != PLAN_SELECTION_SCHEMA
+    ):
+        raise ValueError("unsupported recording selection; keep the original plan")
+    if any(
+        not isinstance(value[k], str) or not IDENTIFIER.fullmatch(value[k])
+        for k in fields - {"schema_version", "study_hash"}
+    ):
+        raise ValueError("recording selection needs valid study, task, handoff and reviewer IDs")
+    if not isinstance(value["study_hash"], str) or not re.fullmatch(
+        r"[a-f0-9]{64}", value["study_hash"]
+    ):
+        raise ValueError("recording selection needs its exact frozen study hash")
+    return value
+
+
+def _validate_launch(plan: dict, study: dict, case: str, condition: str, actor: str) -> None:
+    selection = plan.get("selection")
+    if selection is not None:
+        expected = {
+            "schema_version": PLAN_SELECTION_SCHEMA,
+            "study_id": study["study_id"],
+            "study_hash": study["study_hash"],
+            "case_id": case,
+            "condition_id": condition,
+            "reviewer_id": actor,
+        }
+        if selection != expected:
+            raise ValueError(
+                "the selected study, task, handoff or reviewer differs from the reviewed plan; save a new plan version"
+            )
+    pilot = plan.get("pilot", {})
+    source = pilot.get("source_commit")
+    if source:
+        if selection is None:
+            raise ValueError(
+                "this legacy plan has no bound allocation; reopen it in the planner and export a reviewed version before new collection"
+            )
+        actual = provenance()
+        if source.lower() != actual["source_commit"] or actual["source_dirty"] is not False:
+            raise ValueError(
+                "the reviewed source revision differs or has local changes; review the current source and save a new plan before recording"
+            )
+    if case == "retry_policy":
+        keys = {(r["actor_id"], r["activity"]) for r in plan["work_requirements"]}
+        owners = {
+            p["actor_id"]
+            for p in plan["participants"]
+            if p["role"] == "respondent" and p["actor_id"] != actor
+        }
+        if (actor, "clarification") not in keys or not any((o, "response") in keys for o in owners):
+            raise ValueError(
+                "the missing-policy task requires the reviewer to ask and a separate policy owner to answer"
+            )
 
 
 def serve_review(
@@ -67,6 +131,16 @@ def serve_review(
             async def startup(self, sockets=None):
                 await super().startup(sockets=sockets)
                 if self.started:
+                    if recording_directory is not None:
+                        atomic_replace_json(
+                            recording_directory / "active-console.json",
+                            {
+                                "schema_version": "scopebench.console.v1",
+                                "url": url,
+                                "pid": os.getpid(),
+                            },
+                        )
+                        print(f"Recording directory: {recording_directory}", flush=True)
                     print(f"Open your review at {url}", flush=True)
                     if open_browser and not await asyncio.to_thread(open_local, url):
                         print("Open the address above in your browser.", flush=True)
@@ -76,6 +150,9 @@ def serve_review(
             ReviewServer(config).run(sockets=[listener])
         except KeyboardInterrupt:
             pass
+        finally:
+            if recording_directory is not None:
+                (recording_directory / "active-console.json").unlink(missing_ok=True)
         return cast(Recorder, app.state.recorder)
 
 
@@ -90,12 +167,12 @@ def _recording_context(directory: Path, report_directory: Path | None = None) ->
         "recording_directory": str(directory),
         "report_directory": str(report_directory),
         "next_commands": {
-            "finish": _command("finish", str(directory)),
+            "finish": _command("finish", str(directory), "--browser"),
             "resume": _command("record", "--resume", str(directory)),
-            "assess": _command("guided-assess", str(directory)),
+            "assess": _command("guided-assess", str(directory), "--browser"),
             "summary": _command("summary", str(report_directory), "--run", str(directory / "run")),
         },
-        "lifecycle": "Pause active people, then press Ctrl-C in the recorder terminal to stop the server and publish a readable report. Submission keeps this server running and does not establish acceptance. Run finish in another terminal for operational checks; a separate assessor performs guided-assess. The first snapshot is in report; later snapshots are retained in reports.",
+        "lifecycle": "Use Continue to checks or Save and open result below. Submission keeps this server running and does not establish acceptance. Pause every person before moving to another tool. Keep the launcher terminal open while using the workspaces. Ctrl-C remains a recovery route and publishes a readable snapshot. All earlier evidence and snapshots are retained.",
     }
 
 
@@ -113,7 +190,7 @@ Resume this same recording with:
 Run the guided verification or assessment flow with:
 
 ```sh
-{_command("finish", str(directory))}
+{_command("finish", str(directory), "--browser")}
 ```
 
 For the explicit evidence commands, first change directory:
@@ -138,11 +215,15 @@ def _work_plan(value: Any, actor: str) -> dict:
     if (
         not isinstance(value, dict)
         or not WORK_PLAN_FIELDS <= set(value)
-        or set(value) - WORK_PLAN_FIELDS - {"pilot"}
+        or set(value) - WORK_PLAN_FIELDS - {"pilot", "selection"}
     ):
         raise ValueError(
             "work plan needs participants, work_scope_declared and work_requirements, with optional pilot metadata"
         )
+    if "selection" in value:
+        selection = _selection(value["selection"])
+        if selection["reviewer_id"] != actor:
+            raise ValueError("the reviewer differs from the bound plan")
     if "pilot" in value:
         pilot_metadata(value["pilot"])
     if type(value["work_scope_declared"]) is not bool:
@@ -176,6 +257,7 @@ def _work_plan(value: Any, actor: str) -> dict:
         "work_scope_declared": value["work_scope_declared"],
         "work_requirements": stages,
         **({"pilot": value["pilot"]} if "pilot" in value else {}),
+        **({"selection": value["selection"]} if "selection" in value else {}),
     }
 
 
@@ -385,22 +467,56 @@ def _guided_plan(actor: str, draft: Path | None = None, context: dict | None = N
 
 
 def _new_recording(
-    out: Path, study: Path | None, case_id: str | None, condition_id: str | None, plan: Path | None
+    out: Path,
+    study: Path | None,
+    case_id: str | None,
+    condition_id: str | None,
+    plan: Path | None,
+    *,
+    confirmed_plan: bool = False,
 ) -> Path | None:
+    work_plan: dict | None = None
+    supplied = read_json(plan) if plan is not None else None
+    selection = (
+        _selection(supplied["selection"])
+        if isinstance(supplied, dict) and "selection" in supplied
+        else None
+    )
+    if (
+        study is None
+        and selection is not None
+        and selection["study_id"] == "software_handoff_pilot_v2"
+    ):
+        from .study import default_study_dir
+
+        study = default_study_dir().with_name("software_handoff_pilot_v2")
     selected_study = load_study(study)
-    selected_case = case_id or "pagination_offset"
-    selected_condition = condition_id or "ordinary"
-    packet = participant_view(selected_study, selected_case, selected_condition)
-    print(f"Record a local review of {packet['title']}.")
+    selected_case = case_id or (selection["case_id"] if selection else "pagination_offset")
+    selected_condition = condition_id or (selection["condition_id"] if selection else "ordinary")
+    if confirmed_plan and selection is None:
+        raise ValueError("a confirmed launch requires a reviewed plan with its bound allocation")
+    if selection:
+        work_plan = _work_plan(supplied, selection["reviewer_id"])
+        _validate_launch(
+            work_plan, selected_study, selected_case, selected_condition, selection["reviewer_id"]
+        )
+    participant_view(selected_study, selected_case, selected_condition)
+    print("Record the assigned software review.")
     print("The recorder saves your chosen ID, work intervals, notes and submitted code locally.")
     try:
-        if input("Record your own review on this computer? [y/N] ").strip().lower() not in {
+        if not confirmed_plan and input(
+            "Record your own review on this computer? [y/N] "
+        ).strip().lower() not in {
             "y",
             "yes",
         }:
             print("Recording cancelled.")
             return None
         while True:
+            if selection:
+                actor = selection["reviewer_id"]
+                print(f"Using the reviewed assignment for {actor}.")
+                break
             actor = input("Choose your reviewer ID (e.g. r17, leave blank to cancel): ").strip()
             if not actor:
                 print("Recording cancelled.")
@@ -408,7 +524,7 @@ def _new_recording(
             if IDENTIFIER.fullmatch(actor):
                 break
             print("Choose a reviewer ID of 1–96 letters, digits, dots, dashes or underscores.")
-        work_plan = _work_plan(read_json(plan), actor) if plan is not None else None
+        work_plan = _work_plan(supplied, actor) if supplied is not None else None
         if (
             plan is None
             and sys.stdin.isatty()
@@ -434,7 +550,10 @@ def _new_recording(
             "Exploratory recording: work scope and pilot method are undeclared. Total team effort will remain unknown."
         )
     else:
+        _validate_launch(work_plan, selected_study, selected_case, selected_condition, actor)
         _show_plan(work_plan)
+    if selected_case == "retry_policy" and work_plan is None:
+        raise ValueError("plan the reviewer and a separate policy owner before recording this task")
     parent = validate_run_parent(out)
     parent.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="review-", dir=parent))
@@ -493,8 +612,21 @@ def _resume_recording(
         original_plan = {field: assignment[field] for field in WORK_PLAN_FIELDS}
         requested_work = {field: requested_plan[field] for field in WORK_PLAN_FIELDS}
         original_metadata = (run["plan"] or {}).get("pilot")
-        if requested_work != original_plan or requested_plan.get("pilot") != original_metadata:
+        if (
+            requested_work != original_plan
+            or requested_plan.get("pilot") != original_metadata
+            or requested_plan.get("selection") != (run["plan"] or {}).get("selection")
+        ):
             raise ValueError("resume plan differs from the sealed participant and stage plan")
+    sealed_plan = run.get("plan") or {}
+    if sealed_plan.get("selection") is not None:
+        _validate_launch(
+            sealed_plan,
+            load_study(Path(assignment["study_dir"])),
+            assignment["case_id"],
+            assignment["condition_id"],
+            assignment["participant_id"],
+        )
     return directory
 
 
@@ -578,11 +710,14 @@ def record(
     case_id: str | None = None,
     condition_id: str | None = None,
     plan: Path | None = None,
+    confirmed_plan: bool = False,
 ) -> int:
     if resume is not None:
         directory = _resume_recording(resume, study, case_id, condition_id, plan)
     else:
-        created = _new_recording(out, study, case_id, condition_id, plan)
+        created = _new_recording(
+            out, study, case_id, condition_id, plan, confirmed_plan=confirmed_plan
+        )
         if created is None:
             return 0
         directory = created

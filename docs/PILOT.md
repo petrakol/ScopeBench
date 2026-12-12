@@ -7,7 +7,25 @@ contains clean, repair and missing-policy probes. A practitioner still needs to
 review its realism and acceptance criteria. The initial result should describe
 recording fidelity, omitted work and burden.
 
-## Prepare the work
+## Use the guided workflow
+
+Run `./start` and choose Prepare a pilot from your saved workspace. You can also
+open the planner directly with `./start plan`. Fill the actual method, people,
+work stages, sample rationale, prior exposure and limits. Export the reviewed
+plan, confirm its allocation and choose Start recording. The plan binds the
+study, exact task, handoff format, reviewer and source revision.
+
+Use the recorder’s buttons to continue checking, independent assessment, the
+saved result or an observer worksheet. The observer enters original observations
+before revealing the recorded work, or imports their independent CSV. Lock the
+reference before opening the diagnostic. The worksheet binds the report
+fingerprint automatically. Keep the original locked reference when correcting
+an error, supply a correction reason and retain the disclosed comparison access.
+
+The guided flow is described in [UX_DELIVERY.md](UX_DELIVERY.md). The commands and
+JSON fields below are an advanced route for inspecting the same contracts.
+
+## Prepare a plan manually
 
 Copy the plan template into the ignored run directory.
 
@@ -117,9 +135,30 @@ a correction across the pilot. Judge burden on meaningful work as well as tiny
 control exercises. Keep the pilot's training and evaluation task exposure in the
 local plan.
 
+## Recovery exercises and measurement decisions
+
+Predeclare the uncertain-gap recovery exercise separately from the clean timing
+comparison. Recovery tests whether the last checkpoint, prior submissions and
+explicit unknown time survive an interruption. Its success criterion is faithful
+recovery and honest uncertainty. It cannot establish complete timing for that
+gap. Retain its own assignment manifest and diagnostic, including an inconclusive
+result. Report this exercise alongside the clean timing comparison.
+
+Keep every assigned clean attempt in its original comparison, including losses,
+corrections and abandoned work. Do not move an unexpected interruption out of
+that comparison after seeing the result. A recovery exercise does not waive the
+predeclared limits or repair rule for actual measurement failures.
+
 ## Compare with the timing reference
 
-Copy `reference.template.json` beside the private recording. Fill the actual
+Open the observer worksheet from the saved result, or run
+`./start reference PATH_TO_REPORT`. Original observation entry and CSV import
+precede disclosure of the recorded work. Filtering by person or stage preserves
+hidden entries. Unknown observations remain unknown. After locking, read the
+bound diagnostic and its exact source report. Actual observations, permission
+and independence require the observer.
+
+For the manual JSON route, copy `reference.template.json` beside the private recording. Fill the actual
 observer ID, observation method, permission reference and report manifest SHA-256.
 The exact manifest hash binds the reference to the snapshot it describes. Obtain
 the hash with the operating system's SHA-256 tool, for example on macOS

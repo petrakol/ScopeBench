@@ -493,7 +493,7 @@ def test_unresolved_material_error_counts_once_across_assessment_sources(tmp_pat
     supplied[1]["material_errors"] = 3
     report = analyze([plan], [session], supplied)
     row = condition(report)
-    assert report["schema_version"] == "scopebench.handoff.report.v4"
+    assert report["schema_version"] == "scopebench.handoff.report.v5"
     assert row["material_error_cases"] == 1
     assert row["quality_assessed_cases"] == 1
     assert row["quality_unknown_cases"] == 0
@@ -1165,3 +1165,115 @@ def test_unrelated_closed_measurement_interval_never_covers_a_later_unbound_audi
     assert condition(report)["assessment_time_unknown_records"] == 0
     assert condition(report)["assessment_seconds_lower_bound"] == 20
     assert condition(report)["measurement_seconds_lower_bound"] == 25
+
+
+def test_legacy_audit_schedule_stays_unknown_with_conservative_bound_and_original_receipts(
+    tmp_path,
+):
+    plans = [assignment("one", participant="p1"), assignment("two", participant="p2")]
+    sessions = [
+        finished(tmp_path, plan, start=100 + index * 100).snapshot()
+        for index, plan in enumerate(plans)
+    ]
+    segments = []
+    for index, (plan, session) in enumerate(zip(plans, sessions)):
+        segment = assessment_segment(plan, session, seconds=60.0, status="cancelled")
+        segment.update(record_id=f"audit{index}", attempt_id=f"attempt{index}")
+        segments.append(segment)
+    report = analyze(plans, sessions, [], assessment_attempts=segments)
+    row = condition(report)
+    assert row["assessment_reported_seconds_sum"] == 120
+    assert row["assessment_seconds_lower_bound"] == 60
+    assert row["measurement_seconds_lower_bound"] == 60
+    assert row["assessment_scheduling_unverified_records"] == 2
+    assert row["assessment_scheduling_complete"] is False
+    assert [
+        item["assessment_seconds_lower_bound"] for item in report["assessment_attempt_records"]
+    ] == [60, 60]
+    assert "Scheduling remains unverified" in render_markdown(report)
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_timed_audit_segments_require_nonoverlapping_enclosures_for_one_assessor(tmp_path, overlap):
+    plans = [assignment("one", participant="p1"), assignment("two", participant="p2")]
+    sessions = [
+        finished(tmp_path, plan, start=100 + index * 100).snapshot()
+        for index, plan in enumerate(plans)
+    ]
+    segments = []
+    for index, (plan, session) in enumerate(zip(plans, sessions)):
+        segment = assessment_segment(plan, session, seconds=60.0, status="cancelled")
+        start = 0 if index == 0 or overlap else 1
+        segment.update(
+            schema_version="scopebench.handoff.assessment_attempt.v2",
+            record_id=f"audit{index}",
+            attempt_id=f"attempt{index}",
+            recorded_at=f"2026-12-11T00:0{start}:00+00:00",
+            interval_ended_at=f"2026-12-11T00:0{start + 1}:00+00:00",
+        )
+        segments.append(segment)
+    if overlap:
+        with pytest.raises(ValueError, match="assessment timing overlaps"):
+            analyze(plans, sessions, [], assessment_attempts=segments)
+    else:
+        report = analyze(plans, sessions, [], assessment_attempts=segments)
+        assert condition(report)["assessment_seconds_lower_bound"] == 120
+        assert condition(report)["assessment_scheduling_complete"] is True
+        assert (
+            report["assessment_attempt_records"][0]["interval_ended_at"]
+            == segments[0]["interval_ended_at"]
+        )
+
+
+@pytest.mark.parametrize("invalid", ["missing", "naive", "backwards", "non_utc", "short_enclosure"])
+def test_timed_audit_refuses_invalid_schedule_bounds(tmp_path, invalid):
+    from scopebench.handoffs.assessment_attempts import parse_assessment_attempt
+
+    plan = assignment()
+    session = finished(tmp_path, plan).snapshot()
+    segment = assessment_segment(plan, session)
+    segment.update(
+        schema_version="scopebench.handoff.assessment_attempt.v2",
+        interval_ended_at="2026-12-11T00:01:00+00:00",
+    )
+    if invalid == "missing":
+        del segment["interval_ended_at"]
+    elif invalid == "naive":
+        segment["interval_ended_at"] = "2026-12-11T00:01:00"
+    elif invalid == "backwards":
+        segment["interval_ended_at"] = "2026-12-10T00:01:00+00:00"
+    elif invalid == "short_enclosure":
+        segment["interval_ended_at"] = segment["recorded_at"]
+    else:
+        segment["interval_ended_at"] = "2026-12-11T00:01:00+01:00"
+    with pytest.raises(ValueError):
+        parse_assessment_attempt(segment)
+
+
+def test_legacy_audit_cannot_double_count_unbound_measurement_time_for_same_assessor(tmp_path):
+    plans = [assignment("one", participant="p1"), assignment("two", participant="p2")]
+    sessions = []
+    for index, plan in enumerate(plans):
+        recorder = create(
+            tmp_path, plan, extras=[{"actor_id": "separate-assessor", "role": "assessor"}]
+        )
+        if index == 0:
+            recorder.start("separate-assessor", "measurement", at=10)
+            recorder.pause("separate-assessor", at=70)
+        actor = plan["participant_id"]
+        recorder.start(actor, "review", at=100 + index * 100)
+        recorder.pause(actor, at=160 + index * 100)
+        recorder.declare_coverage(
+            actor, "review", "recorded", "Synthetic coverage", at=161 + index * 100
+        )
+        sessions.append(recorder.submit("resolved", ARTIFACT, at=162 + index * 100))
+    segments = []
+    for index, (plan, session) in enumerate(zip(plans, sessions)):
+        segment = assessment_segment(plan, session, seconds=60.0, status="cancelled")
+        segment.update(record_id=f"audit{index}", attempt_id=f"attempt{index}")
+        segments.append(segment)
+    row = condition(analyze(plans, sessions, [], assessment_attempts=segments))
+    assert row["assessment_reported_seconds_sum"] == 120
+    assert row["assessment_seconds_lower_bound"] == 60
+    assert row["measurement_seconds_lower_bound"] == 60
+    assert row["assessment_scheduling_complete"] is False

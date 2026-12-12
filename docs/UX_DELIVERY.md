@@ -1,63 +1,72 @@
-# End-to-end handoff evaluation
+# The review journey
 
-The product decision remains whether an evaluation team should adopt a handoff
-workflow given all human effort, usable completion and material errors. The next
-empirical milestone is measurement validity. [NORTH_STAR.md](NORTH_STAR.md) owns
-that contract. This delivery implements the product routes from the 12 December
-blueprint using the existing recording and analysis owners.
+ScopeBench supports a team's decision about which AI handoff is worth adopting,
+using total human work and independently assessed quality. The next empirical
+milestone is measurement validity. [NORTH_STAR.md](NORTH_STAR.md) owns the scope.
 
-## Routes and evidence
+## From the first visit to a result
 
-| Route | Delivered behavior | Evidence boundary |
+| Route | Current behavior | Evidence boundary |
 |---|---|---|
-| `./start` | Inspect two retry defects, four prepared versions and saved Python checks; trace illustrative work; explore a hypothetical comparison | Actual automated checks on authored code. Human times and comparisons are illustrative. Canonical fixture evidence/replay remains intact. |
-| `./start practice` | Resume the saved setting, check deliberately, inspect original and submitted waits, repair and retain history | Personal practice. A guessed policy is distinguished from a lookup. It never becomes a study assignment. |
-| `./start plan` | Save/resume a private five-step worksheet; validate roster/stages/method; review and export a versioned plan and command | A draft creates no recording. Method and permission fields record supplied declarations. Use unrelated training and review prior exposure. |
-| Generated record command | Select the actual study/task/condition and plan, time people, reveal the reviewer packet deliberately, preview and capture saved bytes | One assignment retains every version, interaction, interval and correction. Preparing a packet does not establish protected task custody. |
-| `./start finish RECORDING` | Guided browser prompts for execution consent, named operational verifier and ordinary sign-off; separate assessor flow | Existing verification/assessment owners publish the results. Only the exact captured submission can be assessed. |
-| `./start assess RECORDING` | Independent assessor prompts, finding reasons, draft continuation and confirmed effort | Independence is declared and conflict-checked. Incomplete audit work remains study-only overhead. |
-| Saved summary | All-assignment denominator, known lower bound, unknown effort, quality, retained submissions and continuation commands | An immutable snapshot stays distinct from a later live run. No adoption ranking is inferred. |
-| `./start reference REPORT` | Private observer draft with no visible recorder times; lock exact reference/thresholds; inspect readable diagnostic | Unknown values stay unknown. A known bound violation requires repair. A pilot finding does not select a winning handoff. |
+| `./start` | Opens the guided example and provides browser access to saved work, practice and planning | The example is illustrative. Launching a tool creates no participant observations. |
+| Standalone `index.html` | Prediction, whole-team reveal, quality witness and decision receipt | Generated from the maintained template with authored evidence embedded for download. |
+| Personal practice | Choose an earlier exercise or start an unrelated badge-name review, retain failures, repair and resume | Version 3 is separate training. Historical version 2 retry exercises retain their original semantics. |
+| Pilot planner | Declare method, people, work, rationale, exposure and limits, export an immutable bound plan, confirm and start recording | Method reuse retains declared decisions while a new allocation requires a new reviewed export. |
+| Recorder | Time planned people and stages, record questions and replies, preview saved editor changes, capture exact bytes and declare coverage | Missing coverage stays unknown. Identity and attention remain declarations. |
+| Follow-up | Continue ordinary verification or separate assessment directly in the browser | A quality finding belongs to the exact captured submission. New sign-off work remains distinct even when bytes are unchanged. |
+| Summary | All assigned work, effort coverage, quality, incomplete outcomes and retained versions | The summary describes a particular immutable snapshot. It does not infer a workflow winner. |
+| Observer worksheet | Enter or import original observations, lock before viewing discrepancies and inspect a report-bound diagnostic | Known discrepancies survive unrelated unknown stages. A correction preserves the original and discloses prior comparison access. |
 
-## Implementation sequence completed in this delivery
+## Navigation and recovery
 
-1. Existing state owners now supply relevant next steps. Recorder, practice and
-   summary distinguish active work, captured bytes, checks and human acceptance.
-2. Resumed practice keeps the historical reason under history and offers direct
-   checking. The immutable captured result supplies its before/after comparison.
-3. The browser planner reuses actual work-plan and pilot validators, saves drafts
-   privately and publishes immutable plan exports. No session exists from save.
-4. Recorder task/source reads require an explicit request. Browser submission
-   supplies its preview hash so changed files require a new preview. Existing
-   record locks, current-page ownership and retry rules still apply.
-5. Browser verification and assessment reuse the guided domain flow through one
-   interaction adapter. The terminal route continues with `--terminal`.
-6. The observer worksheet binds a report manifest and sealed thresholds before
-   exposing discrepancies. Its readable result uses the existing diagnostic math.
-7. The public example is generated by the actual verifier and preserves the
-   canonical accounting report. The README leads with its concrete consequence.
-8. The future comparison retains the existing method gate. The supplied design
-   needs actual pilot findings, independent unseen tasks and frozen analysis
-   decisions before an estimator or adoption rule can be implemented responsibly.
+The local workspace launches the existing tools using fixed command arguments.
+It never executes browser-supplied shell text. Child tools keep their loopback
+origin, tokens, writer ownership and persistence rules. Parent shutdown closes
+the child servers. Active work must be paused, or recovered at its last saved
+checkpoint when resumed.
 
-## Human decisions still needed
+Saved plans and recordings appear in the workspace inventory. The planner starts
+its reviewed allocation directly. Recorder controls open verification, assessment,
+the saved summary or an observer worksheet. Commands remain available for direct
+use and recovery. Starting an older recording never silently changes its study,
+reviewer, plan or artifact.
 
-Use [READINESS.md](READINESS.md) for collection-platform acceptance, practitioner
-review, participant information/permission, observation method, retention and
-withdrawal, pilot thresholds and stopping rule. Actual reviewers will be arranged
-by the repository owner. A browser worksheet cannot supply those decisions.
+The public example and unrelated personal training can be explored freely.
+Actual participant eligibility still requires review of prior exposure. A
+public-solution warning records an acknowledgement and cannot establish a
+protected hold-out or authenticate an identity.
 
-A protected comparison also needs independent task construction, equal facts and
-respondent access, exposure/custody records, sample/dependence, quality/completion
-limits and uncertainty/sensitivity choices. [COMPARISON.md](COMPARISON.md) owns
-these. Publish a tie, loss or inconclusive result if supported.
+## Measurement and quality
 
-No model credential is needed for these routes. Paid model collection remains
-pending. No GitHub Actions or automatic Dependabot updates are configured.
+Verification version 3 preserves the original frozen examples and adds a
+separately versioned policy catalog for the retry study. It records failing
+inputs, expected outcomes and actual outcomes. Passing this finite catalog is
+one part of outcome verification. Actual human acceptance, rubric calibration
+and operational safety remain separate questions.
 
-## Manual acceptance
+Pilot diagnostics distinguish numerical limits from missing method evidence.
+One person's unknown preparation cannot erase another person's known timing
+error. Lower bounds can establish an excess without establishing total effort.
+Observer role conflicts and disclosed corrections prevent an apparent numerical
+pass from becoming a method conclusion.
 
-The verification receipt for this delivery is recorded in IMPLEMENTATION_STATUS.
-Tests and native Linux browser checks establish software behavior in their
-recorded environment. They do not establish native Mac/assistive technology
-acceptance, faithful human measurement, permission or actual outside reproduction.
+The updated report and assessment receipt versions make their changed semantics
+explicit. Historical bytes remain intact. Replay requires the original analysis
+source and does not silently regrade earlier evidence.
+
+## Acceptance and open evidence
+
+[The audit register](AUDIT_2026-12-12.md) accounts for all 170 findings, with
+concrete remaining requirements. [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
+records executed verification. A prepared browser script and an executed native
+browser journey are separate facts.
+
+Native Mac and assistive-technology acceptance require those environments.
+Actual practitioners and participants must validate the task, method, timing
+reference, recording burden and usable endpoint. A later protected comparison
+needs independently constructed unseen tasks, competent baselines and agreed
+analysis decisions. Follow [READINESS.md](READINESS.md) and
+[COMPARISON.md](COMPARISON.md).
+
+Paid model collection remains pending. Verification is manual. No GitHub Actions
+or automatic dependency-update configuration is part of this delivery.

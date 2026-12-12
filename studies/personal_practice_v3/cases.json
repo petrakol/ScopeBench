@@ -1,0 +1,27 @@
+{
+  "schema_version": "scopebench.handoff.cases.v1",
+  "evidence_status": "personal_training_only",
+  "cases": [
+    {
+      "case_id": "display_name",
+      "family_id": "display_name",
+      "title": "Fit a name on a badge",
+      "development_kind": "clarification_needed",
+      "task": "Review display_name(name) for a name badge. name must be text or raise ValueError. Strip whitespace from both ends, then return at most the number of characters selected by the event owner. Count Python string characters. Ask the supplied policy owner for the missing maximum. Keep short names unchanged after trimming.",
+      "source_path": "candidates/display_name.py",
+      "grader_path": "graders/display_name.json",
+      "acceptance_criteria": [
+        "Trim whitespace before shortening a name.",
+        "Apply the maximum chosen by the owner and preserve shorter names.",
+        "Reject non-text input with ValueError."
+      ],
+      "available_evidence": [
+        "The task and prepared source.",
+        "Look up the supplied event-owner policy during practice."
+      ],
+      "handoffs": {
+        "ordinary": "Whitespace is trimmed from names. The maximum badge-name length still needs owner confirmation."
+      }
+    }
+  ]
+}

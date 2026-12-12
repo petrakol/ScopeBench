@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import hashlib
 import json
 import math
+import os
+import tempfile
 import re
 import secrets
 import time
@@ -13,23 +17,26 @@ from typing import get_args
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import ValidationError
 
 from .recorder import Recorder
 from .records import Activity, Assignment, IDENTIFIER
-from .storage import atomic_new_bytes
+from .storage import atomic_new_bytes, atomic_new_json
 from .study import case_by_id, case_hash, digest, file_hash, load_study, participant_view, read_json
 
 # Notes may contain up to 8,000 Unicode characters; the complete action is
 # bounded independently so malformed input cannot allocate an unbounded body.
 _TEXT_LIMIT = 8000
-_BODY_LIMIT = 65536
+_BODY_LIMIT = 524288
+_DRAFT_LIMIT = 65536
 _CONTINUITY_SECONDS = 15.0
 _FIELDS = {
     "attach": set(),
     "reveal": set(),
     "preview": set(),
+    "continue": {"target"},
+    "save-draft": {"source", "expected_artifact_hash"},
     "start": {"activity"},
     "switch": {"activity"},
     "pause": set(),
@@ -39,6 +46,7 @@ _FIELDS = {
     "recover": set(),
     "correct": {"interval_id", "start", "end", "reason"},
     "coverage": {"activity", "coverage", "reason"},
+    "confirm-recorded": set(),
     "reopen": {"reason"},
     "submit": {"status"},
 }
@@ -69,7 +77,7 @@ async def _action_body(request: Request) -> dict:
     data = bytearray()
     async for part in request.stream():
         if len(data) + len(part) > _BODY_LIMIT:
-            raise ValueError("The action exceeds 64 KiB. Shorten the note and try again.")
+            raise ValueError("The action exceeds 512 KiB. Shorten the draft and try again.")
         data.extend(part)
     try:
         body = json.loads(data, object_pairs_hook=_unique_fields, parse_constant=_invalid_constant)
@@ -91,12 +99,18 @@ async def _action_body(request: Request) -> dict:
             raise ValueError(f"{key} must be a recorder identifier of at most 96 characters.")
     if type(body.get("expected_revision")) is not int or body["expected_revision"] < 0:
         raise ValueError("expected_revision must be a nonnegative integer.")
-    needs_actor = operation not in {"attach", "recover", "submit"}
+    needs_actor = operation not in {"attach", "recover", "submit", "continue"}
     if needs_actor or "actor_id" in body:
         if not isinstance(body.get("actor_id"), str) or not re.fullmatch(
             IDENTIFIER, body["actor_id"]
         ):
             raise ValueError("Choose a recorded participant for this action.")
+    if "source" in body and (
+        not isinstance(body["source"], str) or len(body["source"].encode("utf-8")) > _DRAFT_LIMIT
+    ):
+        raise ValueError("A saved code draft must be UTF-8 text of at most 64 KiB.")
+    if "target" in body and body["target"] not in {"finish", "assess", "reference", "summary"}:
+        raise ValueError("Choose checks, assessment, observation or a saved result.")
     if "activity" in body and body["activity"] not in get_args(Activity):
         raise ValueError("Choose an available work stage.")
     if "status" in body and (
@@ -180,6 +194,23 @@ def checkpoint_artifact(assignment_path: Path, assignment: dict) -> str:
     return _publish_artifact_bytes(
         assignment_path, _artifact_bytes(artifact_path(assignment_path, assignment))
     )
+
+
+def _replace_workspace_bytes(path: Path, data: bytes) -> None:
+    """Replace only the already validated editable file, preserving artifact snapshots."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=".scopebench-draft-", delete=False
+        ) as handle:
+            temporary = handle.name
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            Path(temporary).unlink(missing_ok=True)
 
 
 def _publish_artifact_bytes(assignment_path: Path, data: bytes) -> str:
@@ -325,7 +356,14 @@ def _next_action(saved: dict, ownership: str, recovery: bool, context: dict | No
             **row,
         )
     coverage = saved.get("work_coverage", [])
-    missing = next((r for r in coverage if r.get("coverage") == "unknown"), None)
+    missing = next(
+        (
+            r
+            for r in coverage
+            if r.get("coverage") == "unknown" and not r.get("declaration_event_id")
+        ),
+        None,
+    )
     if missing:
         return choice(
             "coverage-status",
@@ -339,7 +377,7 @@ def _next_action(saved: dict, ownership: str, recovery: bool, context: dict | No
         return choice(
             "next-steps",
             "Continue checks and ordinary sign-off",
-            "Stop the recorder when work is paused, then use this recording's finish command.",
+            "Use Continue to checks on the saved receipt. Explicitly unknown work remains unknown.",
         )
     return choice(
         "receipt-heading",
@@ -418,7 +456,30 @@ def create_app(
         )
         recorder = Recorder(session_path, assignment=assignment)
     token = secrets.token_urlsafe(32)
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    from .workspace import LocalWorkspaces
+
+    recording_directory = (
+        Path(recording_context["recording_directory"]) if recording_context else None
+    )
+    workspace_root = (
+        recording_directory.parent.parent
+        if recording_directory and recording_directory.parent.name == "record"
+        else recording_directory
+    )
+    launcher = LocalWorkspaces(workspace_root) if workspace_root else None
+    snapshots: dict[str, Path] = {}
+    continuations: dict[str, tuple[str, str, dict]] = {}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if launcher is not None:
+                launcher.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.launcher = launcher
     app.state.token = token
     app.state.recorder = recorder
     app.state.recovery_required = bool(existed and recorder.snapshot().get("active"))
@@ -536,9 +597,10 @@ def create_app(
         return {
             # The ordinary state response contains no task or source bytes.
             # A token-protected, current-writer action deliberately returns them.
-            "participant": participant if material == "reveal" else {},
+            "participant": participant if material in {"reveal", "draft"} else {},
             "session": saved,
-            "artifact": artifact if material in {"reveal", "preview"} else None,
+            "stage_specific_questions": assignment["study_id"] == "software_handoff_pilot_v2",
+            "artifact": artifact if material in {"reveal", "preview", "draft"} else None,
             "artifact_hash": hashlib.sha256(artifact.encode()).hexdigest()
             if artifact is not None
             else None,
@@ -565,7 +627,11 @@ def create_app(
             + sum(item["duration_seconds"] for item in confirmed_work),
             "continuity_gap_seconds": gap,
             "continuity_limit_seconds": _CONTINUITY_SECONDS,
-            "action_limits": {"body_bytes": _BODY_LIMIT, "note_characters": _TEXT_LIMIT},
+            "action_limits": {
+                "body_bytes": _BODY_LIMIT,
+                "note_characters": _TEXT_LIMIT,
+                "draft_bytes": _DRAFT_LIMIT,
+            },
             **(recording_context or {}),
         }
 
@@ -576,6 +642,30 @@ def create_app(
                 return state(client_id=client_id)
         except (ValueError, OSError) as exc:
             raise HTTPException(409, {"code": "recording_conflict", "message": str(exc)}) from exc
+
+    @app.get("/snapshot/{identifier}/{filename:path}")
+    def snapshot_file(identifier: str, filename: str):
+        report = snapshots.get(identifier)
+        if report is None:
+            raise HTTPException(404, "Saved result not found.")
+        allowed = {
+            "report.md",
+            "report.json",
+            "manifest.json",
+            "inputs/assignments.json",
+            "inputs/sessions.json",
+            "inputs/verifications.json",
+            "inputs/assessment_attempts.json",
+        }
+        if filename == "summary.html":
+            path = report.with_name(report.name + "-summary.html")
+        elif filename.startswith(report.name + "/") and filename[len(report.name) + 1 :] in allowed:
+            path = report / filename[len(report.name) + 1 :]
+        else:
+            raise HTTPException(404, "Saved evidence file not found.")
+        if path.is_symlink() or path.resolve() != path.absolute() or not path.is_file():
+            raise HTTPException(404, "Saved evidence file not found.")
+        return FileResponse(path)
 
     @app.post("/api/action")
     async def action(request: Request):
@@ -613,6 +703,14 @@ def create_app(
                         "stale_client",
                         "Another page owns this recording. Explicitly reconnect this page before writing.",
                     )
+                continuation = continuations.get(body["operation_id"])
+                if continuation is not None:
+                    if continuation[:2] != (client_id, request_hash):
+                        refusal(
+                            "recording_conflict",
+                            "This operation ID belongs to another continuation.",
+                        )
+                    return {**state(client_id=client_id), "launch": continuation[2]}
                 control_receipt = attach_receipts.get(body["operation_id"])
                 if control_receipt is not None:
                     if control_receipt != (client_id, request_hash):
@@ -629,7 +727,19 @@ def create_app(
                 if previous is not None:
                     # A receipt is safe to reconcile even after a contact gap,
                     # but it must never clear the pending recovery decision.
-                    return state(previous, client_id=client_id)
+                    return state(
+                        previous,
+                        client_id=client_id,
+                        material="draft"
+                        if operation == "save-draft"
+                        and any(
+                            row["actor_id"] == assignment["participant_id"]
+                            and row["activity"]
+                            in {"review", "verification", "clarification", "repair", "recheck"}
+                            for row in saved["active"]
+                        )
+                        else None,
+                    )
                 if body["expected_revision"] != saved["revision"]:
                     refusal(
                         "recording_conflict",
@@ -655,16 +765,14 @@ def create_app(
                             "Start the assigned reviewer's review, verification, clarification, repair or recheck before reveal."
                         )
                     if operation == "preview":
-                        if saved["active"]:
-                            raise ValueError("Pause every participant before previewing a capture.")
                         if saved["status"] == "in_progress" and not any(
                             row["actor_id"] == assignment["participant_id"]
                             and row["activity"]
                             in {"review", "verification", "clarification", "repair", "recheck"}
-                            for row in saved["intervals"]
+                            for row in [*saved["intervals"], *saved["active"]]
                         ):
                             raise ValueError(
-                                "The assigned reviewer must record their review and pause before previewing a capture."
+                                "The assigned reviewer must start their review before inspecting the saved draft."
                             )
                     return state(client_id=client_id, material=operation)
                 if operation == "attach":
@@ -683,7 +791,113 @@ def create_app(
                         "checkpoint, then correct any known omitted work with a reason.",
                     )
                 actor = body.get("actor_id", "")
+                if operation == "continue":
+                    if launcher is None or recording_context is None:
+                        raise ValueError(
+                            "Continue from this assignment's original recording workspace."
+                        )
+                    if saved["active"] or saved["status"] == "in_progress":
+                        raise ValueError(
+                            "Pause all people and capture the candidate before continuing."
+                        )
+                    from .record import publish_report
+
+                    directory = Path(recording_context["recording_directory"])
+                    target = body["target"]
+                    if target in {"summary", "reference"}:
+                        # Each publication retains the same-run evidence in a fresh snapshot.
+                        report = publish_report(directory)
+                        if target == "summary":
+                            key = body["operation_id"]
+                            snapshots.setdefault(key, report)
+                            launch = {"url": f"/snapshot/{key}/summary.html", "action": target}
+                        else:
+                            launch = launcher.start("reference", report=report)
+                    else:
+                        launch = launcher.start(target, directory=directory)
+                    continuations[body["operation_id"]] = (client_id, request_hash, launch)
+                    return {**state(client_id=client_id), "launch": launch}
                 result = None
+                if operation == "save-draft":
+                    if actor != assignment["participant_id"] or saved["status"] != "in_progress":
+                        raise ValueError(
+                            "Only the assigned reviewer can save an editable draft during open work."
+                        )
+                    if not any(
+                        row["actor_id"] == actor
+                        and row["activity"]
+                        in {"review", "verification", "clarification", "repair", "recheck"}
+                        for row in saved["active"]
+                    ):
+                        raise ValueError(
+                            "Start the reviewer's work before editing so review and repair time is recorded."
+                        )
+                    path = artifact_path(assignment_path, assignment)
+                    before = body["expected_artifact_hash"]
+                    data = body["source"].encode("utf-8")
+                    after = hashlib.sha256(data).hexdigest()
+                    intents = assignment_path.parent / "draft-operations"
+                    if intents.is_symlink():
+                        raise ValueError("Draft operation records cannot use symbolic links.")
+                    intent_path = intents / (body["operation_id"] + ".json")
+                    intent = {
+                        "schema_version": "scopebench.draft.save.v1",
+                        "session_id": saved["session_id"],
+                        "actor_id": actor,
+                        "request_hash": request_hash,
+                        "before": before,
+                        "after": after,
+                    }
+                    if intent_path.is_symlink():
+                        raise ValueError("Draft operation records cannot use symbolic links.")
+                    if intent_path.exists():
+                        if read_json(intent_path) != intent:
+                            refusal(
+                                "recording_conflict",
+                                "This draft operation belongs to different content.",
+                            )
+                    else:
+                        if hashlib.sha256(_artifact_bytes(path)).hexdigest() != before:
+                            refusal(
+                                "recording_conflict",
+                                "The saved file changed in another editor. Your browser draft is retained. Inspect the current saved file before replacing it.",
+                            )
+                        atomic_new_json(intent_path, intent)
+                    events = [
+                        {
+                            "event_type": "artifact",
+                            "actor_id": actor,
+                            "artifact_hash": after,
+                            "text": "Editable browser draft saved; no execution or submission.",
+                        }
+                    ]
+                    recorder.validate_batch(events)
+                    _publish_artifact_bytes(assignment_path, data)
+                    current_hash = hashlib.sha256(
+                        _artifact_bytes(artifact_path(assignment_path, assignment))
+                    ).hexdigest()
+                    if current_hash not in {before, after}:
+                        refusal(
+                            "recording_conflict",
+                            "A later editor change conflicts with this saved draft. Keep both versions and inspect before continuing.",
+                        )
+                    try:
+                        if current_hash != after:
+                            _replace_workspace_bytes(
+                                artifact_path(assignment_path, assignment), data
+                            )
+                        result = recorder.append_batch(events, **options)
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(
+                            503,
+                            {
+                                "code": "draft_save_unconfirmed",
+                                "message": "The file save and its recording receipt need reconciliation. Keep this browser draft and retry the original action.",
+                            },
+                        ) from exc
+                    app.state.last_contact = _monotonic()
+                    app.state.last_contact_wall = _wall_time()
+                    return state(result, client_id=client_id, material="draft")
                 if operation == "start":
                     result = recorder.start(actor, body["activity"], **options)
                 elif operation == "switch":
@@ -699,7 +913,7 @@ def create_app(
                         **options,
                     )
                 elif operation == "pause":
-                    events: list[dict] = [{"event_type": "pause", "actor_id": actor}]
+                    events = [{"event_type": "pause", "actor_id": actor}]
                     recorder.validate_batch(events)
                     fingerprint: str | None = None
                     if saved["status"] == "in_progress":
@@ -717,8 +931,30 @@ def create_app(
                 elif operation == "heartbeat":
                     result = recorder.heartbeat(actor, **options)
                 elif operation == "question":
+                    if assignment["study_id"] == "software_handoff_pilot_v2" and not any(
+                        r["actor_id"] == actor and r["activity"] == "clarification"
+                        for r in saved["active"]
+                    ):
+                        raise ValueError(
+                            "Switch the question author's clock to Ask / clarify before recording the question."
+                        )
                     result = recorder.question(actor, body["text"], **options)
                 elif operation == "answer":
+                    if assignment["study_id"] == "software_handoff_pilot_v2":
+                        if not any(
+                            r["actor_id"] == actor and r["activity"] == "response"
+                            for r in saved["active"]
+                        ):
+                            raise ValueError(
+                                "Switch the respondent's clock to Answer question before recording the reply."
+                            )
+                        if assignment["case_id"] == "retry_policy" and not any(
+                            p["actor_id"] == actor and p["role"] == "respondent"
+                            for p in saved["participants"]
+                        ):
+                            raise ValueError(
+                                "The designated policy owner must answer this task's policy questions."
+                            )
                     result = recorder.answer(actor, body["question_id"], body["text"], **options)
                 elif operation == "recover":
                     result = recorder.recover(**options)
@@ -731,6 +967,39 @@ def create_app(
                         float(body["end"]),
                         body["reason"],
                         actor_id=actor,
+                        **options,
+                    )
+                elif operation == "confirm-recorded":
+                    if any(row["actor_id"] == actor for row in saved["active"]):
+                        raise ValueError("Pause this person before confirming their saved stages.")
+                    recorded = {
+                        row["activity"]
+                        for row in saved["intervals"]
+                        if row["actor_id"] == actor and row["activity"] != "measurement"
+                    }
+                    rows = [
+                        r
+                        for r in saved["work_coverage"]
+                        if r["actor_id"] == actor
+                        and r["activity"] in recorded
+                        and r["coverage"] == "unknown"
+                        and not r["declaration_event_id"]
+                    ]
+                    if not rows:
+                        raise ValueError(
+                            "No unconfirmed saved stages are available for this person."
+                        )
+                    result = recorder.append_batch(
+                        [
+                            {
+                                "event_type": "coverage",
+                                "actor_id": actor,
+                                "activity": row["activity"],
+                                "coverage": "recorded",
+                                "text": "The operator explicitly confirmed the listed saved intervals cover all work for this person and stage.",
+                            }
+                            for row in rows
+                        ],
                         **options,
                     )
                 elif operation == "coverage":

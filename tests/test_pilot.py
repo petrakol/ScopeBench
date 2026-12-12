@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from scopebench.handoffs.cli import replay_report, write_report
-from scopebench.handoffs.pilot import diagnose_pilot
+from scopebench.handoffs.pilot import PILOT_TEXT_FIELDS, diagnose_pilot
 from scopebench.handoffs.recorder import Recorder
 from scopebench.handoffs.storage import atomic_new_json
 from scopebench.handoffs.study import file_hash, load_study, participant_view, prepare_assignment
@@ -22,14 +22,26 @@ LIMITS = {
 }
 
 
-def pilot_report(tmp_path, *, with_plan=True, declared=True, limits=None):
+def pilot_report(tmp_path, *, with_plan=True, declared=True, limits=None, full_method=True):
     limits = LIMITS if limits is None else limits
     work = tmp_path / "work"
     assignment = prepare_assignment(
         None, "clamp_correct", "ordinary", "reviewer", work, work_scope_declared=declared
     )
     plan = tmp_path / "plan.json"
-    atomic_new_json(plan, {"pilot": {"predeclared_tolerances": limits}})
+    atomic_new_json(
+        plan,
+        {
+            "pilot": {
+                **(
+                    {field: "Synthetic declared method" for field in PILOT_TEXT_FIELDS}
+                    if full_method
+                    else {}
+                ),
+                "predeclared_tolerances": limits,
+            }
+        },
+    )
     run = initialize_run([work / "assignment.json"], tmp_path / "run", plan if with_plan else None)
     recorder = Recorder.create(work / "session.json", assignment, assignment["participants"])
     recorder.start("reviewer", "review", at=100)
@@ -174,7 +186,16 @@ def test_pilot_detects_omitted_person_and_exceeded_burden(tmp_path):
 
 @pytest.mark.parametrize(
     "fault",
-    ["manifest", "duplicate", "assignment", "permission", "negative", "boolean", "unknown_field"],
+    [
+        "manifest",
+        "duplicate",
+        "assignment",
+        "permission",
+        "negative",
+        "boolean",
+        "unknown_field",
+        "observer",
+    ],
 )
 def test_pilot_refuses_ambiguous_mismatched_or_invalid_reference_before_writes(tmp_path, fault):
     report, reference = pilot_report(tmp_path)
@@ -186,6 +207,8 @@ def test_pilot_refuses_ambiguous_mismatched_or_invalid_reference_before_writes(t
         reference["observations"][0]["assignment_id"] = "not-assigned"
     elif fault == "permission":
         reference["permission_reference"] = ""
+    elif fault == "observer":
+        reference["observer_id"] = " reviewer "
     elif fault == "negative":
         reference["observations"][0]["reference_seconds"] = -1
     elif fault == "boolean":
@@ -246,7 +269,9 @@ def test_incomplete_bound_below_or_equal_to_ceiling_stays_unknown(tmp_path, burd
     assert value["recording_burden_seconds_lower_bound"] == burden
 
 
-def test_unbound_failure_and_incomplete_timing_difference_are_unknown(tmp_path):
+def test_unbound_limits_remain_unknown_but_undeclared_scope_retains_known_stage_discrepancy(
+    tmp_path,
+):
     report, reference = pilot_report(tmp_path / "unbound", with_plan=False)
     reference["observations"][0]["recording_burden_seconds"] = 10
     value, _ = diagnose(tmp_path / "unbound", report, reference)
@@ -255,9 +280,11 @@ def test_unbound_failure_and_incomplete_timing_difference_are_unknown(tmp_path):
     report, reference = pilot_report(tmp_path / "incomplete", declared=False)
     reference["observations"][0]["reference_seconds"] = 1000
     value, _ = diagnose(tmp_path / "incomplete", report, reference)
-    assert value["comparison"]["timing"] == "unknown"
-    assert value["maximum_absolute_discrepancy_seconds"] is None
-    assert value["observations"][0]["absolute_discrepancy_seconds"] is None
+    assert value["comparison"]["timing"] == "exceeded"
+    assert value["maximum_absolute_discrepancy_seconds"] == 940
+    assert value["observations"][0]["absolute_discrepancy_seconds"] == 940
+    assert value["all_operational_scope_declared"] is False
+    assert value["all_recorded_timing_complete"] is False
 
 
 def test_bound_unknown_tolerance_cannot_establish_passing_pilot(tmp_path):
@@ -397,6 +424,8 @@ def test_observer_worksheet_http_refuses_cross_origin_tokens_ambiguous_and_large
             assert request("GET", "/", headers={"Host": "evil.example"})[0] == 403
             assert request("GET", "/", headers={"Host": "["})[0] == 403
             assert request("GET", "/result")[0] == 409
+            assert request("GET", "/report-summary")[0] == 409
+            assert request("GET", "/evidence/inputs/sessions.json")[0] == 409
             payload = json.dumps({"action": "lock", "revision": 0, "reference": supplied})
             assert request("POST", "/api/action", payload)[0] == 403
             headers = {"X-ScopeBench-Token": app.state.token, "Origin": f"http://127.0.0.1:{port}"}
@@ -413,11 +442,254 @@ def test_observer_worksheet_http_refuses_cross_origin_tokens_ambiguous_and_large
             assert request("POST", "/api/action", "x" * 262145, headers)[0] == 409
             assert workspace.state()["revision"] == 0
             status, page = request("GET", "/")
-            assert status == 200 and "Recorder times and discrepancies remain hidden" in page
+            assert status == 200 and "Recorder times and discrepancies remain hidden" in " ".join(
+                page.split()
+            )
+            csv = (
+                "assignment_id,actor_id,activity,reference_seconds,recording_burden_seconds,omitted_work_reason\n"
+                + supplied["observations"][0]["assignment_id"]
+                + ",reviewer,review,61,3,\n"
+            )
+            imported_request = json.dumps(
+                {
+                    "action": "import",
+                    "revision": 0,
+                    "reference": {"csv": csv, "base": workspace.state()["reference"]},
+                }
+            )
+            status, preview = request("POST", "/api/action", imported_request, headers)
+            assert status == 200 and json.loads(preview)["imported_row_count"] == 1
+            assert workspace.state()["revision"] == 0
+            assert workspace.state()["reference"]["observations"][0]["reference_seconds"] is None
             status, value = request("POST", "/api/action", payload, headers)
             assert status == 200 and json.loads(value)["locked"]
             assert request("GET", "/result")[0] == 200
+            status, summary = request("GET", "/report-summary")
+            assert status == 200 and "/evidence/report.json" in summary
+            assert "/result" in summary
+            status, evidence = request("GET", "/evidence/report.json")
+            assert status == 200 and json.loads(evidence)["assigned_attempts"] == 1
+            assert request("GET", "/evidence/not-in-the-snapshot.json")[0] == 404
+            assert request("GET", "/evidence/%2e%2e/reference.json")[0] == 404
         finally:
             server.should_exit = True
             thread.join(3)
             assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("author_fault", ["unknown", "recovered"])
+def test_other_person_unknown_preparation_keeps_complete_review_discrepancy(tmp_path, author_fault):
+    work = tmp_path / "work"
+    assignment = prepare_assignment(
+        None,
+        "clamp_correct",
+        "ordinary",
+        "reviewer",
+        work,
+        participants=[
+            {"actor_id": "reviewer", "role": "reviewer"},
+            {"actor_id": "author", "role": "preparer"},
+        ],
+        work_scope_declared=True,
+        work_requirements=[
+            {"actor_id": "reviewer", "activity": "review"},
+            {"actor_id": "author", "activity": "preparation"},
+        ],
+    )
+    plan = tmp_path / "plan.json"
+    atomic_new_json(plan, {"pilot": {"predeclared_tolerances": LIMITS}})
+    run = initialize_run([work / "assignment.json"], tmp_path / "run", plan)
+    rec = Recorder.create(work / "session.json", assignment, assignment["participants"])
+    rec.start("author", "preparation", at=10)
+    if author_fault == "recovered":
+        rec.heartbeat("author", at=15)
+        rec.recover(at=20)
+    else:
+        rec.pause("author", at=20)
+    rec.declare_coverage(
+        "author",
+        "preparation",
+        "recorded" if author_fault == "recovered" else "unknown",
+        "Synthetic omitted preparation",
+        at=21,
+    )
+    rec.start("reviewer", "review", at=30)
+    rec.pause("reviewer", at=90)
+    rec.declare_coverage("reviewer", "review", "recorded", "Synthetic full review", at=91)
+    rec.submit("resolved", checkpoint_artifact(work / "assignment.json", assignment), at=92)
+    report = tmp_path / "report"
+    write_report(
+        [assignment],
+        [json.loads((work / "session.json").read_text())],
+        [],
+        report,
+        collection_receipt=collection_receipt(run, tmp_path / "run/run.json"),
+    )
+    reference = {
+        "schema_version": "scopebench.pilot.reference.v1",
+        "source_report_manifest_sha256": file_hash(report / "manifest.json"),
+        "observer_id": "separate-observer",
+        "timing_reference_description": "Synthetic reference",
+        "permission_reference": "Synthetic permission",
+        "predeclared_tolerances": LIMITS,
+        "observations": [
+            {
+                "assignment_id": assignment["assignment_id"],
+                "actor_id": actor,
+                "activity": activity,
+                "reference_seconds": seconds,
+                "recording_burden_seconds": 0,
+                "omitted_work_reason": None,
+            }
+            for actor, activity, seconds in [
+                ("author", "preparation", 10),
+                ("reviewer", "review", 100),
+            ]
+        ],
+    }
+    result, _ = diagnose(tmp_path, report, reference)
+    assert result["status"] == "repair_required"
+    assert result["maximum_absolute_discrepancy_seconds"] == 40
+    assert result["known_timing_discrepancy_cell_count"] == 1
+    assert result["all_recorded_timing_complete"] is False
+    reviewer = next(row for row in result["observations"] if row["actor_id"] == "reviewer")
+    assert reviewer["signed_discrepancy_seconds"] == -40
+    assert result["partial_or_uncertain_recorded_actor_stages"] == 1
+
+
+def test_incomplete_recorded_lower_bound_can_prove_only_an_excess(tmp_path):
+    report, reference = pilot_report(tmp_path)
+    work = tmp_path / "work"
+    rec = Recorder(work / "session.json")
+    rec.declare_coverage("reviewer", "review", "unknown", "Synthetic uncertainty", at=163)
+    assignment = json.loads((work / "assignment.json").read_text())
+    manifest = json.loads((report / "manifest.json").read_text())
+    unknown_report = tmp_path / "unknown-report"
+    write_report(
+        [assignment],
+        [rec.snapshot()],
+        [],
+        unknown_report,
+        collection_receipt=manifest["collection_receipt"],
+    )
+    reference["source_report_manifest_sha256"] = file_hash(unknown_report / "manifest.json")
+    reference["observations"][0]["reference_seconds"] = 10
+    result, _ = diagnose(tmp_path, unknown_report, reference)
+    assert result["comparison"]["timing"] == "exceeded"
+    assert result["maximum_absolute_discrepancy_seconds"] is None
+    assert result["maximum_proven_discrepancy_seconds_lower_bound"] == 50
+    assert result["observations"][0]["signed_discrepancy_seconds"] is None
+    reference["observations"][0]["reference_seconds"] = 100
+    result, _ = diagnose(tmp_path, unknown_report, reference)
+    assert result["comparison"]["timing"] == "unknown"
+    assert result["maximum_proven_discrepancy_seconds_lower_bound"] == 0
+
+
+def test_numerical_pass_does_not_hide_observer_identity_overlap(tmp_path):
+    report, reference = pilot_report(tmp_path)
+    reference["observer_id"] = "reviewer"
+    result, out = diagnose(tmp_path, report, reference)
+    assert result["numerical_status"] == "within_supplied_tolerances"
+    assert result["status"] == "repair_required"
+    assert result["observer_operational_conflicts"] == [
+        reference["observations"][0]["assignment_id"]
+    ]
+    assert "Arrange a separate observer" in (out / "diagnostic.html").read_text()
+
+
+def test_sealed_limits_without_method_cannot_approve_pilot(tmp_path):
+    report, reference = pilot_report(tmp_path, full_method=False)
+    result, out = diagnose(tmp_path, report, reference)
+    assert result["numerical_status"] == "within_supplied_tolerances"
+    assert result["status"] == "inconclusive"
+    assert "workflow" in result["method_missing_decisions"]
+    assert "Decisions still needed" in (out / "diagnostic.html").read_text()
+
+
+def test_original_csv_import_reconciles_extra_people_without_saving_or_imputing_missing_stages(
+    tmp_path,
+):
+    from scopebench.handoffs.reference import ReferenceWorkspace
+
+    report, supplied = pilot_report(tmp_path)
+    workspace = ReferenceWorkspace(report, tmp_path / "sheets")
+    original = (workspace.directory / "draft.json").read_bytes()
+    assignment_id = supplied["observations"][0]["assignment_id"]
+    source = (
+        "assignment_id,actor_id,activity,reference_seconds,recording_burden_seconds,omitted_work_reason\n"
+        f'{assignment_id},unplanned-person,response,12,0,"Original note, from independent source"\n'
+    )
+    preview = workspace.import_observations(
+        0, {"csv": source, "base": workspace.state()["reference"]}
+    )
+    assert preview["imported_row_count"] == 1 and preview["revision"] == 0
+    rows = preview["reference"]["observations"]
+    assert len(rows) == 2
+    planned = next(r for r in rows if r["actor_id"] == "reviewer")
+    extra = next(r for r in rows if r["actor_id"] == "unplanned-person")
+    assert planned["reference_seconds"] is None and planned["recording_burden_seconds"] is None
+    assert extra["reference_seconds"] == 12 and extra["recording_burden_seconds"] == 0
+    assert extra["omitted_work_reason"] == "Original note, from independent source"
+    assert (workspace.directory / "draft.json").read_bytes() == original
+    saved = workspace.update("save", 0, preview["reference"])
+    assert saved["reference"]["observations"] == rows
+    assert workspace.update("save", 0, preview["reference"]) == saved
+    with pytest.raises(ValueError, match="changed"):
+        workspace.import_observations(0, {"csv": source, "base": preview["reference"]})
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "duplicate_header",
+        "malformed_header",
+        "extra_header",
+        "duplicate_row",
+        "nonfinite",
+        "negative",
+        "boolean",
+        "ragged",
+        "unknown_assignment",
+        "no_rows",
+        "quoted",
+        "extra_cells",
+    ],
+)
+def test_original_csv_import_rejects_bad_data_without_rewriting_draft(tmp_path, fault):
+    from scopebench.handoffs.reference import ReferenceWorkspace
+
+    report, supplied = pilot_report(tmp_path)
+    workspace = ReferenceWorkspace(report, tmp_path / "sheets")
+    before = (workspace.directory / "draft.json").read_bytes()
+    assignment_id = supplied["observations"][0]["assignment_id"]
+    header = "assignment_id,actor_id,activity,reference_seconds,recording_burden_seconds,omitted_work_reason\n"
+    row = f"{assignment_id},reviewer,review,12,0,\n"
+    if fault == "duplicate_header":
+        header = header.replace("omitted_work_reason", "reference_seconds")
+    elif fault == "malformed_header":
+        header = '"unterminated'
+    elif fault == "extra_header":
+        header = header.rstrip() + ",wrong\n"
+    elif fault == "duplicate_row":
+        row *= 2
+    elif fault == "nonfinite":
+        row = row.replace(",12,", ",NaN,")
+    elif fault == "negative":
+        row = row.replace(",12,", ",-1,")
+    elif fault == "boolean":
+        row = row.replace(",12,", ",true,")
+    elif fault == "ragged":
+        row = f"{assignment_id},reviewer,review,12\n"
+    elif fault == "unknown_assignment":
+        row = row.replace(assignment_id, "not-assigned")
+    elif fault == "no_rows":
+        row = ""
+    elif fault == "quoted":
+        row = row.rstrip() + '"unfinished note'
+    else:
+        row = row.rstrip() + ",extra\n"
+    with pytest.raises(ValueError):
+        workspace.import_observations(
+            0, {"csv": header + row, "base": workspace.state()["reference"]}
+        )
+    assert (workspace.directory / "draft.json").read_bytes() == before

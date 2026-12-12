@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import hashlib
 import json
 import re
 import secrets
@@ -27,7 +28,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from . import assessment_flow as flow
 from .quickstart import open_local
-from .study import file_hash
+from .study import file_hash, read_json
+from .storage import atomic_replace_json
 from .recorder import _locked
 
 LIMIT = 32768
@@ -56,6 +58,32 @@ class Interaction:
         self.receipts: OrderedDict[str, str] = OrderedDict()
         self.verification = None
         self.report: Path | None = None
+        self.review: list[dict] = []
+        self.input_draft = directory / "work/followup-input.json"
+
+    def load_input_draft(self):
+        if not self.input_draft.exists():
+            return None
+        value = read_json(self.input_draft)
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"schema_version", "prompt_key", "text", "choice"}
+            or value["schema_version"] != "scopebench.handoff.private_input.v1"
+            or not isinstance(value["prompt_key"], str)
+            or re.fullmatch(r"[0-9a-f]{64}", value["prompt_key"]) is None
+            or not all(
+                isinstance(value[k], str) and len(value[k]) <= 8000 for k in ["text", "choice"]
+            )
+        ):
+            raise ValueError(
+                "unsupported or invalid private follow-up draft; preserve it for inspection"
+            )
+        return value
+
+    def input_key(self, prompt, context):
+        return hashlib.sha256(
+            json.dumps([self.action, self.submission_id, prompt, context]).encode()
+        ).hexdigest()
 
     def write(self, text: str):
         with self.condition:
@@ -77,33 +105,48 @@ class Interaction:
         self.contact = self.confirmed = now
         self.condition.notify_all()
 
+    def report_available(self):
+        return (
+            self.report is not None
+            and not self.running
+            and (
+                self.action != "assess"
+                or any(m.startswith("Assessment saved at ") for m in self.messages)
+            )
+        )
+
     def snapshot(self, client: str | None = None):
+        owns = self.owner is not None and client == self.owner
         return {
             "revision": self.revision,
-            "owns": self.owner is not None and client == self.owner,
+            "owns": owns,
             "owner_present": self.owner is not None,
             "status": self.status,
-            "prompt": self.prompt,
-            "messages": self.messages,
+            "prompt": self.prompt if owns else None,
+            "messages": list(self.messages) if owns else [],
             "running": self.running,
             "interrupted": self.interrupted,
-            "result": self.result,
+            "result": self.result if owns else None,
+            "review": self.review if owns else [],
+            "allowed_actions": ["assess"]
+            if self.initial_action == "assess"
+            else ["verify", "assess"],
             "action": self.action,
-            "has_report": self.report is not None,
+            "has_report": owns and self.report_available(),
             "resume_command": shlex.join(
                 [
                     sys.executable,
                     "-m",
                     "scopebench.cli",
                     "handoff",
-                    "guided-assess" if self.action == "assess" else "finish",
+                    "guided-assess" if self.initial_action == "assess" else "finish",
                     str(self.directory),
                     "--browser",
                 ]
             ),
         }
 
-    def read(self, prompt, checkpoint=None, choices=None):
+    def read(self, prompt, checkpoint=None, choices=None, *, kind=None, progress=None):
         with self.condition:
             self.prompt = {
                 "id": uuid4().hex,
@@ -111,6 +154,22 @@ class Interaction:
                 "choices": choices,
                 "context": next((m.strip() for m in reversed(self.messages) if m.strip()), ""),
             }
+            self.prompt["kind"] = kind or (
+                "acknowledge"
+                if prompt.startswith("Press Enter")
+                else "identifier"
+                if " ID" in prompt
+                else "integer"
+                if prompt.startswith("Number of material errors")
+                else "choice"
+                if choices
+                else "text"
+            )
+            self.prompt["progress"] = progress
+            self.prompt["key"] = self.input_key(prompt, self.prompt["context"])
+            draft = self.load_input_draft()
+            if draft is not None and draft["prompt_key"] == self.prompt["key"]:
+                self.prompt["draft"] = draft
             self.answer = None
             self.revision += 1
             self.condition.notify_all()
@@ -136,12 +195,14 @@ class Interaction:
     def begin(self, selected: str):
         if self.running:
             raise ValueError("An assessment is already open on this page.")
+        self.submission_id = flow._context(self.directory)[3]["submission_id"]
         self.action = selected
         self.running = True
         self.closed = self.interrupted = False
         self.status = "working"
         self.contact = self.confirmed = time.monotonic()
         self.messages = []
+        self.review = []
         self.prompt = None
         self.result = None
         self.revision += 1
@@ -235,9 +296,10 @@ def create_app(directory: Path, *, action: str = "choose") -> FastAPI:
 
     @app.get("/result", response_class=HTMLResponse)
     def result(client_id: str | None = None):
-        if client_id != interaction.owner or interaction.report is None:
+        if client_id != interaction.owner or not interaction.report_available():
             return error("Open a confirmed saved result from the working page.", 409)
         report = interaction.report
+        assert report is not None
         summary = report.with_name(report.name + "-summary.html")
         content = summary.read_text(encoding="utf-8")
         from .cli import replay_report
@@ -308,7 +370,7 @@ def create_app(directory: Path, *, action: str = "choose") -> FastAPI:
             if (
                 not isinstance(body, dict)
                 or not required <= set(body)
-                or set(body) - required - {"answer", "prompt_id", "mode", "takeover"}
+                or set(body) - required - {"answer", "prompt_id", "mode", "takeover", "draft"}
             ):
                 raise ValueError("The request has unsupported or missing fields.")
             if (
@@ -350,6 +412,13 @@ def create_app(directory: Path, *, action: str = "choose") -> FastAPI:
                             interaction.condition.notify_all()
                     interaction.owner = client
                     interaction.revision += 1
+                elif body["action"] == "choose":
+                    if interaction.running:
+                        raise ValueError(
+                            "Pause the current follow-up before choosing another step."
+                        )
+                    interaction.status = "ready"
+                    interaction.revision += 1
                 elif body["action"] == "begin":
                     interaction.touch()
                     mode = body.get("mode")
@@ -370,11 +439,36 @@ def create_app(directory: Path, *, action: str = "choose") -> FastAPI:
                     value = body.get("answer")
                     if not isinstance(value, str) or len(value) > 8000:
                         raise ValueError("Use an answer of at most 8,000 characters.")
+                    if value == "cancel" and "draft" in body:
+                        draft = body["draft"]
+                        if (
+                            not isinstance(draft, dict)
+                            or set(draft) != {"text", "choice"}
+                            or not all(
+                                isinstance(v, str) and len(v) <= 8000 for v in draft.values()
+                            )
+                        ):
+                            raise ValueError("The private draft is invalid.")
+                        atomic_replace_json(
+                            interaction.input_draft,
+                            {
+                                "schema_version": "scopebench.handoff.private_input.v1",
+                                "prompt_key": interaction.prompt["key"],
+                                **draft,
+                            },
+                        )
+                    elif value not in {"back", "cancel"}:
+                        if (
+                            interaction.load_input_draft() is not None
+                            and interaction.load_input_draft()["prompt_key"]
+                            == interaction.prompt["key"]
+                        ):
+                            interaction.input_draft.unlink()
                     interaction.answer = value
                     interaction.revision += 1
                     interaction.condition.notify_all()
                 else:
-                    raise ValueError("Choose attach, begin or answer.")
+                    raise ValueError("Choose attach, begin, choose or answer.")
                 interaction.receipts[body["operation_id"]] = fingerprint
                 while len(interaction.receipts) > 256:
                     interaction.receipts.popitem(last=False)

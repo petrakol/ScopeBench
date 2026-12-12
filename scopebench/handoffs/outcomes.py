@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .policy_checks import policy_checks, policy_suite_hash
+
 SHA = r"^[0-9a-f]{64}$"
 
 
@@ -19,6 +21,14 @@ class CheckResult(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     check_id: str = Field(min_length=1)
     passed: bool
+
+
+class CheckDiagnostic(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    check_id: str = Field(min_length=1)
+    invocation: str = Field(min_length=1)
+    expected: str = Field(min_length=1)
+    actual: str = Field(min_length=1)
 
 
 class CriterionFinding(BaseModel):
@@ -38,6 +48,7 @@ class Outcome(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     schema_version: Literal[
         "scopebench.handoff.verification.v2",
+        "scopebench.handoff.verification.v3",
         "scopebench.handoff.assessment.v2",
         "scopebench.handoff.assessment.v3",
         "scopebench.handoff.fixture_outcome.v1",
@@ -73,6 +84,11 @@ class Outcome(BaseModel):
     expected_check_count: int | None = Field(default=None, gt=0)
     expected_check_ids: list[str] | None = None
     checks: list[CheckResult] | None = None
+    policy_suite: str | None = None
+    policy_suite_hash: str | None = Field(default=None, pattern=SHA)
+    policy_expected_check_ids: list[str] | None = None
+    policy_checks: list[CheckResult] | None = None
+    diagnostics: list[CheckDiagnostic] | None = None
     grader_hash: str | None = Field(default=None, pattern=SHA)
     verifier_hash: str | None = Field(default=None, pattern=SHA)
     worker_hash: str | None = Field(default=None, pattern=SHA)
@@ -131,6 +147,17 @@ class Outcome(BaseModel):
             not x.strip() for x in self.adjudicates
         ):
             raise ValueError("adjudication references must be unique nonblank record IDs")
+        if self.evidence_kind != "automated_checks" and any(
+            getattr(self, name) is not None
+            for name in (
+                "policy_suite",
+                "policy_suite_hash",
+                "policy_expected_check_ids",
+                "policy_checks",
+                "diagnostics",
+            )
+        ):
+            raise ValueError("supplemental policy checks belong only to automated verification")
         if self.evidence_kind != "human_assessment" and self.assessment_attempt_id is not None:
             raise ValueError("only a human assessment can bind an assessment attempt")
         if self.evidence_kind == "fixture":
@@ -189,7 +216,10 @@ class Outcome(BaseModel):
             raise ValueError("human assessment must not substitute automated-check evidence")
 
     def _automatic(self) -> None:
-        if self.schema_version != "scopebench.handoff.verification.v2":
+        if self.schema_version not in {
+            "scopebench.handoff.verification.v2",
+            "scopebench.handoff.verification.v3",
+        }:
             raise ValueError("automated checks need the supported verification schema")
         if self.assessor_id or self.independence_declared or self.criteria:
             raise ValueError("automated checks cannot declare human assessment")
@@ -211,6 +241,53 @@ class Outcome(BaseModel):
             raise ValueError(
                 "automated execution provenance must name the supported runtime fields"
             )
+        policy_fields = {
+            "policy_suite",
+            "policy_suite_hash",
+            "policy_expected_check_ids",
+            "policy_checks",
+            "diagnostics",
+        }
+        if self.schema_version == "scopebench.handoff.verification.v2":
+            if any(getattr(self, name) is not None for name in policy_fields):
+                raise ValueError(
+                    "supplemental policy checks and diagnostics require verification v3"
+                )
+        else:
+            if not policy_fields <= self.model_fields_set:
+                raise ValueError(
+                    "verification v3 requires its supplemental inventory and diagnostics"
+                )
+            if not self.policy_suite or not self.policy_suite.strip() or not self.policy_suite_hash:
+                raise ValueError(
+                    "verification v3 requires a named and hashed supplemental policy suite"
+                )
+            policy_ids = self.policy_expected_check_ids
+            if policy_ids is None or self.policy_checks is None or self.diagnostics is None:
+                raise ValueError("verification v3 inventories must be explicit")
+            if (
+                len(set(policy_ids)) != len(policy_ids)
+                or any(not x.strip() for x in policy_ids)
+                or set(policy_ids) & set(ids)
+            ):
+                raise ValueError("supplemental policy identifiers must be unique and separate")
+            suite, specifications = policy_checks(self.study_hash or "")
+            if (
+                self.policy_suite != suite
+                or self.policy_suite_hash != policy_suite_hash(suite, specifications)
+                or policy_ids != [row["check_id"] for row in specifications]
+            ):
+                raise ValueError(
+                    "supplemental policy inventory does not match this instrument version"
+                )
+            expected_policy_ids = [] if self.verification_status == "error" else policy_ids
+            if [x.check_id for x in self.policy_checks] != expected_policy_ids:
+                raise ValueError("supplemental policy checks must match their declared inventory")
+            failed_ids = [
+                x.check_id for x in (self.checks or []) + self.policy_checks if not x.passed
+            ]
+            if [x.check_id for x in self.diagnostics] != failed_ids:
+                raise ValueError("diagnostics must bind every failed check in order")
         if self.checks is None:
             raise ValueError("automated checks require their result list")
         if self.verification_status == "error":
@@ -223,7 +300,7 @@ class Outcome(BaseModel):
                 raise ValueError("completed checks cannot also declare a checker error")
             if [x.check_id for x in self.checks] != ids:
                 raise ValueError("completed checks must match their declared ordered inventory")
-            success = all(x.passed for x in self.checks)
+            success = all(x.passed for x in self.checks + (self.policy_checks or []))
             if self.verified_success != success or self.material_errors != int(not success):
                 raise ValueError("automated outcome summary contradicts completed checks")
 
@@ -250,6 +327,7 @@ def parse_outcome(value: dict[str, Any], *, allow_fixture: bool = False) -> Outc
         )
     elif raw.get("schema_version") not in {
         "scopebench.handoff.verification.v2",
+        "scopebench.handoff.verification.v3",
         "scopebench.handoff.assessment.v2",
         "scopebench.handoff.assessment.v3",
     }:

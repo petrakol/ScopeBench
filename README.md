@@ -1,139 +1,124 @@
 # ScopeBench
 
-**Measure the human work behind usable AI output.**
+**Did AI save your team work, or just move it?**
 
-An agent hands over a code change. Someone still checks the requirements, asks
-questions, repairs mistakes and decides whether the result can be used.
-ScopeBench records that work across the people involved and reports it alongside
-verified completion, material errors and missing evidence.
+An AI agent hands over a code change. Someone prepares the handoff, checks it,
+asks questions, repairs mistakes and signs off the result. A faster review can
+still mean more work for the team.
 
-The goal is to help evaluation teams choose a handoff workflow that requires
-less total human effort at the required quality.
+ScopeBench measures that human work across people, links it to the exact result
+and keeps quality failures and missing evidence visible. It helps engineering
+and evaluation teams decide which handoff workflow is worth adopting.
 
-[Project goal](docs/NORTH_STAR.md) · [Research design](docs/RESEARCH.md) · [Recording guide](docs/REPRODUCING.md)
+[Project goal](docs/NORTH_STAR.md) · [Research design](docs/RESEARCH.md) · [Current evidence](docs/IMPLEMENTATION_STATUS.md)
 
-> **Current stage:** development instrument with authored task packs.
-> Human measurement validation and comparative findings remain pending.
+## See the decision in two minutes
 
-## See the work behind a handoff
+Choose between a checklist and evidence links. Reveal everyone's work, inspect
+why passing checks can miss a policy failure, and keep a receipt of your decision.
+The example uses illustrative human times and real saved software checks.
 
-The offline example starts with a partner API retry function. It passes **19 of
-23 checks**. Two defects remain — a request can repeat without a stable ID, and
-both kinds of retry delay can exceed the policy limit. Apply either fix, inspect
-the changed code and follow the work through review, repair and assessment.
+**Open [index.html](index.html) from a downloaded checkout for the standalone
+example.** It needs a browser and works offline. Its evidence downloads contain
+only authored examples.
 
-Then compare three hypothetical handoffs. A format that saves the reviewer a
-minute can still cost the team more time to prepare. ScopeBench keeps both costs
-in view, alongside quality and missing evidence.
+For the complete local workspace, run this inside an existing checkout.
 
-For an existing checkout, run this inside the repository.
-
-```bash
+```sh
 git pull --ff-only && ./start
 ```
 
 For a new checkout, run this once.
 
-```bash
+```sh
 git clone https://github.com/petrakol/ScopeBench.git && cd ScopeBench && ./start
 ```
 
-| Your next step | Command | Result |
+The launcher prepares the pinned runtime and opens your browser. The example's
+practice and planning controls open the corresponding tools directly. Your saved
+plans, exercises and recorded reviews are available from **Your saved workspace**.
+Keep the terminal open while using the workspace.
+
+First setup on macOS or Linux requires Git, `curl` and internet access. You do not
+need to install Python or configure a model API key.
+
+## From an example to evidence
+
+| Step | What you do | What you get |
 |---|---|---|
-| Explore the example | `./start` | Inspect actual saved Python checks, a team rehearsal and an illustrative comparison. The original three-assignment accounting example and offline replay remain available. |
-| Try a review | `./start practice` | Continue your saved exercise, look up the policy, change the code and run local checks. |
-| Prepare a pilot | `./start plan` | Save a private draft, review the people, stages, permission references and limits, then export a validated plan and its recording command. |
-| Record planned work | Use the command from the planner | Time the actual people, save editor changes, capture versions and account for missing work. |
-| Verify and assess | `./start finish RECORDING` | Open browser prompts for trusted fixed checks or a separate assessor’s findings. |
-| Check recording fidelity | `./start reference REPORT` | Enter the observer’s independent timings, lock the reference to the saved report and inspect discrepancies. |
+| Explore | Make a prediction, count everyone's work, check the evidence | An explanation of what the comparison can and cannot tell you |
+| Practice | Review an unrelated personal exercise, submit, inspect and repair | Saved attempts and a personal receipt, separate from a study |
+| Plan | Define the people, stages, permission references and measurement limits | An immutable plan bound to the task, format, reviewer and source |
+| Record | Open the plan's recording workspace and capture the work and code | Work intervals, coverage declarations and immutable submitted versions |
+| Check | Run the disclosed verifier and obtain an actual assessor's findings | Quality evidence attached to the same submission, including failures |
+| Validate | Import or enter an independent observer's timings | A diagnostic of timing discrepancies, omissions and recording effort |
 
-All experiences run locally without a model API key. First setup on macOS or
-Linux needs Git, `curl` and internet access to install the pinned runtime.
-`--no-open` prints the address or file path. Keep the terminal open while a local
-workspace is running. Use `./start --help` for options and
-[the recording guide](docs/REPRODUCING.md) for recovery.
+Planner and recorder controls continue to the next tool in the browser. The
+terminal commands remain available for direct use and recovery.
 
-The demonstration uses authored tasks. Its Python checks are real software
-results. Its example human timings and workflow comparisons are illustrative.
-Actual participant observations and independent judgments belong in a planned
-pilot. Paid model collection remains pending.
+| Direct route | Command |
+|---|---|
+| Your local workspace | `./start` |
+| Portable offline example | `./start demo` |
+| Personal practice | `./start practice` |
+| New personal exercise | `./start practice --new` |
+| Private pilot plan | `./start plan` |
+| Continue a recorded review | `./start record --resume RECORDING` |
+| Verification or assessment | `./start finish RECORDING` |
+| Independent timing reference | `./start reference REPORT` |
+| Readable report | `./start summary REPORT` |
 
-## Guided practice
+Use `--no-open` to print the local address or saved path. `./start --help` lists
+options. Terminal practice and follow-up are available with `--terminal`.
+The [recording guide](docs/REPRODUCING.md) explains recovery and evidence export.
 
-`./start practice` opens a local browser workspace and continues your latest
-saved personal exercise. Its labeled controls guide policy lookup, review,
-checking and repair. An unfinished result remains available to continue. Saving
-or finishing shows the result in the workspace.
+## What the evidence means
 
-```bash
-./start practice --new
-./start practice --resume PATH_TO_EXERCISE
+**Current stage — a development instrument with authored tasks.** The next
+empirical milestone is a measurement-validity pilot with actual participants and
+an independent timing reference. No workload savings or workflow winner have
+been established. Paid model collection remains pending.
+
+The first comparison holds the AI patch constant and varies the handoff format.
+It counts preparation, review, questions, answers, repair, rechecking and ordinary
+sign-off across the people involved. Study-only assessment and measurement work
+are reported separately. Every assigned attempt stays in the account.
+
+A usable outcome requires task checks and an actual human acceptance assessment
+bound to the captured submission. The current retry verifier also checks policy
+boundaries beyond the original 23 examples. Finite tests cannot establish
+exhaustive correctness or real payment safety. Unknown time and missing
+assessment remain unknown.
+
+The [pilot guide](docs/PILOT.md), [readiness steps](docs/READINESS.md) and
+[comparison design](docs/COMPARISON.md) describe the human work needed before a
+comparative result is justified. The [December audit](docs/AUDIT_2026-12-12.md)
+tracks all 170 findings and their resolution or remaining evidence requirement.
+
+## Inspect and reproduce
+
+Saved reports contain input snapshots, verification and assessment records,
+a manifest of file hashes and a readable summary. Replay checks the evidence and
+requires its recorded analysis source.
+
+```sh
+.scopebench-tools/runtime/bin/python -m scopebench.cli handoff replay REPORT
 ```
 
-Use `--no-open` to open the printed local address yourself. Keep the launcher
-terminal open while using the workspace. The terminal interface is available
-with `./start practice --terminal`.
+Private records and credentials belong outside Git. Reports must be deliberately
+reviewed before publication. See [reproduction and privacy](docs/REPRODUCING.md).
+Both historical study packs retain their original bytes. The current personal
+training exercise has its own version.
 
-## Continue to an assessed result
+## Development
 
-A recording can include the actual author, reviewer and policy owner, with their
-required work stages. Supply a private plan or choose guided planning at startup.
-The saved plan stays with the recording when you resume it.
+Read [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Verification is
+manual. The repository has no GitHub Actions or automatic dependency updates.
 
-```bash
-./start record
-./start record --resume PATH_TO_RECORDING
-./start finish PATH_TO_RECORDING
+```sh
+uv sync --frozen --extra dev --python 3.11.18
+make check
+make package-check
 ```
 
-This default recording is exploratory. `./start plan` prepares the v2 pilot route without manually editing JSON. For planned pilot collection, follow the
-[v2 retry-task procedure](docs/PILOT.md) with its filled private plan and actual
-observation permissions. The [readiness checklist](docs/READINESS.md) separates
-software acceptance from the people and decisions still needed.
-
-The finish command opens ordinary verification and a guided assessor audit in the browser. Use `--terminal` for terminal prompts.
-Verification records the operator’s work. An assessor supplies their own findings
-against the exact captured code. Each new snapshot keeps the earlier evidence
-and opens a readable summary of work, assessment and missing information.
-Unfinished audits retain their findings and study-only work. Starting the same
-audit again offers its bound draft. A report names its captured time and manifest
-digest, so an earlier snapshot stays distinguishable from later work.
-
-The [pilot guide](docs/PILOT.md) provides the new request-retry task pack and
-measurement worksheet. Its tasks are authored pilot material awaiting a
-practitioner’s review. The [comparison procedure](docs/COMPARISON.md) and
-[publication guide](docs/PUBLICATION.md) identify the actual observations and
-independent judgments needed for the next milestones.
-
-## The first planned comparison
-
-Compare an **ordinary summary**, a **competent checklist** and an
-**evidence-linked handoff**, with the same patch, facts, tools and respondent
-access. Evaluate total human effort together with completion and material errors.
-A checklist win, a tie or no meaningful difference is a useful result.
-
-Initial patch production is held fixed in this study. Its findings would concern
-handoff and review work, not total AI-versus-manual productivity.
-
-## What comes next
-
-The next empirical milestone is a **measurement-validity pilot**: test whether
-the recorder captures the work faithfully and whether recording changes or
-burdens the task. A protected comparison then needs independently reviewed
-realistic tasks, fair handoffs, prespecified quality criteria and actual assessors.
-
-Recording readiness and human dependencies are tracked in the
-[implementation status](docs/IMPLEMENTATION_STATUS.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for engineering ownership and manual
-verification, and [AGENTS.md](AGENTS.md) for agent instructions.
-
-Manual application acceptance covers Linux with Python 3.10.22 and 3.11.18.
-An Apple silicon Mac first run installed the pinned tools, replayed the example
-and displayed its report. Full macOS acceptance remains pending. Historical interfaces and data formats remain at
-[pinned archive revisions](docs/ARCHIVE.md).
-
-Implementation and development fixtures were created with AI coding assistance.
-MIT [license](LICENSE).
+[License](LICENSE) · [Engineering rules](AGENTS.md) · [Implementation status](docs/IMPLEMENTATION_STATUS.md)

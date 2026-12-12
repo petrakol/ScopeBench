@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from decimal import Decimal
+from datetime import datetime
 from typing import Any
 
 from scopebench.handoffs.records import (
@@ -14,7 +15,11 @@ from scopebench.handoffs.records import (
     validate_assignment_binding,
     operational_actor_ids,
 )
-from scopebench.handoffs.assessment_attempts import AssessmentAttempt, parse_assessment_attempt
+from scopebench.handoffs.assessment_attempts import (
+    AssessmentAttempt,
+    TimedAssessmentAttempt,
+    parse_assessment_attempt,
+)
 from scopebench.handoffs.outcomes import (
     Outcome,
     active_outcomes,
@@ -259,6 +264,32 @@ def analyze(
         }.issubset(plan.criterion_ids):
             raise ValueError("assessment attempt criteria do not match the frozen assignment")
         attempts[segment.attempt_id].append(segment)
+    # v2 enclosures retain the actual start and last-contact UTC bounds. Two
+    # concurrent assessments by the same person cannot both be summed as work.
+    assessment_spans: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for segment in audit_segments:
+        if isinstance(segment, TimedAssessmentAttempt):
+            assessment_spans[segment.assessor_id].append(
+                (
+                    datetime.fromisoformat(segment.recorded_at).timestamp(),
+                    datetime.fromisoformat(segment.interval_ended_at).timestamp(),
+                )
+            )
+    for actor, spans in assessment_spans.items():
+        spans = sorted(spans + actor_spans.get(actor, []))
+        if any(right[0] < left[1] for left, right in zip(spans, spans[1:])):
+            raise ValueError(
+                "assessment timing overlaps work by the same assessor; preserve receipts and review the schedule"
+            )
+    legacy_assessors = {
+        segment.assessor_id
+        for segment in audit_segments
+        if not isinstance(segment, TimedAssessmentAttempt)
+        and len(
+            {row.attempt_id for row in audit_segments if row.assessor_id == segment.assessor_id}
+        )
+        > 1
+    }
     context_fields = (
         "assignment_id",
         "session_id",
@@ -339,6 +370,8 @@ def analyze(
                 "measurement_seconds_lower_bound": 0.0,
                 "assessment_seconds_lower_bound": 0.0,
                 "assessment_time_unknown_records": 0,
+                "assessment_scheduling_unverified_records": 0,
+                "assessment_reported_seconds_sum": 0.0,
                 "assessment_attempts": 0,
                 "incomplete_assessment_attempts": 0,
                 "unresolved_assessment_sets": 0,
@@ -471,6 +504,7 @@ def analyze(
             if record.assessment_seconds is not None:
                 condition["assessment_seconds_lower_bound"] += record.assessment_seconds
                 condition["measurement_seconds_lower_bound"] += record.assessment_seconds
+                condition["assessment_reported_seconds_sum"] += record.assessment_seconds
             else:
                 # Unbound legacy judgments cannot claim that any earlier work
                 # by this actor measured this particular audit.
@@ -490,7 +524,11 @@ def analyze(
             seconds = segment.assessment_seconds_lower_bound or 0.0
             condition["assessment_seconds_lower_bound"] += seconds
             condition["measurement_seconds_lower_bound"] += seconds
+            condition["assessment_reported_seconds_sum"] += seconds
             condition["assessment_time_unknown_records"] += int(segment.time_unknown)
+            condition["assessment_scheduling_unverified_records"] += int(
+                segment.assessor_id in legacy_assessors
+            )
         quality = _quality(
             verification_index.get((assignment.assignment_id, facts["submission_id"]), {}),
             checks,
@@ -610,6 +648,37 @@ def analyze(
             }
         )
     for condition in conditions.values():
+        for actor in legacy_assessors:
+            by_attempt: dict[str, float] = defaultdict(float)
+            for segment in audit_segments:
+                if (
+                    segment.assessor_id == actor
+                    and indexed[segment.assignment_id].condition_id == condition["condition_id"]
+                ):
+                    by_attempt[segment.attempt_id] += segment.assessment_seconds_lower_bound or 0.0
+            # Without interval bounds, distinct historical attempts may overlap.
+            # Keep their receipts and declared sum, using only the longest
+            # attempt as a guaranteed lower bound for this assessor.
+            excess = sum(by_attempt.values()) - max(by_attempt.values(), default=0.0)
+            condition["assessment_seconds_lower_bound"] -= excess
+            condition["measurement_seconds_lower_bound"] -= excess
+            actor_measurement = sum(
+                interval["duration_seconds"]
+                for session in session_index.values()
+                if indexed[session.assignment_id].condition_id == condition["condition_id"]
+                for interval in derive(session)["intervals"]
+                if interval["activity"] == "measurement" and interval["actor_id"] == actor
+            )
+            # Historical audit work may also duplicate an unbound measurement
+            # interval for this person. Preserve both sources, count only the
+            # larger guaranteed bound when their scheduling cannot be checked.
+            condition["measurement_seconds_lower_bound"] -= min(
+                max(by_attempt.values(), default=0.0), actor_measurement
+            )
+        condition["assessment_scheduling_complete"] = (
+            condition["assessment_scheduling_unverified_records"] == 0
+        )
+
         complete = not (condition["missing_sessions"] or condition["incomplete_timing_sessions"])
         condition["timing_complete"] = complete
         seconds = condition["observed_operational_seconds_lower_bound"]
@@ -631,7 +700,7 @@ def analyze(
             else "descriptive_only"
         )
     return {
-        "schema_version": "scopebench.handoff.report.v4",
+        "schema_version": "scopebench.handoff.report.v5",
         "evidence_kind": next(iter(kinds)),
         "assigned_attempts": len(roster),
         "conditions": list(conditions.values()),
@@ -650,7 +719,7 @@ def analyze(
             "and all superseded/disputed ratings remain visible separately. Only a unique explicit "
             "same-assessor correction or explicit adjudication selects a primary judgment; unresolved "
             "ratings leave coverage incomplete while a reported material error remains visible. "
-            "Study-only audit attempts retain exact segment timing, including incomplete work. "
+            "Study-only audit attempts retain segment timing, including incomplete work. New receipts reject overlapping scheduling enclosures. Historical receipts without interval bounds retain their declared sum separately, and repeated attempts by one assessor use the longest attempt as a conservative lower bound. Their scheduling remains unverified. "
             "Unbound judgments without a supplied duration retain unknown assessment time; "
             "closed actor intervals do not establish which audit they measured. "
             "Complete labor coverage requires a declared work scope and current per-stage declarations, "
@@ -720,9 +789,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"| {_cell(c['condition_id'])} | {c['measurement_seconds_lower_bound']:.2f} | {c['assessment_time_unknown_records']} | {c['failed_or_unverified_work_seconds_lower_bound']:.2f} | {c['prior_submission_material_error_cases']} | {c['unresolved_assessment_sets']} |"
         )
+    for c in report["conditions"]:
+        if c["assessment_scheduling_unverified_records"]:
+            lines.append(
+                f"Scheduling remains unverified for {_cell(c['condition_id'])} · {c['assessment_scheduling_unverified_records']} audit records. Declared segment sum {c['assessment_reported_seconds_sum']:.2f} seconds. Retained conservative assessment lower bound {c['assessment_seconds_lower_bound']:.2f} seconds."
+            )
     lines += [
         "",
-        "Study-only work is separate from operational effort. Missing assessment duration is unknown, not zero. Attempt-bound audit segments count once; unrelated earlier intervals do not cover a later audit. Legacy unbound durations retain their declared measurement basis.",
+        "Study-only work is separate from operational effort. Missing assessment duration is unknown. Historical receipts without interval bounds can have unverified scheduling. Their declared sums are retained, and only the longest historical attempt per assessor contributes to the conservative lower bound. Unrelated earlier intervals do not cover a later audit.",
         "",
         "## Assigned-attempt trail",
         "",

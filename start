@@ -5,7 +5,7 @@ set -eu
 scopebench_uv_version=0.13.13
 scopebench_python_version=3.11.18
 scopebench_tmp=
-scopebench_mode=demo
+scopebench_mode=workspace
 scopebench_practice_interface=browser
 scopebench_practice_interface_set=
 scopebench_practice_new=0
@@ -19,7 +19,7 @@ fail() {
 
 usage() {
     cat <<'HELP'
-Usage: ./start [demo] [--no-open] [--out PATH]
+Usage: ./start [workspace | demo] [--no-open] [--out PATH]
        ./start practice [--out PATH] [--resume PATH | --new] [--no-open]
                         [--browser | --terminal]
        ./start record [--out PATH] [--resume PATH] [--plan FILE]
@@ -31,7 +31,8 @@ Usage: ./start [demo] [--no-open] [--out PATH]
        ./start summary REPORT [--run PATH] [--out FILE] [--no-open]
        ./start -- <scopebench arguments>
 
-  demo          Explore a worked example with invented times (the default).
+  workspace     Open the example and your saved local work (the default).
+  demo          Save a portable example with invented times.
   practice      Continue your latest browser review, or begin your first.
   record        Record or resume a local review with the planned people.
   plan          Prepare and save a private pilot plan in the browser.
@@ -83,14 +84,14 @@ validate_options() {
             --no-open)
                 scopebench_no_open=1
                 case "$scopebench_mode" in
-                    demo|practice|record|summary|plan|reference|finish|assess) ;;
+                    workspace|demo|practice|record|summary|plan|reference|finish|assess) ;;
                     *) fail 'This command runs in the terminal.' "Run ./start $scopebench_mode --help." ;;
                 esac
                 shift
                 ;;
             --out|--resume|--study|--case|--condition|--plan|--run)
                 case "$scopebench_mode:$1" in
-                    plan:--out|plan:--resume|reference:--out|reference:--resume|demo:--out|practice:--out|practice:--resume|record:--out|record:--resume|record:--study|record:--case|record:--condition|record:--plan|summary:--out|summary:--run) ;;
+                    workspace:--out|plan:--out|plan:--resume|reference:--out|reference:--resume|demo:--out|practice:--out|practice:--resume|record:--out|record:--resume|record:--study|record:--case|record:--condition|record:--plan|summary:--out|summary:--run) ;;
                     *) fail "Option $1 is unavailable for $scopebench_mode." "Run ./start $scopebench_mode --help." ;;
                 esac
                 case "${2:-}" in
@@ -121,7 +122,7 @@ validate_options() {
             fail 'Choose a new exercise or a saved exercise.' 'Run ./start practice --new, or ./start practice --resume PATH.'
     fi
     case "$scopebench_mode:$scopebench_target_count" in
-        finish:1|assess:1|summary:1|reference:1|plan:0|demo:0|practice:0|record:0) ;;
+        finish:1|assess:1|summary:1|reference:1|workspace:0|plan:0|demo:0|practice:0|record:0) ;;
         *) fail 'Supply one saved recording or report path.' "Run ./start $scopebench_mode --help." ;;
     esac
 }
@@ -133,7 +134,7 @@ case "${1:-}" in
         scopebench_mode=command
         ;;
     *)
-        case "${1:-}" in demo|practice|record|finish|assess|summary|plan|reference) scopebench_mode=$1; shift ;; esac
+        case "${1:-}" in workspace|demo|practice|record|finish|assess|summary|plan|reference) scopebench_mode=$1; shift ;; esac
         validate_options "$@"
         case "$scopebench_mode" in
             demo) set -- handoff quickstart "$@" ;;
@@ -172,6 +173,10 @@ esac
 scopebench_tools="$scopebench_root/.scopebench-tools"
 scopebench_uv_dir="$scopebench_tools/uv-$scopebench_uv_version"
 scopebench_uv="$scopebench_uv_dir/uv"
+scopebench_ready=0
+if [ -x "$scopebench_tools/runtime/bin/python" ]; then
+    scopebench_ready=1
+fi
 
 cleanup() {
     if [ -n "$scopebench_tmp" ]; then
@@ -184,7 +189,11 @@ trap 'printf "\nScopeBench interrupted. Run ./start to retry.\n" >&2; exit 143' 
 
 progress() {
     if [ "$scopebench_mode" != command ]; then
-        printf '\n[%s/3] %s\n' "$1" "$2"
+        if [ "$scopebench_ready" -eq 1 ]; then
+            [ "$1" != 3 ] || printf '\n%s\n' "$2"
+        else
+            printf '\n[%s/3] %s\n' "$1" "$2"
+        fi
     fi
 }
 
@@ -286,15 +295,31 @@ export UV_PROJECT_ENVIRONMENT UV_PYTHON_INSTALL_DIR UV_CACHE_DIR UV_WORKING_DIR
 export UV_HTTP_CONNECT_TIMEOUT UV_HTTP_TIMEOUT UV_HTTP_RETRIES
 
 progress 2 "Preparing Python $scopebench_python_version and the locked runtime"
-if ! "$scopebench_uv" python install --no-bin "$scopebench_python_version"; then
-    fail 'Python setup failed.' 'Check your internet connection and available disk space, then retry the same command.'
-fi
-if ! "$scopebench_uv" sync --frozen --no-dev --managed-python \
-    --python "$scopebench_python_version" --project "$scopebench_root"; then
-    fail 'The locked runtime could not be prepared.' 'Check the setup error above, then retry the same command.'
+prepare_scopebench_runtime() {
+    if ! "$scopebench_uv" python install --no-bin "$scopebench_python_version"; then
+        printf 'Python setup failed.\n' >&2
+        return 1
+    fi
+    "$scopebench_uv" sync --frozen --no-dev --managed-python \
+        --python "$scopebench_python_version" --project "$scopebench_root"
+}
+if [ "$scopebench_ready" -eq 1 ]; then
+    scopebench_tmp=$(mktemp -d "$scopebench_tools/.setup.XXXXXXXX") ||
+        fail 'Cannot prepare the local setup log.' 'Check checkout permissions.'
+    if ! prepare_scopebench_runtime >"$scopebench_tmp/setup.log" 2>&1; then
+        cat "$scopebench_tmp/setup.log" >&2
+        fail 'The locked runtime could not be prepared.' 'Check the setup error above, then retry the same command.'
+    fi
+    cleanup
+    scopebench_tmp=
+else
+    if ! prepare_scopebench_runtime; then
+        fail 'The locked runtime could not be prepared.' 'Check the setup error above, then retry the same command.'
+    fi
 fi
 
 case "$scopebench_mode" in
+    workspace) progress 3 'Opening ScopeBench and your saved work' ;;
     demo) progress 3 'Creating and replaying the worked example' ;;
     practice)
         if [ "$scopebench_practice_interface" = browser ]; then

@@ -145,8 +145,8 @@ def quickstart(out: Path, *, open_browser: bool = True) -> Path:
 
     takeaway = atomic_bundle(run, build)
     preview = run / "index.html"
-    print("Demo ready. Explore two repair decisions, team effort and saved evidence.")
-    print("Retry checks: original 19/23; each fix 21/23; both fixes 23/23.")
+    print("Demo ready. Choose a handoff, count everyone’s work and inspect the evidence.")
+    print("Illustrative comparison: checklist 10 person-minutes; evidence links 13 person-minutes.")
     print("Saved accounting evidence reproduced exactly.")
     print("Synthetic demonstration: no human observations or model runs.")
     print(takeaway)
