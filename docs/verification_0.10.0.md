@@ -6,12 +6,27 @@ interfaces and package resources. Complete application acceptance was selected
 because those contracts cross several owners. Focused checks also exercised the
 reproduced failures through their actual entry points.
 
+## Reviewed source
+
+Runtime source and tests are pinned at
+[`3145a1a36af4c03a7cb7811b490cdb1bae6d767d`](https://github.com/petrakol/ScopeBench/commit/3145a1a36af4c03a7cb7811b490cdb1bae6d767d).
+The standalone example was regenerated from that clean commit and records it in
+its embedded manifest. A following commit updates only the generated example
+and verification notes. The changes are reviewed together in
+[PR 147](https://github.com/petrakol/ScopeBench/pull/147).
+
+The final software review also found a malformed correction reason could produce
+a server error. The route now rejects non-string reasons without a write.
+The affected pilot/reference selection passed 48 tests in 1.70 seconds, followed
+by static and installed-package acceptance. The complete branch checks below
+were then rerun against the pinned source.
+
 ## Executed commands
 
 | Command | Result |
 |---|---|
-| `make check` | Ruff passed. 48 Python files formatted. Mypy passed 27 modules. 579 tests passed on Python 3.11.18 in 30.37 seconds. Frozen-study validation passed. |
-| `uv run --isolated --frozen --extra dev --python 3.10.22 python -m pytest -q` | 578 passed and one expected release-helper skip in 31.47 seconds. |
+| `make check` | Ruff passed. 48 Python files formatted. Mypy passed 27 modules. 579 tests passed on Python 3.11.18 in 30.50 seconds. Frozen-study validation passed. |
+| `uv run --isolated --frozen --extra dev --python 3.10.22 python -m pytest -q` | 578 passed and one expected release-helper skip in 31.90 seconds. |
 | `make package-check` | Wheel inventory, clean runtime installation, source-distribution rebuild, actual loopback HTTP, trusted verification, unrelated practice, historical resume, repeated quickstart and exact replay passed. |
 | `uv run --isolated --frozen --extra dev --python 3.11.18 python scripts/audit_dependencies.py` | No known vulnerabilities reported. |
 | `uv run --isolated --frozen --extra dev --python 3.10.22 python scripts/audit_dependencies.py` | No known vulnerabilities reported. |
@@ -79,8 +94,8 @@ These identify the locally checked artifacts. They are separate from a published
 release or authenticated verification service.
 
 ```text
-7f83cd09eea2fb7f115e078c8d0b90c1e524626b4dedd1be1e6d4086c3bd2b7d  scopebench-0.10.0-py3-none-any.whl
-d9208c03f3c11d36a3f1e6aae867dc904424dd9355bce663154df4c71a983e7a  scopebench-0.10.0.tar.gz
+3db9805d5055756e93b405903d6e20daffb9c4c0e69fcf82b001004822579074  scopebench-0.10.0-py3-none-any.whl
+44d28873e5a81fb8ce5c6df8ebd835ef7012e79915e9be1d30c6776985bf2595  scopebench-0.10.0.tar.gz
 514f3abf460bae38226a25c6de78ec995653b669bcb992bdb554a02bf8440cff  uv.lock
 ```
 
