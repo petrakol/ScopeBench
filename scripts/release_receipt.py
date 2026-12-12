@@ -9,6 +9,11 @@ import platform
 import re
 from pathlib import Path
 
+if __package__:
+    from .check_wheel import ROOT, STUDY_PACKS, frozen_study_inventory
+else:
+    from check_wheel import ROOT, STUDY_PACKS, frozen_study_inventory
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -22,20 +27,21 @@ def main() -> None:
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.target_sha):
         parser.error("target-sha must be the full reviewed source SHA")
-    root = Path(__file__).resolve().parents[1]
     checksums = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in args.artifacts
     }
     if len(checksums) != len(args.artifacts):
         parser.error("artifact basenames must be unique")
-    source_freeze = root / "studies/software_handoff_v1/freeze_manifest.json"
+    frozen = frozen_study_inventory(ROOT)
     receipt = {
-        "schema_version": "scopebench.release_receipt.v1",
+        "schema_version": "scopebench.release_receipt.v2",
         "source_sha": args.target_sha,
         "package_version": args.version,
         "artifacts": checksums,
-        "study_freeze_sha256": hashlib.sha256(source_freeze.read_bytes()).hexdigest(),
-        "build_environment": {"python": platform.python_version(), "platform": platform.system()},
+        "study_freeze_manifests": {
+            name: frozen[name + "/freeze_manifest.json"] for name in STUDY_PACKS
+        },
+        "receipt_environment": {"python": platform.python_version(), "platform": platform.system()},
         "validation": {
             "verification_reference": args.verification_reference,
             "required_checks": [

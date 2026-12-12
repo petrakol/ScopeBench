@@ -92,6 +92,30 @@ def github_object(repository: str, suffix: str) -> dict | None:
     return parse_api_response(result.returncode, result.stdout, result.stderr)
 
 
+def tag_commit(repository: str, reference: dict) -> str:
+    """Resolve a tag reference to its commit without changing any GitHub object."""
+    value = reference.get("object")
+    seen: set[str] = set()
+    for _ in range(10):
+        if not isinstance(value, dict):
+            raise ValueError("Tag reference has no Git object.")
+        sha, kind = value.get("sha"), value.get("type")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("Tag object must have a full lowercase SHA.")
+        if kind == "commit":
+            return sha
+        if kind != "tag":
+            raise ValueError("Tag must ultimately point to a commit.")
+        if sha in seen:
+            raise ValueError("Annotated tag objects form a cycle.")
+        seen.add(sha)
+        resolved = github_object(repository, "git/tags/" + sha)
+        if resolved is None:
+            raise ValueError("Annotated tag object is missing.")
+        value = resolved.get("object")
+    raise ValueError("Annotated tag chain exceeds ten objects.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("request", "publish"))
@@ -152,7 +176,7 @@ def main() -> None:
             validate_publication(
                 target,
                 current["object"]["sha"],
-                existing["object"]["sha"] if existing else None,
+                tag_commit(repository, existing) if existing else None,
                 release is not None,
             )
             print("Publication check passed; no tag or release was created or changed.")

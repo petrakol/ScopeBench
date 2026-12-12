@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import ValidationError
 
+from .quickstart import workspace_link
 from .recorder import Recorder
 from .records import Activity, Assignment, IDENTIFIER
 from .storage import atomic_new_bytes, atomic_new_json
@@ -525,7 +526,7 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def page():
         html = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
-        return HTMLResponse(html.replace("__SESSION_TOKEN__", token))
+        return HTMLResponse(workspace_link(html.replace("__SESSION_TOKEN__", token)))
 
     def contact_gap() -> float | None:
         if app.state.last_contact is None:

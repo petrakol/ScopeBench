@@ -15,6 +15,7 @@ import secrets
 import socket
 import tempfile
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,7 +24,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .pilot import PILOT_TEXT_FIELDS, TOLERANCES, pilot_missing_decisions
-from .quickstart import open_local
+from .quickstart import open_local, workspace_link
 from .record import PLAN_SELECTION_SCHEMA, _command, _work_plan
 from .recorder import _locked
 from .storage import (
@@ -33,7 +34,7 @@ from .storage import (
     encoded_json,
     validate_run_parent,
 )
-from .study import default_study_dir, load_study, read_json
+from .study import default_study_dir, file_hash, load_study, read_json
 from .workflow import provenance
 
 SCHEMA = "scopebench.pilot.worksheet.v1"
@@ -180,6 +181,113 @@ def _read_draft(directory: Path) -> dict:
     return value
 
 
+EXPORT_SCHEMA = "scopebench.pilot.plan_export.v2"
+
+
+def _worksheet_hash(value: dict) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def saved_export(directory: Path, identifier: str) -> dict:
+    """Validate a saved plan version without changing its original bytes."""
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", identifier):
+        raise ValueError("Choose a saved plan version.")
+    root = directory / "exports"
+    export = root / identifier
+    if root.is_symlink() or export.is_symlink() or not export.is_dir():
+        raise ValueError("Use the original saved export directory.")
+    target, receipt_path = export / "plan.json", export / "receipt.json"
+    for path in (target, receipt_path):
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
+            raise ValueError("The saved export is missing, linked or too large.")
+    receipt = read_json(receipt_path)
+    legacy_fields = {"operation", "path", "reviewer_id", "command", "task", "condition"}
+    versioned_fields = legacy_fields | {
+        "schema_version",
+        "plan_sha256",
+        "worksheet_sha256",
+        "exported_at",
+    }
+    if not isinstance(receipt, dict) or set(receipt) not in (legacy_fields, versioned_fields):
+        raise ValueError("The export receipt has missing or unsupported fields.")
+    operation = receipt["operation"]
+    if (
+        not isinstance(operation, dict)
+        or set(operation) != {"id", "sha256"}
+        or operation["id"] != identifier
+        or not isinstance(operation["sha256"], str)
+        or not re.fullmatch(r"[a-f0-9]{64}", operation["sha256"])
+        or receipt["path"] != str(target)
+        or not all(
+            isinstance(receipt[k], str) for k in ("reviewer_id", "command", "task", "condition")
+        )
+    ):
+        raise ValueError("The receipt does not identify this saved plan version.")
+    plan_value = _work_plan(read_json(target), receipt["reviewer_id"])
+    selected = plan_value.get("selection") or {}
+    if selected and (
+        selected["reviewer_id"] != receipt["reviewer_id"]
+        or selected["case_id"] != receipt["task"]
+        or selected["condition_id"] != receipt["condition"]
+    ):
+        raise ValueError("The saved plan allocation differs from its export receipt.")
+    verified = receipt.get("schema_version") == EXPORT_SCHEMA
+    if set(receipt) == versioned_fields:
+        worksheet_path = export / "worksheet.json"
+        if (
+            worksheet_path.is_symlink()
+            or not worksheet_path.is_file()
+            or worksheet_path.stat().st_size > LIMIT
+        ):
+            raise ValueError("The saved worksheet is missing, linked or too large.")
+        worksheet = parse_worksheet(read_json(worksheet_path))
+        if _worksheet_hash(worksheet) != receipt["worksheet_sha256"]:
+            raise ValueError("The saved worksheet changed after review.")
+        if not verified or not isinstance(receipt["exported_at"], str):
+            raise ValueError("Unsupported saved export version.")
+        for name in ("plan_sha256", "worksheet_sha256"):
+            if not isinstance(receipt[name], str) or not re.fullmatch(
+                r"[a-f0-9]{64}", receipt[name]
+            ):
+                raise ValueError("The export receipt has an invalid fingerprint.")
+        if file_hash(target) != receipt["plan_sha256"]:
+            raise ValueError(
+                "The saved plan changed after review. Keep the original and export a newly reviewed version."
+            )
+    return receipt | {"integrity_verified": verified}
+
+
+def export_inventory(directory: Path, worksheet: dict) -> dict:
+    root = directory / "exports"
+    if not root.exists():
+        return {"exports": [], "export_errors": []}
+    if root.is_symlink() or not root.is_dir():
+        return {
+            "exports": [],
+            "export_errors": [
+                {"id": "exports", "error": "The export inventory is linked or unavailable."}
+            ],
+        }
+    versions, errors = [], []
+    entries: list[tuple[int, Path]] = []
+    for path in root.iterdir():
+        if path.name.startswith(".scopebench-") and path.name.endswith(".publish.lock"):
+            continue
+        try:
+            entries.append((path.lstat().st_mtime_ns, path))
+        except OSError:
+            continue
+    paths = [path for _, path in sorted(entries, key=lambda x: (x[0], x[1].name), reverse=True)]
+    current = _worksheet_hash(worksheet)
+    for path in paths[:100]:
+        try:
+            receipt = saved_export(directory, path.name)
+            versions.append(receipt | {"draft_matches": receipt.get("worksheet_sha256") == current})
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            errors.append({"id": path.name, "error": str(exc)})
+    return {"exports": versions, "export_errors": errors}
+
+
 def prepare(out: Path, resume: Path | None = None) -> Path:
     if resume is not None:
         raw = resume.expanduser().absolute()
@@ -209,20 +317,18 @@ def create_app(directory: Path) -> FastAPI:
     token = secrets.token_urlsafe(32)
     from .workspace import LocalWorkspaces
 
-    workspace_root = (
-        directory.parent.parent if directory.parent.name == "pilot-plans" else directory.parent
-    )
-    launcher = LocalWorkspaces(workspace_root)
+    launchers: dict[str, LocalWorkspaces] = {}
 
     @asynccontextmanager
     async def lifespan(app):
         try:
             yield
         finally:
-            launcher.close()
+            for child in launchers.values():
+                child.close()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.state.launcher = launcher
+    app.state.launchers = launchers
     app.state.token = token
     app.state.directory = directory
 
@@ -260,20 +366,38 @@ def create_app(directory: Path) -> FastAPI:
         return response
 
     def state():
+        draft = _read_draft(directory)
         return {
-            **_read_draft(directory),
+            **draft,
+            **export_inventory(directory, draft["worksheet"]),
             "directory": str(directory),
             "resume_command": _command("plan", "--resume", str(directory)),
         }
 
     @app.get("/", response_class=HTMLResponse)
     def page():
-        return Path(__file__).with_name("planning.html").read_text().replace("__TOKEN__", token)
+        return workspace_link(
+            Path(__file__).with_name("planning.html").read_text().replace("__TOKEN__", token)
+        )
 
     @app.get("/api/state")
     def get_state():
         with _locked(directory / "draft.json"):
             return state()
+
+    @app.get("/api/export/{identifier}")
+    def inspect_export(identifier: str):
+        try:
+            with _locked(directory / "draft.json"):
+                receipt = saved_export(directory, identifier)
+                if not receipt["integrity_verified"]:
+                    raise ValueError(
+                        "This legacy version needs a new reviewed export before reuse."
+                    )
+                worksheet = read_json(directory / "exports" / identifier / "worksheet.json")
+                return {"export": receipt, "worksheet": worksheet}
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @app.post("/api/launch")
     async def launch(request: Request):
@@ -305,21 +429,40 @@ def create_app(directory: Path) -> FastAPI:
             ):
                 raise ValueError("Choose a saved plan version.")
             with _locked(directory / "draft.json"):
-                export = directory / "exports" / identifier
-                if (
-                    export.is_symlink()
-                    or (export / "plan.json").is_symlink()
-                    or (export / "receipt.json").is_symlink()
-                ):
-                    raise ValueError("Launch the original saved plan version.")
-                receipt = read_json(export / "receipt.json")
-                target = export / "plan.json"
-                if receipt["path"] != str(target) or receipt["operation"]["id"] != identifier:
-                    raise ValueError("The export receipt differs from this saved version.")
-                plan_value = _work_plan(read_json(target), receipt["reviewer_id"])
-                if plan_value.get("selection", {}).get("reviewer_id") != receipt["reviewer_id"]:
-                    raise ValueError("This older plan needs a new reviewed export before launch.")
-                return launcher.start("record", plan=target)
+                receipt = saved_export(directory, identifier)
+                if not receipt["integrity_verified"]:
+                    raise ValueError(
+                        "This legacy version has no saved integrity receipt. Review the draft and export a new version before recording."
+                    )
+                target = directory / "exports" / identifier / "plan.json"
+                launch_root = directory / "launches" / identifier
+                for item in (directory / "launches", launch_root, launch_root / "record"):
+                    if item.is_symlink():
+                        raise ValueError(
+                            "The saved launch location is linked; keep it unchanged and inspect the original recording."
+                        )
+                record_root = launch_root / "record"
+                candidates = list(record_root.iterdir()) if record_root.exists() else []
+                if len(candidates) > 1:
+                    raise ValueError(
+                        "More than one recording exists for this plan version. Choose the intended recording from your saved workspace."
+                    )
+                manager = launchers.setdefault(identifier, LocalWorkspaces(launch_root))
+                if candidates:
+                    candidate = candidates[0]
+                    if candidate.is_symlink() or not candidate.is_dir():
+                        raise ValueError(
+                            "The original launch is incomplete or linked. Keep it unchanged and inspect the saved workspace."
+                        )
+                    from .workflow import load_run
+
+                    run = load_run(candidate / "run")
+                    if run.get("plan") != read_json(target):
+                        raise ValueError(
+                            "The original recording differs from this reviewed plan. No new assignment was created."
+                        )
+                    return manager.start("record", directory=candidate)
+                return manager.start("record", plan=target)
         except (ValueError, KeyError, TypeError, UnicodeError, OSError, RuntimeError) as exc:
             raise HTTPException(400, str(exc)) from exc
 
@@ -385,10 +528,10 @@ def create_app(directory: Path) -> FastAPI:
                         export / "plan.json"
                     ).is_symlink():
                         raise ValueError("An exported version cannot contain symbolic links.")
-                    receipt = read_json(export / "receipt.json")
+                    receipt = saved_export(directory, body["operation_id"])
                     if receipt["operation"] != op:
                         raise ValueError("This operation ID belongs to different content.")
-                    return {**state(), "export": receipt}
+                    return {**state(), "export": saved_export(directory, body["operation_id"])}
                 if (
                     current["operation"] is not None
                     and current["operation"]["id"] == body["operation_id"]
@@ -428,6 +571,10 @@ def create_app(directory: Path) -> FastAPI:
                     str(target),
                 )
                 receipt = {
+                    "schema_version": EXPORT_SCHEMA,
+                    "plan_sha256": hashlib.sha256(encoded_json(plan_value)).hexdigest(),
+                    "worksheet_sha256": _worksheet_hash(body["worksheet"]),
+                    "exported_at": datetime.now(timezone.utc).isoformat(),
                     "operation": op,
                     "path": str(target),
                     "reviewer_id": plan_value["participants"][0]["actor_id"],
@@ -439,9 +586,10 @@ def create_app(directory: Path) -> FastAPI:
                 def build(stage):
                     atomic_new_json(stage / "plan.json", plan_value)
                     atomic_new_json(stage / "receipt.json", receipt)
+                    atomic_new_json(stage / "worksheet.json", body["worksheet"])
 
                 atomic_bundle(export, build)
-                return {**state(), "export": receipt}
+                return {**state(), "export": saved_export(directory, body["operation_id"])}
         except HTTPException:
             raise
         except (ValueError, KeyError, TypeError, RecursionError, UnicodeError, OSError) as exc:

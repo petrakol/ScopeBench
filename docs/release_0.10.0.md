@@ -30,6 +30,20 @@ opens from `./start`. The portable `index.html` needs only a browser.
 - Removed obsolete simulated role clocks, fake assessments and duplicate
   clarification walkthroughs from the public demonstration.
 
+## Follow-up verification and recovery
+
+The complete maintained Chromium checker now passes all 34 journey checks with
+36 desktop/mobile screenshots. The recorder keeps recovered-time warnings visible,
+shows criteria as readable lists and accurately labels saved corrections.
+
+Saved planner exports retain original worksheets and hashes, remain available
+after refresh and resume the original sealed recording after restart. Ambiguous
+or altered saved launches are refused. Verification and assessment share one
+follow-up window, and child tools link back to the workspace.
+
+Release receipts v2 bind all three study/training manifests. Publication checks
+resolve annotated tags to their underlying commit and refuse incorrect targets.
+
 ## Formats and reproduction
 
 New analysis uses report and manifest v5. New pilot diagnostics use v2.

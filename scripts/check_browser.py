@@ -26,10 +26,16 @@ from scopebench.handoffs.practice_browser import create_app as create_practice_a
 from scopebench.handoffs.quickstart import quickstart
 from scopebench.handoffs.record import _recording_context, publish_report
 from scopebench.handoffs.recorder import Recorder
-from scopebench.handoffs.study import prepare_assignment, read_json
+from scopebench.handoffs.study import (
+    file_hash,
+    load_study,
+    participant_view,
+    prepare_assignment,
+    read_json,
+)
 from scopebench.handoffs.summary import write_summary
 from scopebench.handoffs.web import create_app
-from scopebench.handoffs.workflow import initialize_run
+from scopebench.handoffs.workflow import initialize_run, provenance
 
 
 @contextmanager
@@ -138,6 +144,7 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         expect(page.locator("#failure-example")).to_contain_text("For name 'Ada'")
         page.locator("#result-check-details > summary").click()
         expect(page.locator("#check-details > li")).to_have_count(6)
+        page.locator("#attempts-title").click()
         failed = page.locator("#attempts > tr").nth(1)
         expect(failed).to_contain_text("Maximum 1 character")
         failed.get_by_text("Inspect captured submission", exact=True).click()
@@ -238,13 +245,22 @@ def practice_journey(browser, root: Path, output: Path, expect, errors: list[str
         page.set_default_timeout(5000)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(url, wait_until="networkidle")
+        expect(page.locator("#entry-choice")).to_be_visible()
+        page.locator("#open-previous").click()
+        expect(page.locator("#entry-choice")).to_be_hidden()
         expect(page.locator("#continue-check-draft")).to_be_enabled()
         expect(page.locator("#saved-context-title")).to_contain_text("resumed your saved exercise")
         expect(page.locator("#saved-context-description")).to_contain_text("30 seconds")
         expect(page.locator("#results-title")).to_have_text(
-            "Your draft caps retries at 30 seconds."
+            "Your draft uses a maximum of 30 seconds."
         )
-        expect(page.locator("#result-explanation")).to_contain_text(original_attempt["reason"])
+        expect(page.locator("#result-explanation")).to_contain_text(
+            "original reason stays in history"
+        )
+        page.locator("#attempts-title").click()
+        original_row = page.locator("#attempts > tr").first
+        original_row.get_by_text("Reason saved with this attempt", exact=True).click()
+        expect(original_row.get_by_text(original_attempt["reason"], exact=True)).to_be_visible()
         expect(page.locator("#result-check-details")).to_be_hidden()
         expect(page.locator("#confirmed-time")).to_be_hidden()
         expect(page.locator("#clock-help")).to_contain_text(
@@ -491,11 +507,23 @@ def reference_journey(browser, root: Path, output: Path, expect, errors: list[st
             assert corrected["reference"]["correction"]["comparison_previously_disclosed"] is True
             page.locator("#time-0").fill("55")
             page.locator("#save").click()
-            expect(page.locator("#status")).to_contain_text("Private draft saved")
+            expect(page.locator("#status")).to_contain_text("Correction draft saved")
             assert (workspace.directory / "reference.json").read_bytes() == original
             screenshots(page, output, "observer-reasoned-correction")
         finally:
             page.close()
+
+
+def acceptance_source_hashes() -> dict[str, str]:
+    root = Path(__file__).resolve().parents[1]
+    files = [root / "pyproject.toml", root / "uv.lock", Path(__file__).resolve()]
+    for directory in (root / "scopebench", root / "studies"):
+        files.extend(
+            path
+            for path in directory.rglob("*")
+            if path.is_file() and path.suffix in {".py", ".html", ".json", ".md"}
+        )
+    return {path.relative_to(root).as_posix(): file_hash(path) for path in sorted(set(files))}
 
 
 def check_browser(
@@ -504,6 +532,7 @@ def check_browser(
     if native_macos and platform.system() != "Darwin":
         raise RuntimeError("Native macOS acceptance requires running this command on a Mac.")
     started = time.monotonic()
+    source_hashes = acceptance_source_hashes()
     try:
         from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
@@ -554,6 +583,7 @@ def check_browser(
                 page.goto(url, wait_until="networkidle")
                 expect(page.locator("#start")).to_be_enabled()
                 expect(page.locator("#task-panels")).to_be_hidden()
+                expect(page.locator("#incomplete")).to_be_hidden()
 
                 def click(identifier):
                     page.locator("#" + identifier).click()
@@ -574,6 +604,9 @@ def check_browser(
                 click("reveal")
                 expect(page.locator("#task-panels")).to_be_visible()
                 expect(page.locator("#task-heading")).to_be_focused()
+                packet = participant_view(load_study(), "clamp_correct", "ordinary")
+                expect(page.locator("#criteria > li")).to_have_text(packet["acceptance_criteria"])
+                expect(page.locator("#evidence > li")).to_have_text(packet["available_evidence"])
                 expect(page.locator("#workspace-file")).to_have_value(
                     str(work / "workspace/solution.py")
                 )
@@ -737,6 +770,7 @@ def check_browser(
                 second.locator("#recover").click()
                 expect(second.locator("#recording-heading")).to_be_focused()
                 expect(second.locator("#incomplete")).to_be_visible()
+                screenshots(second, output, "review-recovered")
                 second.close()
                 practice_journey(browser, Path(temporary), output, expect, errors)
                 planning_journey(browser, Path(temporary), output, expect, errors)
@@ -857,11 +891,33 @@ def check_browser(
                             path=str(output / f"{stem}-{size}.png"), full_page=True
                         )
                 assert not errors, errors
+                final_source_hashes = acceptance_source_hashes()
+                if final_source_hashes != source_hashes:
+                    changed = sorted(
+                        path
+                        for path in source_hashes.keys() | final_source_hashes.keys()
+                        if source_hashes.get(path) != final_source_hashes.get(path)
+                    )
+                    raise RuntimeError(
+                        "Application source changed during browser acceptance: "
+                        + ", ".join(changed)
+                        + ". Retain this run and rerun the final reviewed source."
+                    )
                 receipt = {
+                    "schema_version": "scopebench.browser_acceptance.v1",
                     "kind": "automated_browser_fixture",
                     "human_evidence": False,
+                    "provenance": provenance(),
+                    "source_hashes": source_hashes,
+                    "runner_sha256": file_hash(Path(__file__)),
                     "browser": browser.version,
+                    "headless": not headed,
                     "chromium_executable": str(Path(chromium).resolve()),
+                    "chromium_executable_sha256": file_hash(Path(chromium).resolve()),
+                    "screenshots": [
+                        {"file": path.name, "sha256": file_hash(path), "bytes": path.stat().st_size}
+                        for path in sorted(output.glob("*.png"))
+                    ],
                     "platform": platform.platform(),
                     "machine": platform.machine(),
                     "python": sys.version.split()[0],
@@ -885,6 +941,8 @@ def check_browser(
                         "same_run_report_publication",
                         "read_only_second_page_and_explicit_takeover",
                         "multi_tab_recovery",
+                        "recovered_operational_time_remains_visible",
+                        "task_packet_criteria_and_evidence_lists",
                         "practice_authorized_task_and_original_source",
                         "practice_unresolved_failed_repaired_history",
                         "practice_all_check_details_and_captured_sources",

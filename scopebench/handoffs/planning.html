@@ -1059,13 +1059,20 @@
         <button class="btn" id="copy-draft">Download current entries</button>
       </div>
       <main id="app" tabindex="-1"></main>
+      <section class="card stack" id="saved-versions" hidden>
+        <details><summary id="version-count">Saved plan versions</summary>
+          <p>These are the exact versions you reviewed. Selecting one keeps your current draft unchanged.</p>
+          <div id="version-list"></div><div id="version-errors" role="status"></div>
+        </details>
+      </section>
       <section class="card stack" id="exported" hidden>
         <h2 tabindex="-1">Plan version saved</h2>
         <p>
-          No session exists yet. Review the method and permissions before
-          recording.
+          Exporting a plan alone creates no session. Opening a saved version uses
+          its reviewed task, people and method. Your current draft stays separate.
         </p>
         <p id="reviewer"></p>
+        <p id="version-difference" class="notice" hidden></p>
         <label class="line"
           ><input type="checkbox" id="launch-consent" />I am the assigned
           reviewer and choose to record this local assignment.</label
@@ -1123,7 +1130,8 @@
         uncertain = null,
         ready = false,
         changed = false,
-        lastVersion = "";
+        lastVersion = "",
+        savedExports = [];
       function paint() {
         app.innerHTML = renderPlan();
         bindPlan();
@@ -1175,6 +1183,7 @@
             throw error;
           }
           revision = value.revision;
+          refreshExports(value);
           return value;
         } finally {
           clearTimeout(timer);
@@ -1225,6 +1234,17 @@
             scheduleSave();
         }
       }
+      function refreshExports(value) {
+        savedExports = value.exports || [];
+        const errors = value.export_errors || [];
+        document.getElementById("saved-versions").hidden = !savedExports.length && !errors.length;
+        document.getElementById("version-count").textContent = `Saved plan versions (${savedExports.length})`;
+        document.getElementById("version-list").innerHTML = savedExports.map((item, index) =>
+          `<div class="notice"><strong>${esc(item.task)} · ${esc(item.condition)}</strong><p class="quiet">${esc(item.exported_at || 'Earlier version')} · Reviewer ${esc(item.reviewer_id)}${item.draft_matches ? ' · Matches current draft' : ''}</p>${item.integrity_verified ? `<button type="button" class="btn" data-saved-version="${index}">Inspect and open this version</button>` : '<p>Legacy version without an integrity receipt. Review the draft and export a new version before recording.</p>'}</div>`
+        ).join('');
+        document.getElementById("version-errors").textContent = errors.map(x => `${x.id}: ${x.error}`).join(' ');
+        document.querySelectorAll('[data-saved-version]').forEach(button => button.onclick = () => showExport(savedExports[Number(button.dataset.savedVersion)]));
+      }
       function showExport(value) {
         document.getElementById("copy-draft").hidden = false;
         const panel = document.getElementById("exported");
@@ -1237,12 +1257,23 @@
         document.getElementById("launch-command").textContent = value.command;
         document.getElementById("copy-command").onclick = () =>
           copyText(value.command);
-        document.getElementById("reuse-method").onclick = () => {
-          reuseMethod();
-          paint();
-          scheduleSave();
-          status.textContent =
-            "Team and method retained. Choose the next allocation and review it. The saved version stays unchanged.";
+        const current = savedExports.find(item => item.operation.id === value.operation.id) || value;
+        const difference = document.getElementById("version-difference");
+        difference.hidden = current.draft_matches !== false;
+        difference.textContent = "This saved version differs from your current draft. Opening it uses its original reviewed allocation and method. New draft changes are not included.";
+        document.getElementById("reuse-method").onclick = async () => {
+          if (requestInFlight || uncertain) {status.textContent = 'Finish saving the current draft before reusing a version.'; return;}
+          try {
+            if (!(await saveDraft())) return;
+            const response = await fetch('/api/export/' + encodeURIComponent(value.operation.id), {cache:'no-store'});
+            const saved = await response.json();
+            if (!response.ok) throw Error(saved.detail || 'The saved version could not be inspected.');
+            loadSaved({worksheet:saved.worksheet,page:0});
+            reuseMethod();
+            paint();
+            scheduleSave();
+            status.textContent = "The selected version’s team and method are in your draft. Choose a new allocation and review it. Earlier exports stay unchanged.";
+          } catch(error) {status.textContent=error.message;}
         };
         document.getElementById("launch-consent").checked = false;
         document.getElementById("launch-recording").disabled = true;
@@ -1855,8 +1886,10 @@
           lastVersion = signature();
           document.getElementById("resume").textContent = value.resume_command;
           paint();
-          status.textContent =
-            "Private draft ready. Saving it creates no recording.";
+          refreshExports(value);
+          const reviewed = savedExports.find(item => item.integrity_verified && item.draft_matches);
+          if (reviewed) showExport(reviewed);
+          else status.textContent = "Private draft ready. Saving it creates no recording.";
         } catch (e) {
           status.textContent = e.message;
         }

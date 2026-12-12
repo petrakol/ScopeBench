@@ -244,15 +244,25 @@ print('Installed browser practice, real HTTP, saved receipt and resume passed.')
 """
 
 
-def verify_inventory(wheel: Path) -> None:
-    study_files = {}
+def frozen_study_inventory(root: Path = ROOT) -> dict[str, str]:
+    """Bind every supported source pack after validating its complete freeze."""
+    from scopebench.handoffs.study import file_hash, load_study
+
+    inventory = {}
     for pack in STUDY_PACKS:
-        manifest_path = ROOT / "studies" / pack / "freeze_manifest.json"
-        manifest_bytes = manifest_path.read_bytes()
-        inventory = json.loads(manifest_bytes)["files"] | {
-            "freeze_manifest.json": hashlib.sha256(manifest_bytes).hexdigest()
-        }
-        study_files.update({pack + "/" + name: sha for name, sha in inventory.items()})
+        directory = root / "studies" / pack
+        study = load_study(directory)
+        if study["study_id"] != pack:
+            raise ValueError("study catalog name differs from frozen identity")
+        inventory.update(
+            {pack + "/" + name: sha for name, sha in study["manifest"]["files"].items()}
+        )
+        inventory[pack + "/freeze_manifest.json"] = file_hash(directory / "freeze_manifest.json")
+    return inventory
+
+
+def verify_inventory(wheel: Path) -> None:
+    study_files = frozen_study_inventory()
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     metadata = {name.split("/", 1)[0] for name in names if name.endswith(".dist-info/WHEEL")}

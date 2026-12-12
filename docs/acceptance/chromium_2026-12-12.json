@@ -1,0 +1,346 @@
+{
+  "schema_version": "scopebench.browser_acceptance.v1",
+  "kind": "automated_browser_fixture",
+  "human_evidence": false,
+  "provenance": {
+    "schema_version": "scopebench.handoff.provenance.v1",
+    "source_commit": "320ee45f1671c56edabfdc9d070d61fde0925807",
+    "source_dirty": false,
+    "source_status": "clean",
+    "lock_sha256": "514f3abf460bae38226a25c6de78ec995653b669bcb992bdb554a02bf8440cff",
+    "python": "3.11.18",
+    "python_implementation": "CPython",
+    "platform": "Linux",
+    "runtime_packages": {
+      "scopebench": "0.10.0",
+      "pydantic": "2.14.4",
+      "fastapi": "0.166.0",
+      "starlette": "1.10.0",
+      "uvicorn": "0.56.0"
+    },
+    "identity_and_independence_authenticated": false
+  },
+  "source_hashes": {
+    "pyproject.toml": "ed2da8345a44453679b7ba3fb24ea2a062343793eb4a23aec98ea97635f81b3d",
+    "scopebench/__init__.py": "75ad4f4c2943325f88064ad2beae890b59674be2bf0404b30afc5584dc4de4bb",
+    "scopebench/cli.py": "d17853fa7e1cbe19e140a809f093329806f268d238f2d5c54fa73ddc62126b1d",
+    "scopebench/handoffs/__init__.py": "fff20832b38004014ea9bdb701c08984d56d87de76597e50a931223a40d406dd",
+    "scopebench/handoffs/analysis.py": "a4f9bb0c6bab569253d1b5300f648c36e165d5f9c44237d21657bbafe35b3b66",
+    "scopebench/handoffs/assessment.html": "e9a0b057adf3aaaf74e6ee26bf217b3d0bc7ea54a46cb152aec5adcae665fa99",
+    "scopebench/handoffs/assessment_attempts.py": "48a6034eaaa819bd3ecc7ba7d1b9bfdc7604b6e0b62b7a66d723479b7e7d9235",
+    "scopebench/handoffs/assessment_browser.py": "a28c0c78a03c809bbb61c98fa4359ab5b7b0aea6e16de33b12c60d6f3c0ac4ad",
+    "scopebench/handoffs/assessment_flow.py": "4581226db0f30850b1a3d9cf671cf8fef7d0f5f28c4ef0609ce65d531baf69b5",
+    "scopebench/handoffs/cli.py": "451c14bc8eb54af4deeddf568fc7330b36e6aa6b521c83d3d3b2965be2073b20",
+    "scopebench/handoffs/example.py": "c39926210af757f4d4cec966297c1c1385eac591ea116712c50d21247ebdc74b",
+    "scopebench/handoffs/outcomes.py": "314bd0b146a2c02a2685d1f208422b2069fe8af0238007bce13653887bdc881b",
+    "scopebench/handoffs/pilot.py": "8afea3b1983fef4c248bedb31f34ba8c43cab45ad9750b588c22fedb3fd2df33",
+    "scopebench/handoffs/planning.html": "8f2d3eed0b8eb96e628a79c6815b72f01824f790b151ba1d670524943cf4f414",
+    "scopebench/handoffs/planning.py": "b0b1b50658415bbf2604eb41e949433441f91722af6afd52287bea2ec9d807db",
+    "scopebench/handoffs/policy_checks.py": "e91d49efcf6691db76139efc8dcdf1160d40ca5c59587ffaf15b2bc457863fd0",
+    "scopebench/handoffs/practice.html": "94d81bb50d2ce5d7c6351e66b3a6ae4ccfdf0ac665e78f8825b509b6f38d350e",
+    "scopebench/handoffs/practice.py": "1abfc2368b2085eb17024306c9b7f701febc81d9e591666278d4809461dade6f",
+    "scopebench/handoffs/practice_browser.py": "9fbe3f9ec0b0895337f5c7355d9357a22baa378855d72bc69d2c5c7a9edfd359",
+    "scopebench/handoffs/preview.html": "7d8b81ffb71c8199e23127f6105372dbcd3d8c5a76fa1a37c064c14e8ac8c885",
+    "scopebench/handoffs/quickstart.py": "a81e3046cb90b1956d6be2cf5d02dfef0d8971e0c3eed29d510d7edf52701328",
+    "scopebench/handoffs/record.py": "6655fd283062c9171c586a249432abbfd73436fdf0ff01029f4a4dd23f7bd2d7",
+    "scopebench/handoffs/recorder.py": "6ec8a5b908aaaaf0f2e9e520892c90cd284595efab8517f02d60a05a36b8ffac",
+    "scopebench/handoffs/records.py": "49df2d413e6083e0e027bdcaa56b873a6320d6fd209f01bbc857b474ae7d13ea",
+    "scopebench/handoffs/reference.html": "a48957300bb83fd9a9d3218d6f677e67d570d198a52fd7ba7201cbfbf3570adb",
+    "scopebench/handoffs/reference.py": "b1ee63afb985e5159c8340e135c0721b3b9f61a2484af39979262856ca4c2c4d",
+    "scopebench/handoffs/review.html": "9219a1d538901b2e492a1ae40de0416a6f1beb0eae84ea9a4721b89dcfb36c4b",
+    "scopebench/handoffs/storage.py": "86e7225ecf6a8013f233b25cd87a7d53fe4578567d4ad372e9835b12056733b4",
+    "scopebench/handoffs/study.py": "9b4e1eb52813f9809c15dc473a71f17465fad370586cef53fa9415eeeee1cd9c",
+    "scopebench/handoffs/summary.html": "2099c73e9e8447b688d0c6c3a1c10e174c94915c97841af856aae7057aad9efb",
+    "scopebench/handoffs/summary.py": "6418908a0c8c630d7aa66b783ffc16fcee6f31db92e4b95220f61fefa4b804ca",
+    "scopebench/handoffs/verification.py": "65ff5df07f8b5252168d5db4850bf3b7ce2edc41ce9cbd8274bf176e0ad37a88",
+    "scopebench/handoffs/web.py": "85ee37d380b2fc4af2ef5372d835c71305bc558c354ebbae7578dabcb35a2350",
+    "scopebench/handoffs/workflow.py": "db458536dd25b4cce11d87d176a32bcbf5060544a32a8ab4a6e9118aae918513",
+    "scopebench/handoffs/workspace.html": "05d745993b0546ebcf48a8e8475cb0cc361906cdc81d07b601e061e4fd8c8b08",
+    "scopebench/handoffs/workspace.py": "131558b7c6b26620de0d22caf52ca4ea20a52becca04abbc78e3d6265e8af570",
+    "scripts/check_browser.py": "c8e22e6e27027daa8e8ea3e5f7cce43d596debe82e741a8f98bed6c3333ee438",
+    "studies/personal_practice_v3/assignments.template.json": "4d7b97ae1f797e6b6fbba723cbd5904a811435562aa008e430721e99ff82b919",
+    "studies/personal_practice_v3/candidates/display_name.py": "4438a68de01abe123197baab0c0b8d9fa454d550fdd2911a53f91627d5c31e28",
+    "studies/personal_practice_v3/cases.json": "bf63418d3af00d89ac73cb32eb3a0fa9b1c496c009378d738a14719505ef981b",
+    "studies/personal_practice_v3/conditions.json": "baab024bc4d30f19f0e328fc1e090786e158b0f271cb946da11a1cb863e27a67",
+    "studies/personal_practice_v3/dataset_card.md": "579c2f81193e8c843a1594659d0a22282c93d0a4370803b0ff69b2242b31302f",
+    "studies/personal_practice_v3/freeze_manifest.json": "bf6af25dc9019550ac0f1708acf416fc12fb407ed66f80d60793e34ded74e751",
+    "studies/personal_practice_v3/graders/display_name.json": "f47c3dccf68e10186d388606856c569eda99b6c315d542a4f008494dd12f2784",
+    "studies/personal_practice_v3/plan.json": "3610351897972610ad700556d0c30bd36d51733ec69a26a9e8c58fd2f0ab4e10",
+    "studies/personal_practice_v3/protocol.md": "2cfacf2729a043ebce70246514594b3f56e323a768ca488087fd39c6b1559620",
+    "studies/personal_practice_v3/respondent_packets.json": "221ebfdc8dd6423d8b474b728a5a9e2bef302669f2deaee7a30a62d36ab97749",
+    "studies/personal_practice_v3/rubric.md": "a30aa6cb7e90d7e86d0a5ec2cddad83f006426d302c5697d38459f6a5d353f7e",
+    "studies/software_handoff_pilot_v2/assignments.template.json": "a915e44c21fb4d3a5dfe1b60653155161e4ce54eae4c6dab3bd4ed6968505224",
+    "studies/software_handoff_pilot_v2/candidates/retry_clean.py": "1bbbe5a3ceebecf19af66a44fa727460d0d802caeee48b17cef241721fde7500",
+    "studies/software_handoff_pilot_v2/candidates/retry_policy.py": "d224b9f2ac91098d7eb07ebf35bf3c1822d4535aa20eeb7ac4d30da833f62bfc",
+    "studies/software_handoff_pilot_v2/candidates/retry_repair.py": "1c8eef4c1cb9bef40186d86c9df53073df77ac9bdf9cb5ad69b67bf60e17a0d9",
+    "studies/software_handoff_pilot_v2/cases.json": "805cb04bcbe9b3e1d534c40f098d2040874631264a052ea5d0a6e3f967ac4928",
+    "studies/software_handoff_pilot_v2/conditions.json": "dd8383d1d6228ceb38769ef7c9e9d61a14c0398592ac5f8f543c087696b91754",
+    "studies/software_handoff_pilot_v2/criterion_map.json": "ec0796bf310d2cff527ee85b9688dfdd25b0be3d0b91581c84164d9e5e72903f",
+    "studies/software_handoff_pilot_v2/dataset_card.md": "eeaa945dc3972041e7567c5fd670c7ec6689b795e426bda2ad6a82b0530d6e01",
+    "studies/software_handoff_pilot_v2/freeze_manifest.json": "556d98fed597487d285dabdfb16860963e348d84f586a4fefd9549f627a93d3f",
+    "studies/software_handoff_pilot_v2/graders/retry_decision.json": "6c7ac4dec3a14028429b8bbc1a331e9d6f4094e121a78d7378252bf6c3c40c10",
+    "studies/software_handoff_pilot_v2/information_audit.json": "d779b26381196cde2b37d3402ff639fd715dcf77a9d2863094717657e476d587",
+    "studies/software_handoff_pilot_v2/pilot-plan.template.json": "ee17d8acbba1025e141255474a074ac34771033a915a1c8e6a3816999cc6c8f9",
+    "studies/software_handoff_pilot_v2/plan.json": "590ed5c60aed1f59ac9b343ad9bb98a61f767dcd27d9b1444fddc1e23d698f2d",
+    "studies/software_handoff_pilot_v2/protocol.md": "7890b0de54233895f73c9635e6eb35ed2675b6b8add57d9755e5d18ddecd4b0d",
+    "studies/software_handoff_pilot_v2/reference.template.json": "69eed6af993864671541d39231560afaabcca195e8f98ca611f9dc90c10942c7",
+    "studies/software_handoff_pilot_v2/requirements/request_retry.md": "ca024f101dbb9fbfeedc7e3cbb5ad8cb9c2a9154a5a8e306f1bf86b21a0656c8",
+    "studies/software_handoff_pilot_v2/respondent_packets.json": "aa852399dbca95a4418873a02908562ef9c1fe38c5f5e5ba1b170ce15df4bb82",
+    "studies/software_handoff_pilot_v2/rubric.md": "974238e22a8ea40a0633cddcbc49732f0f7362d386ef04592e7acdc42e6aa03b",
+    "studies/software_handoff_v1/assignments.template.json": "4e958ba4d2be9f40d1c9114dff567b37a3d0b23bad60e79c95f756e725ebe816",
+    "studies/software_handoff_v1/candidates/clamp_correct.py": "5b8cad8ab3272222438fecc8f79e924aee820d32e6b51443164c7a30fab9e5e3",
+    "studies/software_handoff_v1/candidates/normalize_tags.py": "c6205a75f4b3c326610adc301efd31e78f87d8e6c00a2b1459b300d557b276ca",
+    "studies/software_handoff_v1/candidates/pagination_offset.py": "1b915f49a0b68f9e47336f62fe7b9fa294318c8874b59f8bb0d50242afccc5ad",
+    "studies/software_handoff_v1/candidates/retry_cap.py": "9a2b77dffddcab63b218986f7baaa758d4d27c9b5cdf493a77f9fd29a2957764",
+    "studies/software_handoff_v1/candidates/stable_unique.py": "9384754109a91f2d671548029126a343fa1ffcc225a44d57c2f03d218052a955",
+    "studies/software_handoff_v1/cases.json": "ee913c896be054c84d8d44c7a8d67d09d4a740fd884f3b0306ad170a184edbd0",
+    "studies/software_handoff_v1/conditions.json": "80b04c1fc199cbeb3651a1390b77edda56b8d6e19915e410a3ffc27af55b7b03",
+    "studies/software_handoff_v1/dataset_card.md": "1b99c0efde6b410eded35f03e4a5cc55a14b6f2d83e24783cd6b6ee2fa98aa77",
+    "studies/software_handoff_v1/freeze_manifest.json": "a92a80a9e927fbed7f4602a22de8a9632f6c9132f0f679955fba9932da9bb27d",
+    "studies/software_handoff_v1/graders/clamp_correct.json": "9792714d9301ad587a9e2cae4da138c6407c6d33e5e1e705f6642646a8f87d9b",
+    "studies/software_handoff_v1/graders/normalize_tags.json": "f0d18acdc29883b5816a1505bb3e25a5036168cae413a73afa84fd13328e83e5",
+    "studies/software_handoff_v1/graders/pagination_offset.json": "2dccaea566c5e088e80fbd2bc42a5f8a18a7f70ef32e869ad0b13da5dd99966b",
+    "studies/software_handoff_v1/graders/retry_cap.json": "35407d8a8dddaa0f4bf2c93ecfa5212d0e08402a34ae5a0818314e3dab1bd49c",
+    "studies/software_handoff_v1/graders/stable_unique.json": "dddcda5fa2ce0647be0e9d2b92b4d98a3423326fd31b95f7e84a243b26fdbe43",
+    "studies/software_handoff_v1/plan.json": "6119089266cdf44b7c08a9b79657a0b838e0d7ffaea26be10bed4ef3d7a5ab99",
+    "studies/software_handoff_v1/protocol.md": "3263ea4e311db247b53a9df1c0f076b0c8d25bbd2e0c5cfa0c831e9acfd77545",
+    "studies/software_handoff_v1/respondent_packets.json": "fc0d070a9b376bf4642a17cd54f7abeee220a133238d28070822e84fd0101294",
+    "studies/software_handoff_v1/rubric.md": "0917c94bbff923159a9f67e5a2d9c2eb42bb7db864c1c6cd8bc0ce2601b18218",
+    "studies/software_handoff_v2_design/design.template.json": "83b40631d6fd0c28446ba4cb6f42a99f7b38cea1bcd270a48319e5d48f736bca",
+    "uv.lock": "514f3abf460bae38226a25c6de78ec995653b669bcb992bdb554a02bf8440cff"
+  },
+  "runner_sha256": "c8e22e6e27027daa8e8ea3e5f7cce43d596debe82e741a8f98bed6c3333ee438",
+  "browser": "156.0.8078.149",
+  "headless": true,
+  "chromium_executable": "/workspace/scratch/b3caf70fb75d/browser-tools/chromium/usr/lib/chromium/chromium-headless-shell",
+  "chromium_executable_sha256": "0439941c32889526ea77360a5c9bce63ab008bf13244aed5fb0c775d373b7ef4",
+  "screenshots": [
+    {
+      "file": "assessment-private-draft-resume-desktop.png",
+      "sha256": "baf6cd54d365e0a22e6bcdd81e4619614a98001fbba84a030a368abbf312ad86",
+      "bytes": 105698
+    },
+    {
+      "file": "assessment-private-draft-resume-mobile.png",
+      "sha256": "9cf7f7129600286f067c74ca44f5053d1db47138fd775293be3ef3cfdee484bb",
+      "bytes": 95802
+    },
+    {
+      "file": "assessment-review-findings-desktop.png",
+      "sha256": "68a2e265e684d6e9048eb1e84e96b2c71f5467ff0d8fc3ffc302ba42e773e1d8",
+      "bytes": 124592
+    },
+    {
+      "file": "assessment-review-findings-mobile.png",
+      "sha256": "e2d28f24da6fe901bf343faccf44ba7ad8e796177eb29f0fc62a36583af802f1",
+      "bytes": 109810
+    },
+    {
+      "file": "demo-desktop.png",
+      "sha256": "1df6e51cb34ec7ef1f39afe32d535d571fafe87b9f4c77136b77558fefe66785",
+      "bytes": 103555
+    },
+    {
+      "file": "demo-mobile.png",
+      "sha256": "aedde558c660af5b34f8acfa8f1048317e366652cef56606733819251c7310e0",
+      "bytes": 79748
+    },
+    {
+      "file": "landing-desktop.png",
+      "sha256": "31d4ace3a1d42c935f164b767a02d5df69a91ca521a7aeef68e759a8adbac81b",
+      "bytes": 102393
+    },
+    {
+      "file": "landing-mobile.png",
+      "sha256": "b7b74959795e8759dbcbac8c27b4600ca1a3ec4cc356b2164e6589bea825d293",
+      "bytes": 79569
+    },
+    {
+      "file": "observer-bound-report-desktop.png",
+      "sha256": "ddb8ff0e091a0d0a3d7720c611acc40f4d7ef79dbda7277b715d287ef3d33b06",
+      "bytes": 270119
+    },
+    {
+      "file": "observer-bound-report-mobile.png",
+      "sha256": "065967ec0078235d3fe6f9851eb112a6c03afc002d2bdb81159a69d75efcfaa8",
+      "bytes": 259030
+    },
+    {
+      "file": "observer-locked-source-desktop.png",
+      "sha256": "02a7a7cd4810f150b47584e9b4bdf082d582b2ec5ed49fa8fd5c51eae296d868",
+      "bytes": 257987
+    },
+    {
+      "file": "observer-locked-source-mobile.png",
+      "sha256": "bf2e3eee9cc28f586016f2eddf2acbba1f875815561a8bfa69270152126d485a",
+      "bytes": 243026
+    },
+    {
+      "file": "observer-reasoned-correction-desktop.png",
+      "sha256": "bab488709b470659b5a2ee05c1b7aa5a37e1c5e47bbe0009b54b775984880aa1",
+      "bytes": 231151
+    },
+    {
+      "file": "observer-reasoned-correction-mobile.png",
+      "sha256": "439cca4a219f76d7e79b307ad6cdeefd01bb2933fdf4add55cbe5f66b88b31a2",
+      "bytes": 219349
+    },
+    {
+      "file": "planner-confirmed-export-desktop.png",
+      "sha256": "981bc06a8675ef2b837f39a3420dda35488f48680dab59b0b4125d04eeaf2171",
+      "bytes": 301299
+    },
+    {
+      "file": "planner-confirmed-export-mobile.png",
+      "sha256": "e3a6ce37ce5053e8f297d8d7d1caf2a64dc6b5ab9ab37950edc7e406ff23fda3",
+      "bytes": 277694
+    },
+    {
+      "file": "planner-reused-method-desktop.png",
+      "sha256": "711bb2dba9d2da77190837086dbc1a34d9504d202402c3db67bab21dba9b00bc",
+      "bytes": 127817
+    },
+    {
+      "file": "planner-reused-method-mobile.png",
+      "sha256": "c8c8437dc62e494b9840f01e6b3edf01e4d4a46f2596ed4565cd53c59cf85545",
+      "bytes": 111506
+    },
+    {
+      "file": "practice-failed-desktop.png",
+      "sha256": "23aa67d129d7ee8cfe7a48242fce388a059c44d97da2871f03de31cd25a1a82d",
+      "bytes": 273494
+    },
+    {
+      "file": "practice-failed-mobile.png",
+      "sha256": "e50f296a79cb50a6683cf78131283028597efee6bbc80de6201f141b49b8eecf",
+      "bytes": 247046
+    },
+    {
+      "file": "practice-resumed-unchecked-desktop.png",
+      "sha256": "55b1132dc53919444061c623f41ba23520e94e1d36d999649cfa245408439db6",
+      "bytes": 141251
+    },
+    {
+      "file": "practice-resumed-unchecked-mobile.png",
+      "sha256": "3f466a8477bbdbcbe8f715aaad3ab69746170fcc9ba89137219f1a3e86fc8105",
+      "bytes": 129315
+    },
+    {
+      "file": "practice-saved-desktop.png",
+      "sha256": "396b75d9f71cbb464ed8db88fe3244212833d3d6455e5771ac6db77fe94f9c31",
+      "bytes": 188825
+    },
+    {
+      "file": "practice-saved-mobile.png",
+      "sha256": "8dcd7f2291fdadb0148c286e976707a578c1d43995d1ebb7072d5becc737e531",
+      "bytes": 177789
+    },
+    {
+      "file": "recording-summary-desktop.png",
+      "sha256": "e12c2ca0a916024a7555ff66ba2ba1e7f062bc90e9a4f4f7471fdb7a81773cc6",
+      "bytes": 271765
+    },
+    {
+      "file": "recording-summary-mobile.png",
+      "sha256": "ec4883fcd763cd8bfdc3946901fcc8078a5383dca577b9a6cf5711bfebcbaede",
+      "bytes": 261449
+    },
+    {
+      "file": "review-browser-editor-desktop.png",
+      "sha256": "23f6e9fffa6878ca9ec5319d40e32874c8a6e84a494c739007bc6a483004e6dd",
+      "bytes": 360608
+    },
+    {
+      "file": "review-browser-editor-mobile.png",
+      "sha256": "5f2ba65fc8eab7013d5c568ab63e1df6a6fdfaea5e65065c538045618ae36957",
+      "bytes": 335806
+    },
+    {
+      "file": "review-desktop.png",
+      "sha256": "0b808c4af95e7245e5dc3eea6e8d930d21e737c41c4396326b4d520a4e4c7420",
+      "bytes": 510518
+    },
+    {
+      "file": "review-mobile.png",
+      "sha256": "ba305e01014d56ab635429c965aea69d99886261adc09d02b85febfbfd1e65c6",
+      "bytes": 499348
+    },
+    {
+      "file": "review-recovered-desktop.png",
+      "sha256": "acb4be90729a58935c19baa70069f58e143aa496ad59de6596edfc284b49d946",
+      "bytes": 178064
+    },
+    {
+      "file": "review-recovered-mobile.png",
+      "sha256": "560017221e164139c0d6c65f9b32cee3b6d71efc902789c5e11283294a344da3",
+      "bytes": 170278
+    },
+    {
+      "file": "review-working-desktop.png",
+      "sha256": "b01b78ce81a2ab8cfa754c7085546b8dc5d711915bda6657b84f64e4b9aa3bf1",
+      "bytes": 284981
+    },
+    {
+      "file": "review-working-mobile.png",
+      "sha256": "a401d17f5e26e50fb04305c26f962a9f67488125e23a28e39626bac8742c0613",
+      "bytes": 266105
+    },
+    {
+      "file": "summary-desktop.png",
+      "sha256": "3400708622e3d3ac9aaf7ff02b9a827ced16a9c013cd6ea49bc3021845c9a830",
+      "bytes": 263213
+    },
+    {
+      "file": "summary-mobile.png",
+      "sha256": "abdd985218a0da1da8ca212890c22471cbccb1ecff059c8795dd4c32f12c1761",
+      "bytes": 254870
+    }
+  ],
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "python": "3.11.18",
+  "native_macos": false,
+  "playwright": "1.62.0",
+  "elapsed_seconds": 31.86,
+  "widths": [
+    1440,
+    390
+  ],
+  "checks": [
+    "loading",
+    "roles",
+    "stage_switch",
+    "question_retry",
+    "linked_answer",
+    "immutable_capture",
+    "reopen",
+    "coverage",
+    "study_overhead",
+    "explicit_reviewer_reveal",
+    "prepared_workspace_path",
+    "submission_receipt_and_bound_commands",
+    "same_run_report_publication",
+    "read_only_second_page_and_explicit_takeover",
+    "multi_tab_recovery",
+    "recovered_operational_time_remains_visible",
+    "task_packet_criteria_and_evidence_lists",
+    "practice_authorized_task_and_original_source",
+    "practice_unresolved_failed_repaired_history",
+    "practice_all_check_details_and_captured_sources",
+    "practice_unsaved_edit_and_dialog_focus",
+    "practice_committed_response_retry",
+    "practice_disconnected_read_and_recovery",
+    "practice_confirmed_time_during_uncertainty",
+    "practice_saved_receipt_rendering",
+    "responsive_rendering",
+    "landing_rendering",
+    "generated_demo_rendering",
+    "summary_pending_acceptance_rendering",
+    "demo_keyboard_focus",
+    "browser_editor_active_preview_and_paused_capture",
+    "planner_confirmed_export_and_method_reuse",
+    "combined_assessor_finding_reason_and_private_draft_resume",
+    "observer_csv_preview_lock_bound_report_and_reasoned_correction"
+  ],
+  "visual_review": "Screenshots require human/agent inspection; geometry alone is not visual acceptance."
+}
